@@ -3768,7 +3768,12 @@ int main(int argc, char **argv) {
     nxrt::config_set("boot", "link", link.c_str());
     // The guest rtld relocates the images itself; when we skip it (host link + direct entry) the host's relocation must stay.
     nxrt::config_set("boot", "guest_relinks", (link == "host" && entry_mode == "rtld" && !addr_override) ? "1" : "0");
+#if defined(XC3NS2)
+    // XC3: the application id (add-on content ids are application id + 0x1000 + index), see xc3ns2_data.cpp.
+    nxrt::config_set("process", "program_id", "0x010074F013262000");
+#else
     nxrt::config_set("process", "program_id", "0x0100E95004038000");
+#endif
     // The "Switch 2 Edition" runs the Switch 1 graphics stack (NVN 3.5.0, Maxwell shaders), so its GPU memory
     // keeps Tegra X1 GOB order: with the Switch 2 order every block-linear texture is scrambled (the 16^3 colour
     // LUT came out green and turned the whole scene cyan - HANDOVER section 15).
@@ -3778,9 +3783,15 @@ int main(int argc, char **argv) {
     // console paces such a title by its present interval; XC2 never asks for one, so [nvn] present_interval_hz supplies the rate and
     // the frame limiter (above) holds it. NXRT_NVN_PRESENT_INTERVAL_HZ=0 turns pacing off, =60 asks for 60.
     if (!nxrt::config_has("nvn", "present_interval_hz")) nxrt::config_set("nvn", "present_interval_hz", "30");
+#if defined(XC3NS2)
+    // XC3's control.nacp (SupportedLanguageFlag 0x70DE) has no American English, so default to British English.
+    nxrt::config_set("system", "language", "BritishEnglish");
+    _putenv_s("NXRT_TITLE_SUPPORTED_LANGUAGES", "Japanese,BritishEnglish,French,German,Italian,Spanish,Korean,SimplifiedChinese,TraditionalChinese");
+#else
     nxrt::config_set("system", "language", "AmericanEnglish");   // Monolith dev_setting refuses the zh-Hans the host reports
     // The game's own languages (an older launch.env listed American English, which crashes the Event Theater); env wins over config_set.
     _putenv_s("NXRT_TITLE_SUPPORTED_LANGUAGES", "Japanese,BritishEnglish,French,German,Italian,Spanish,Chinese,Taiwanese,Korean,SimplifiedChinese,TraditionalChinese");
+#endif
     nxrt::config_set("system", "region", "USA");
     // F11 (see LiveInput) traces the next frame; with this default the trace also writes every sampled texture's prepared
     // bytes next to the render target dumps (texdump_f11\t<id>.bin/.txt/.raw), so a hands-on bug report carries its own

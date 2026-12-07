@@ -500,7 +500,11 @@ static const std::vector<uint32_t>& aoc_indices() {
                 std::error_code rdec;
                 if (!hex || !std::filesystem::is_directory(e.path() / "romfs", rdec) || rdec) continue;
                 const int index = aoc_index_of_id(id);
-                if (index < 0) continue;
+                if (index < 0) {
+                    NXLOG_W("aoc", "%016llx is not an add-on content id of program %016llx, skipped",
+                            static_cast<unsigned long long>(id), static_cast<unsigned long long>(pid));
+                    continue;
+                }
                 if (aoc_is_incompatible_pack(pid, static_cast<uint32_t>(index))) {
                     NXLOG_W("aoc", "skipping incompatible add-on content %016llx (index %d): Switch 2 v3.0.0 upgrade pack is incompatible with 3.0.1",
                             static_cast<unsigned long long>(id), index);
@@ -513,7 +517,8 @@ static const std::vector<uint32_t>& aoc_indices() {
         }
         std::string list;
         for (uint32_t n : v) list += (list.empty() ? "" : ",") + std::to_string(n);
-        NXLOG_I("aoc", "%zu add-on content(s) in %s: %s", v.size(), dir.c_str(), list.empty() ? "none" : list.c_str());
+        NXLOG_I("aoc", "%zu add-on content(s) of program %016llx in %s: %s", v.size(), static_cast<unsigned long long>(pid), dir.c_str(),
+                list.empty() ? "none" : list.c_str());
     }
 
     cached_list = list_enabled;
