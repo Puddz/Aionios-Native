@@ -18,7 +18,9 @@ const game::Info& data_info() {
         g.title = "Xenoblade Chronicles 3 (Switch 2 Edition)";
         g.product = "Xenoblade Chronicles 3 NS2 PC";
         g.short_title = "Xenoblade 3";
-        g.program_id = 0x040074F013262001ull;
+        // The application id, not Program 1's 040074F013262001: the add-on content ids (010074F013263001..4, ..3009) are
+        // application id + 0x1000 + index, and the first boot found none of them with the Program 1 id (xc2ns2 does the same).
+        g.program_id = 0x010074F013262000ull;
         g.version = "3.0.0";
         g.main_base = 0x7100000000ull;
         // control.nacp SupportedLanguageFlag 0x70DE, measured from the dump. In NACP title-entry order that is British English,
