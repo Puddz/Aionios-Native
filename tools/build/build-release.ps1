@@ -9,6 +9,7 @@
 # The lift has to exist first (tools\build\build.ps1). Nothing from the game is in the DLL; nothing from the
 # runtime is in the exe. Upstream ships the same arrangement as fefw_rt.dll + fefw.exe.
 param(
+    [ValidateSet('xc2ns2', 'xc3ns2')][string]$Game = 'xc2ns2',   # which game module xc2_rt.dll boots (xc2/release XC_GAME)
     [string]$Zig = '',
     [int]$Jobs = 0,
     [string]$OutDir = '',
@@ -79,7 +80,7 @@ $dll = Join-Path $DllBuildDir 'xc2_rt.dll'
 if (-not $SkipDll) {
     $t = [Diagnostics.Stopwatch]::StartNew()
     $cfg = @('-S', (Join-Path $root 'release'), '-B', $DllBuildDir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
-             '-DCMAKE_C_COMPILER=clang-cl', '-DCMAKE_CXX_COMPILER=clang-cl', "-DXC2_BUILD_STAMP=$stamp")
+             '-DCMAKE_C_COMPILER=clang-cl', '-DCMAKE_CXX_COMPILER=clang-cl', "-DXC2_BUILD_STAMP=$stamp", "-DXC_GAME=$Game")
     # Reuse the runtime's fetched third-party sources instead of downloading them again.
     $deps = Join-Path $rt 'build\runtime-gfx\_deps'
     if (Test-Path $deps) { $cfg += "-DFETCHCONTENT_BASE_DIR=$deps" }

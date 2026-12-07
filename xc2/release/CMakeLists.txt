@@ -35,8 +35,11 @@ set(GFX "${FEFW}/build/runtime-gfx")
 set(NXRT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(NXRT_BUILD_GFX ON CACHE BOOL "" FORCE)
 set(NXRT_BUILD_GAMES ON CACHE BOOL "" FORCE)
-set(NXRT_GAMES "xc2ns2" CACHE STRING "" FORCE)
-set(NXRT_TEST_GAME "xc2ns2" CACHE STRING "" FORCE)
+# Which game the DLL boots: xc2ns2 (upstream) or xc3ns2 (Xenoblade Chronicles 3 NS2, this fork).
+set(XC_GAME "xc2ns2" CACHE STRING "game module the DLL boots: xc2ns2 or xc3ns2")
+set_property(CACHE XC_GAME PROPERTY STRINGS xc2ns2 xc3ns2)
+set(NXRT_GAMES "${XC_GAME}" CACHE STRING "" FORCE)
+set(NXRT_TEST_GAME "${XC_GAME}" CACHE STRING "" FORCE)
 set(NXRT_RECOMP_INCLUDE "${FEFW}/recomp/include" CACHE PATH "")
 
 # libvorbis (BSD-3): the movie player's sound (movie::AudioDecoder). The detection lives in the runtime's own
@@ -86,10 +89,13 @@ target_include_directories(xc2_rt PRIVATE
     "${GFX}/_deps/vma-src/include"
     "${GFX}/_deps/sdl3-src/include")
 target_compile_definitions(xc2_rt PRIVATE XC2_RT_DLL=1 XC2_MODULES_7=1 XC2_BUILD_STAMP="${XC2_BUILD_STAMP}")
+if(XC_GAME STREQUAL "xc3ns2")
+    target_compile_definitions(xc2_rt PRIVATE XC3NS2=1)
+endif()
 # libvorbis reaches the DLL through nxrt: runtime/cmake/media_deps.cmake links it PUBLIC, and nxrt is linked below.
 
 target_link_libraries(xc2_rt PRIVATE
-    nxrt_game_xc2ns2_core nxrt_gfx nxrt
+    nxrt_game_${XC_GAME}_core nxrt_gfx nxrt
     kernel32 user32 gdi32 winmm imm32 ole32 oleaut32 version uuid advapi32 setupapi shell32 dinput8 psapi)
 # No /DEBUG: a release DLL should not carry a PDB path. /HIGHENTROPYVA:NO keeps the guest ranges at 0x71_0000_0000
 # free, which is what the runtime needs to map the game's address space.

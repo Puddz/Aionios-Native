@@ -56,7 +56,11 @@
 #include <thread>
 #include <vector>
 
+#if defined(XC3NS2)
+#include "xc3ns2/xc3ns2_game.h"
+#else
 #include "xc2ns2/xc2ns2_game.h"
+#endif
 #include "xc2_modules.h"
 #include "xc2_nav_overlay.h"
 #include "xc2_party_overlay.h"
@@ -291,7 +295,11 @@ static const nxrt::play::GameDefaults& xc2_play_defaults() {
 
 static const nxrt::game::Info& xc2_game_info() {
     static const nxrt::game::Info info = [] {
+#if defined(XC3NS2)
+        nxrt::game::Info g = nxrt::games::xc3ns2::core_info();
+#else
         nxrt::game::Info g = nxrt::games::xc2ns2::core_info();
+#endif
         g.play_defaults = &xc2_play_defaults();
         return g;
     }();
@@ -3646,7 +3654,12 @@ int main(int argc, char **argv) {
         po.overlay = !headless;
         po.external_frame_boundary = nxrt::config_get_bool("xc2", "frame_boundary", true);
         nxrt::play::start(po);
+#if defined(XC3NS2)
+        // XC3: the nav, voice, party and prompt overlays read XC2 main offsets and are not ported; no HUD callback.
+        if (false) {
+#else
         if (!headless) {
+#endif
             xc2::nav::init(kMainBase);
             xc2::prompts::set_main_base(kMainBase);
             xc2::voice::init(kMainBase);
@@ -3810,6 +3823,9 @@ int main(int argc, char **argv) {
 
     // Model-spawn probe (XC2_MODEL_PROBE=1): "did the engine ever create this model?", logged with its arguments. Works
     // without a re-lift: both site addresses are already in build\sites-main.txt (HANDOVER 19.9, step P3).
+#if !defined(XC3NS2)
+    // Everything from here to the matching #endif hooks, wraps or reads XC2 3.0.1 `main` offsets. In an XC3 build those
+    // offsets are unrelated XC3 code, so none of it is armed; XC3 equivalents get their own sites once they are found.
     if (std::getenv("XC2_MODEL_PROBE")) arm_model_probe(main_base);
     arm_frame_rate(main_base);
     arm_native_res(main_base);
@@ -4079,6 +4095,7 @@ int main(int argc, char **argv) {
             }
         }).detach();
     }
+#endif  // !XC3NS2 (XC2 main offsets)
 
     // Debug: log the arguments of Monolith's allocator (the site is compiled in by --sites build\sites-main.txt).
     nxrt::hook_add_entry(g_sdk_base + 0x8f514, [](Ctx* c, uint64_t, void*) -> int {
@@ -4159,7 +4176,9 @@ int main(int argc, char **argv) {
         *reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(g_rtld_base + 0x3000)) = 1;
         std::fprintf(stderr, "rtld: flag helper -> [rtld+0x3000] = 1\n");
         return 1;
-    });    nxrt::hook_add_entry(main_base + 0x77ef28, [](Ctx* c, uint64_t, void*) -> int {
+    });
+#if !defined(XC3NS2)   // XC2 3.0.1 mtl::MemManager / ml allocator offsets
+    nxrt::hook_add_entry(main_base + 0x77ef28, [](Ctx* c, uint64_t, void*) -> int {
         std::fprintf(stderr, "MM: initialize(this=0x%llx)\n", (unsigned long long)c->x[0]); return 0; });
     nxrt::hook_add_entry(main_base + 0x77f770, [](Ctx* c, uint64_t, void*) -> int {
         std::fprintf(stderr, "MM: create(name=0x%llx)\n", (unsigned long long)c->x[0]); return 0; });
@@ -4179,6 +4198,7 @@ int main(int argc, char **argv) {
                      (unsigned long long)c->x[3], (unsigned long long)c->x[4], (unsigned long long)c->x[30]);
         return 0;
     });
+#endif  // !XC3NS2
     // XC2_301_OPUS=1: the hardware Opus decoder replaced by the SDK's own software one (x2_opus301.cpp, HANDOVER 90).
     if (std::getenv("XC2_301_OPUS")) xc2_opus301_install();
     if (std::getenv("XC2_301_AUDIO")) xc2_audio301_install();
