@@ -1,0 +1,3 @@
+# xc3: build output and game data (junctions to the dump in WIP Folder) never go in the repository.
+build/
+game/*
