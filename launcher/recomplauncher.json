@@ -215,6 +215,30 @@
       "group": "Display"
     },
     {
+      "id": "fps_counter",
+      "label": "FPS counter",
+      "help": "Shows the frame rate in a corner from the start. F10 shows or hides it in game.",
+      "in": "controls",
+      "choices": [
+        {
+          "label": "Hidden (F10 shows it)",
+          "set": {
+            "fps/show": "0"
+          }
+        },
+        {
+          "label": "Shown",
+          "set": {
+            "fps/show": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "fps/show": "0"
+      },
+      "group": "Display"
+    },
+    {
       "id": "present_mode",
       "label": "V-sync",
       "in": "main",
@@ -320,6 +344,280 @@
         "dlss/upscaler": "taau"
       },
       "group": "Graphics"
+    },
+    {
+      "id": "dlss_preset",
+      "label": "DLSS model",
+      "help": "Which DLSS model upscales the picture. K is NVIDIA's transformer model and works in every mode; L and M only change Performance and Ultra performance.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "NVIDIA's choice",
+          "set": {
+            "dlss/preset": "default"
+          }
+        },
+        {
+          "label": "K (transformer)",
+          "set": {
+            "dlss/preset": "K"
+          }
+        },
+        {
+          "label": "J",
+          "set": {
+            "dlss/preset": "J"
+          }
+        },
+        {
+          "label": "L (Performance modes)",
+          "set": {
+            "dlss/preset": "L"
+          }
+        },
+        {
+          "label": "M (Performance modes)",
+          "set": {
+            "dlss/preset": "M"
+          }
+        }
+      ],
+      "defaults": {
+        "dlss/preset": "default"
+      },
+      "group": "Graphics",
+      "advanced": true
+    },
+    {
+      "id": "anisotropy",
+      "label": "Texture filtering",
+      "help": "Keeps ground and far textures sharp at an angle. It costs very little; lower it only on a weak GPU.",
+      "in": "controls",
+      "choices": [
+        {
+          "label": "16x",
+          "set": {
+            "display/anisotropy": "16"
+          }
+        },
+        {
+          "label": "8x",
+          "set": {
+            "display/anisotropy": "8"
+          }
+        },
+        {
+          "label": "4x",
+          "set": {
+            "display/anisotropy": "4"
+          }
+        },
+        {
+          "label": "2x",
+          "set": {
+            "display/anisotropy": "2"
+          }
+        },
+        {
+          "label": "Off (like the console)",
+          "set": {
+            "display/anisotropy": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "display/anisotropy": "16"
+      },
+      "group": "Graphics"
+    },
+    {
+      "id": "hdr_mode",
+      "label": "HDR",
+      "help": "With Auto the game is in HDR when HDR is on in Windows for its monitor.",
+      "in": "controls",
+      "choices": [
+        {
+          "label": "Auto (follows Windows)",
+          "set": {
+            "hdr/mode": "auto"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "hdr/mode": "off"
+          }
+        }
+      ],
+      "defaults": {
+        "hdr/mode": "auto"
+      },
+      "group": "Graphics"
+    },
+    {
+      "id": "hdr_peak",
+      "label": "HDR peak brightness",
+      "help": "The brightest highlight, in nits. Auto takes it from the monitor.",
+      "in": "controls",
+      "choices": [
+        {
+          "label": "Auto (from the monitor)",
+          "set": {
+            "hdr/peak_nits": "0"
+          }
+        },
+        {
+          "label": "400 nits",
+          "set": {
+            "hdr/peak_nits": "400"
+          }
+        },
+        {
+          "label": "600 nits",
+          "set": {
+            "hdr/peak_nits": "600"
+          }
+        },
+        {
+          "label": "1000 nits",
+          "set": {
+            "hdr/peak_nits": "1000"
+          }
+        },
+        {
+          "label": "1500 nits",
+          "set": {
+            "hdr/peak_nits": "1500"
+          }
+        },
+        {
+          "label": "2000 nits",
+          "set": {
+            "hdr/peak_nits": "2000"
+          }
+        },
+        {
+          "label": "4000 nits",
+          "set": {
+            "hdr/peak_nits": "4000"
+          }
+        }
+      ],
+      "defaults": {
+        "hdr/peak_nits": "0"
+      },
+      "group": "Graphics",
+      "advanced": true
+    },
+    {
+      "id": "hdr_paper_white",
+      "label": "HDR paper white",
+      "help": "How bright the game's white (menus, text) is in HDR. Raise it if HDR looks darker than SDR.",
+      "in": "controls",
+      "choices": [
+        {
+          "label": "Auto (203 nits)",
+          "set": {
+            "hdr/paper_white_nits": "0"
+          }
+        },
+        {
+          "label": "100 nits",
+          "set": {
+            "hdr/paper_white_nits": "100"
+          }
+        },
+        {
+          "label": "150 nits",
+          "set": {
+            "hdr/paper_white_nits": "150"
+          }
+        },
+        {
+          "label": "203 nits",
+          "set": {
+            "hdr/paper_white_nits": "203"
+          }
+        },
+        {
+          "label": "250 nits",
+          "set": {
+            "hdr/paper_white_nits": "250"
+          }
+        },
+        {
+          "label": "300 nits",
+          "set": {
+            "hdr/paper_white_nits": "300"
+          }
+        },
+        {
+          "label": "400 nits",
+          "set": {
+            "hdr/paper_white_nits": "400"
+          }
+        }
+      ],
+      "defaults": {
+        "hdr/paper_white_nits": "0"
+      },
+      "group": "Graphics",
+      "advanced": true
+    },
+    {
+      "id": "low_latency",
+      "label": "Low latency",
+      "help": "NVIDIA Reflex or AMD Anti-Lag 2, whichever the GPU has: less delay between a button and the picture.",
+      "in": "controls",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "latency/mode": "off"
+          }
+        },
+        {
+          "label": "On (Reflex / Anti-Lag 2)",
+          "set": {
+            "latency/mode": "auto"
+          }
+        },
+        {
+          "label": "On + boost (Reflex)",
+          "set": {
+            "latency/mode": "boost"
+          }
+        }
+      ],
+      "defaults": {
+        "latency/mode": "off"
+      },
+      "group": "Graphics"
+    },
+    {
+      "id": "shader_prewarm",
+      "label": "Shader warm-up",
+      "help": "Builds the pipelines the game used before in the background from the start, so fewer of them stutter in play.",
+      "in": "controls",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "display/shader_prewarm": "1"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "display/shader_prewarm": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "display/shader_prewarm": "1"
+      },
+      "group": "Graphics",
+      "advanced": true
     },
     {
       "id": "operation_mode",

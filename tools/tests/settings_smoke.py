@@ -6,7 +6,7 @@ player's click runs; the game is started by the setup engine's `play`, as the la
 settings files (nxrt.ini, controls.ini, launcher.ini) are put back afterwards, whatever happens.
 
     python tools/tests/settings_smoke.py --install <release folder> \
-        --set window_mode=borderless --expect "window mode borderless" --seconds 40
+        --set window_mode=borderless --expect "window: borderless" --seconds 40
 
     --set id=value      a launcher setting (launcher/settings.json ids); repeatable
     --expect REGEX      a line the play log must have; repeatable
@@ -14,6 +14,8 @@ settings files (nxrt.ini, controls.ini, launcher.ini) are put back afterwards, w
     --seconds N         how long the game runs (default 40)
     --headless          no window (the runtime renders off screen; window settings then do nothing)
     --press SPEC        XC2_PRESS for the run, e.g. A@40,A@45
+    --ini FILE:SEC/KEY=VALUE  a key the launcher does not offer, written straight into nxrt.ini or controls.ini
+                        (e.g. controls.ini:fps/in_screenshots=1); repeatable, put back afterwards like the rest
     --env KEY=VALUE     extra environment for the run; repeatable
     --keep              leave the settings as the test set them
 
@@ -32,6 +34,30 @@ ALWAYS_REJECT = [r"GUEST TRAP", r"HOST EXCEPTION"]
 FILES = ("nxrt.ini", "controls.ini", "launcher.ini")
 
 
+def ini_set(path, section, key, value):
+    """Set one key in an ini file, keeping every other line: replaced in its section, else added at the section's end."""
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    cur, end = None, None
+    for i, line in enumerate(lines):
+        t = line.strip()
+        if t.startswith("[") and t.endswith("]"):
+            cur = t[1:-1].strip()
+            continue
+        if cur == section:
+            end = i if t else end
+            if end is None:
+                end = i - 1     # the section header itself
+            if "=" in t and not t.startswith(("#", ";")) and t.split("=", 1)[0].strip() == key:
+                lines[i] = "%s = %s" % (key, value)
+                break
+    else:
+        if end is None:
+            lines += ["", "[%s]" % section, "%s = %s" % (key, value)]
+        else:
+            lines.insert(end + 1, "%s = %s" % (key, value))
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--install", required=True, help="the release folder (Aionios.exe, engine/, tools/python)")
@@ -42,6 +68,7 @@ def main(argv=None):
     ap.add_argument("--seconds", type=int, default=40)
     ap.add_argument("--headless", action="store_true")
     ap.add_argument("--press", default="")
+    ap.add_argument("--ini", action="append", default=[])
     ap.add_argument("--env", action="append", default=[])
     ap.add_argument("--keep", action="store_true")
     a = ap.parse_args(argv)
@@ -68,6 +95,13 @@ def main(argv=None):
             if r.returncode != 0:
                 print("error: the launcher refused a setting")
                 return 2
+        for spec in a.ini:
+            m = re.fullmatch(r"([^:]+):([^/]+)/([^=]+)=(.*)", spec)
+            if not m or m.group(1) not in FILES:
+                print("error: --ini wants FILE:section/key=value with FILE one of %s" % ", ".join(FILES))
+                return 2
+            ini_set(data / m.group(1), m.group(2), m.group(3), m.group(4))
+            print("ini %s [%s] %s = %s" % m.groups())
         env = dict(os.environ, PYTHONUTF8="1")
         if a.press:
             env["XC2_PRESS"] = a.press

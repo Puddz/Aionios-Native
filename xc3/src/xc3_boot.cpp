@@ -141,6 +141,10 @@ menu_cursor = 0
 window_mode = borderless
 # 16x anisotropic filtering keeps angled ground/distant textures sharp at negligible GPU cost (issue #79).
 anisotropy = 16
+
+[fps]
+# the F1 menu in English; the shared settings page starts in Simplified Chinese (rev 17)
+menu_lang = en
 )INI";
 
 // The `all` layer, not `play`: play mode takes the engine's context from the game table's frame callback, and XC2
@@ -233,6 +237,7 @@ static const nxrt::play::GameDefaultChange kXc2Changes[] = {
     {12, "mouse", "menu_cursor", "1", "0"},
     {13, "display", "anisotropy", "0", "16"},
     {16, "display", "window_mode", "windowed", "borderless"},
+    {17, "fps", "menu_lang", "zh", "en"},
 };
 
 // controls.ini sections and keys that came with the shared settings format but mean nothing in XC3: the lock-on and
@@ -250,7 +255,7 @@ static const nxrt::play::GameDefaults& xc2_play_defaults() {
     static const nxrt::play::GameDefaults d = [] {
         nxrt::play::GameDefaults g;
         g.settings_text = kXc2SettingsText;
-        g.defaults_rev = 16;
+        g.defaults_rev = 17;
         g.additions = kXc2Additions;
         g.addition_count = static_cast<unsigned>(sizeof kXc2Additions / sizeof kXc2Additions[0]);
         g.vocabulary = &xc2_vocabulary();

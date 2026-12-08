@@ -62,17 +62,17 @@ Options most players look for. Each is **Ready** and low risk.
 
 ## Phase 2 — supported, needs testing with XC3
 
-These touch the picture or timing, so each needs a check on screen before it is offered. All are **Check**.
+These touch the picture or timing, so each was checked in a real run before it was offered.
 
-| option | file / key | why it waits |
+| option | file / key | result |
 |---|---|---|
-| HDR on/off, peak brightness, paper white | `[hdr] mode`, `peak_nits`, `paper_white_nits` | XC3's tone mapping and UI brightness have to be looked at on an HDR screen |
-| DLSS preset and sharpness | `[dlss] preset`, `sharpness` | DLSS works (Balanced at 57–60 fps). The presets need comparing in the field, not only on the title screen |
-| NVIDIA Reflex | `[latency] reflex_limiter` | needs `sl.reflex`, which is already downloaded. Check it does not fight the 60 fps limiter |
-| GPU choice (PCs with two GPUs) | `[gfx] gpu` | laptops with integrated + dedicated GPUs. Test that the game starts on each one |
-| Texture filtering (anisotropy) | `controls.ini` `[display] anisotropy` | already 16x by default. Offer lower values for weak GPUs, and check XC3's open fields for shimmering |
-| FPS counter | the F1 overlay | already in the overlay. The launcher only needs a "show at start" switch |
-| Shader warm-up | `[display] shader_prewarm` | measure how long start-up takes against how much stutter it saves, now that saves load into the field |
+| ✅ HDR on/off, peak brightness, paper white | `controls.ini` `[hdr] mode` (`auto` / `off`), `peak_nits`, `paper_white_nits` | the two levels are advanced. Tested with Windows HDR off: both modes give an SDR swapchain and the levels reach the game (`paper white 250 nits`, `peak 1000 nits`). **Still to do:** look at XC3's tone mapping and UI brightness on a screen with HDR on in Windows |
+| ✅ DLSS model | `nxrt.ini` `[dlss] preset` (`default`, `K`, `J`, `L`, `M`) | advanced. XC3's own DLSS calls go through the same backend, so the model applies. Tested in the field at Performance: `model preset K`, 60 fps. DLSS has no sharpening (`[dlss] sharpness` is FSR 3's, which XC3 does not offer), so there is no sharpness option |
+| ✅ Low latency (NVIDIA Reflex / AMD Anti-Lag 2) | `controls.ini` `[latency] mode` (`off`, `auto`, `boost`) | Reflex fought the 60 fps pacing at first (55 fps): XC3 is paced by its present interval, which Reflex was never told about. Fixed in the runtime (`lowlat_note_game_fps`); Reflex now gets a 16666 us interval and the field holds 60.0 fps with it on, as with it off |
+| ~~GPU choice~~ | `nxrt.ini` `[gfx] gpu` | **not offered.** Tested on a PC with an RTX 4090 and an AMD integrated GPU: on the integrated GPU DLSS cannot start (Streamline needs an NVIDIA extension) and, with the built-in upscaler, AMD's driver crashes building XC3's pipelines (512 MiB of video memory). The runtime already picks the dedicated GPU, so the option would only offer a way to crash. `[gfx] gpu` stays in `nxrt.ini` for anyone who needs it |
+| ✅ Texture filtering (anisotropy) | `controls.ini` `[display] anisotropy` (16, 8, 4, 2, off) | 16x stays the default. Tested in the field: 0 and 16 both hold 60.0 fps; on the city's angled floor at 1440p the difference is small |
+| ✅ FPS counter | `controls.ini` `[fps] show` | Tested with an in-game screenshot: the counter is in the top left from the start (56 FPS / 17.8 ms on the title screen, as the frame log says). F10 still toggles it |
+| ✅ Shader warm-up | `controls.ini` `[display] shader_prewarm` | advanced, on by default. Measured: start-up is the same (play mode at 1.9 s; the first frame is about 60 ms longer); with it off, loading into the field built 170 pipelines inside game frames, with it on none |
 
 ## Phase 3 — needs XC3-specific work
 

@@ -92,6 +92,10 @@ bool pace_boundary_consume();     // presenting thread: true if a boundary wait 
 // The frame cap (0 = none), from the settings. Remembered even before the renderer exists, so an instance created later starts with it (before this, a Reflex
 // sleep mode set at swapchain creation had a minimum interval of 0 until the next settings change); forwarded to the running instance.
 void lowlat_note_cap(double fps);
+// The game's own frame rate when the present interval paces it (nvn_present.cpp game_rate; 0 = none). Reflex paces to the lower of this
+// and the cap: a game held at 60 fps by its present interval with no cap from the settings otherwise gave Reflex no interval, so the
+// frame limiter and the Reflex sleep both waited and the frame took about 18 ms (XC3 NS2: 55 fps with Reflex on, 2026-12-08).
+void lowlat_note_game_fps(double fps);
 
 // The instance of the running renderer (set by the renderer when it creates one; null otherwise). Hooks and the replay code go through it.
 LowLatency* lowlat();

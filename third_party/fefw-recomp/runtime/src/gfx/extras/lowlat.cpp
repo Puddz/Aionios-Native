@@ -27,6 +27,12 @@ std::atomic<uint64_t> g_boundary_paced_ns{0};
 std::atomic<uint64_t> g_presents{0};
 uint64_t g_boundary_presents = ~0ull;     // main thread only
 std::atomic<double> g_cap_fps{0};
+std::atomic<double> g_game_fps{0};
+// The rate Reflex paces to: the lower of the cap and the game's own rate that is set (0 = none).
+double pace_fps(double cap) {
+    const double game = g_game_fps.load();
+    return game > 0 && (cap <= 0 || game < cap) ? game : cap;
+}
 
 uint64_t now_us() { return FrameLimiter::now_ns() / 1000ull; }
 double ms_since(uint64_t t_ns) { return static_cast<double>(FrameLimiter::now_ns() - t_ns) * 1e-6; }
@@ -176,13 +182,18 @@ void lowlat_note_cap(double fps) {
     g_cap_fps.store(fps > 0 ? fps : 0);
     if (LowLatency* l = g_instance.load(std::memory_order_acquire)) l->set_cap_fps(fps);
 }
+void lowlat_note_game_fps(double fps) {
+    fps = fps > 0 ? fps : 0;
+    if (g_game_fps.exchange(fps) == fps) return;     // called every present: only a change goes further
+    if (LowLatency* l = g_instance.load(std::memory_order_acquire)) l->set_cap_fps(g_cap_fps.load());
+}
 LowLatency* lowlat() { return g_instance.load(std::memory_order_acquire); }
 void lowlat_set(LowLatency* l) { g_instance.store(l, std::memory_order_release); }
 
 LowLatency::LowLatency(gfx::Device& dev) : impl_(new Impl) {
     Impl& s = *impl_;
     s.dev = &dev;
-    s.cap_fps = g_cap_fps.load();
+    s.cap_fps = pace_fps(g_cap_fps.load());
     s.cfg = settings().latency;
     if (extras::streamline_framegen_available()) {
         if (s.cfg.mode != LatencyMode::Off)
@@ -270,7 +281,7 @@ void LowLatency::set_cap_fps(double fps) {
     Impl& s = *impl_;
     std::lock_guard<std::mutex> ql(s.dev->queue_mutex());
     std::lock_guard<std::mutex> lk(s.mu);
-    s.cap_fps = fps > 0 ? fps : 0;
+    s.cap_fps = pace_fps(fps > 0 ? fps : 0);
     if (enabled_) s.set_mode_locked();
 }
 

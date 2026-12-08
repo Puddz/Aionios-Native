@@ -27,8 +27,14 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Monitor | `controls.ini` | `[display] monitor` | `auto` (the main monitor) |
 | Resolution | `nxrt.ini` | `[am] resolution` | `1920x1080` |
 | Frame rate | `controls.ini` | `[display] fps_limit` | `auto` (60 fps) |
+| FPS counter | `controls.ini` | `[fps] show` | `0` (F10 shows it) |
 | V-sync | `nxrt.ini` | `[gfx] present_mode` | `fifo` |
 | Render quality, upscaler | `nxrt.ini` | `[upscale] render_quality`, `[dlss] upscaler` | `native`, `taau` |
+| DLSS model (advanced) | `nxrt.ini` | `[dlss] preset` | `default` |
+| Texture filtering | `controls.ini` | `[display] anisotropy` | `16` |
+| HDR; peak and paper white (advanced) | `controls.ini` | `[hdr] mode`, `peak_nits`, `paper_white_nits` | `auto`, `0`, `0` (from the monitor) |
+| Low latency | `controls.ini` | `[latency] mode` | `off` |
+| Shader warm-up (advanced) | `controls.ini` | `[display] shader_prewarm` | `1` |
 | Console mode, language | `nxrt.ini` | `[am] operation_mode`, `[system] language` | `docked`, `auto` |
 | Volume, output device | `controls.ini` | `[audio] volume`, `device` | `1`, `default` |
 | Speakers | `nxrt.ini` | `[audio] channels` | `2` |

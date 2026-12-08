@@ -147,6 +147,7 @@ void present_on_render_thread(Window* w, int index, bool again) {
     if (FrameLimiter* lim = limiter()) {
         frame_rate = game_rate(w);
         lim->set_game_fps(frame_rate);
+        extras::lowlat_note_game_fps(frame_rate);
         // the pre-frame hook (present mode changes) always runs here; the wait runs here only when no frame boundary has paced this present (S18)
         { NXFT("present.hook"); lim->run_pre_frame_hook(); }
         if (!(extras::pace_in_main() && extras::pace_boundary_consume())) {
