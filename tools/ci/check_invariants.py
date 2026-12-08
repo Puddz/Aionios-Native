@@ -13,8 +13,8 @@ import subprocess
 import sys
 
 # Paths that must never be tracked. docs/internal holds the working notes, work/ the build scratch,
-# xc2/game the player's own dump, xc2/build the build output.
-PRIVATE_PREFIXES = ("docs/internal/", "work/", "xc2/game/", "xc2/build/")
+# xc3/game the player's own dump, xc3/build the build output.
+PRIVATE_PREFIXES = ("docs/internal/", "work/", "xc3/game/", "xc3/build/")
 
 GAME_EXTENSIONS = (
     ".nsp", ".xci", ".nca", ".nup", ".ard", ".arh", ".nro", ".nso",
@@ -23,11 +23,11 @@ GAME_EXTENSIONS = (
 
 # The lifter reads the site tables with the system locale encoding: one non-ASCII byte and the lift dies
 # with a UnicodeDecodeError. The .cmd files must stay ASCII so cmd.exe never mangles them.
-ASCII_GLOBS = ("xc2/sites/", "xc2/build/")
+ASCII_GLOBS = ("xc3/sites/", "xc3/build/")
 
 # The shipped hook tables: addresses only. A "patch" line rewrites an instruction word of the game and is
 # therefore the game's own code, so it lives in the untracked build\sites-<module>.txt instead.
-SITES_GLOB = "xc2/sites/"
+SITES_GLOB = "xc3/sites/"
 
 
 def tracked():
@@ -52,14 +52,14 @@ def check_game_data(files):
 def check_no_extension_exefs(files):
     """The ExeFS modules have no extension, so the list above cannot see them."""
     names = {"main", "sdk", "subsdk0", "subsdk1", "subsdk2", "subsdk3", "rtld"}
-    bad = [f for f in files if f.startswith("xc2/game/") and f.rsplit("/", 1)[-1] in names]
+    bad = [f for f in files if f.startswith("xc3/game/") and f.rsplit("/", 1)[-1] in names]
     return (not bad, bad)
 
 
 def check_sites_have_no_game_bytes(files):
     """A "patch" line rewrites an instruction word of the game, so it is the game's code and stays private.
 
-    xc2/sites/sites-main.txt says so itself - "patch 71002a8828 is NOT shipped: it rewrites one instruction word of
+    The inherited XC2 sites-main.txt said so itself - "patch 71002a8828 is NOT shipped: it rewrites one instruction word of
     the game" - and build/sites-<module>.txt is where those lines live. Nothing enforced it: measured 2026-11-17, a
     private sites-main.txt carrying one patch shadowed the shipped list for two days and stopped a from-zero build
     in 0.8 s. "entryhook"/"midhook" lines are addresses and a name, no bytes, and stay public because without them
@@ -94,7 +94,7 @@ def check_ascii_inputs(files):
             if not n.endswith(".cmd"):
                 continue
             p = os.path.join(root, n).replace("\\", "/").lstrip("./")
-            if not p.startswith(("xc2/", "tools/")):
+            if not p.startswith(("xc3/", "tools/")):
                 continue
             if p.startswith("third_party/"):
                 continue
@@ -107,7 +107,7 @@ def check_ascii_inputs(files):
 
 # The checkout has one shape. A new top-level entry is a decision, not something a script leaves behind:
 # build outputs, logs and scratch have their own trees outside the checkout, linked in when needed.
-TOP_LEVEL_DIRS = {".github", "config", "docs", "launcher", "licenses", "third_party", "tools", "xc2", "xc3"}
+TOP_LEVEL_DIRS = {".github", "config", "docs", "launcher", "licenses", "third_party", "tools", "xc3"}
 TOP_LEVEL_FILES = {
     ".editorconfig", ".gitattributes", ".gitignore", "AGENTS.md", "CHANGELOG.md", "CONTRIBUTING.md", "LICENSE",
     "LICENSE.nxnative.MIT", "README.md", "SECURITY.md", "STATUS.md", "THIRD_PARTY_NOTICES.md", "controls.ini",

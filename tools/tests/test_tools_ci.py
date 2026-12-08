@@ -44,7 +44,7 @@ class ShaderAndCiToolsTests(unittest.TestCase):
         self.assertFalse(check_invariants.check_private_not_tracked(["work/foo.txt", "README.md"])[0])
         self.assertTrue(check_invariants.check_private_not_tracked(["README.md", "docs/images/a.jpg"])[0])
         self.assertFalse(check_invariants.check_game_data(["foo/bf2.ard"])[0])
-        self.assertFalse(check_invariants.check_no_extension_exefs(["xc2/game/main"])[0])
+        self.assertFalse(check_invariants.check_no_extension_exefs(["xc3/game/main"])[0])
         self.assertTrue(check_invariants.check_top_level(["README.md", "docs/COMPATIBILITY.md", "tools/tests/a.py"])[0])
         self.assertFalse(check_invariants.check_top_level(["stray_file.txt"])[0])
 
@@ -55,8 +55,8 @@ class ShaderAndCiToolsTests(unittest.TestCase):
         self.assertTrue(scan("AGENTS.md", "E:\\XC2-onboarding.md"))
         self.assertTrue(scan("tools/build/x.ps1", "E:\\Tools\\dev\\zig"))
         # Forward slashes: what a CMakeLists actually contains, and what the guard used to miss (2026-11-30).
-        self.assertTrue(scan("xc2/release/CMakeLists.txt", '"E:/Tools/dev/vcpkg/installed/x64-windows-static"'))
-        self.assertTrue(scan("xc2/release/CMakeLists.txt", '"E:/XC2/third_party/nxrecomp"'))
+        self.assertTrue(scan("xc3/release/CMakeLists.txt", '"E:/Tools/dev/vcpkg/installed/x64-windows-static"'))
+        self.assertTrue(scan("xc3/release/CMakeLists.txt", '"E:/XC2/third_party/nxrecomp"'))
         self.assertTrue(scan("docs/BUILD.md", "C:/Users/alice/AppData/Local/nxrt"))
         self.assertTrue(scan("AGENTS.md", "run sync-to-nas-quiet.cmd"))
         self.assertTrue(scan("tools/shader/PATCHES.md", "see docs/internal/handover/47-foo.md"))

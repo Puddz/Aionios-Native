@@ -472,3 +472,7 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - **2026-12-08 (XC3 NS2 fork: a second game profile, add-on scan logging):**
   - `runtime/games/xc3ns2/` (new: `CMakeLists.txt`, `xc3ns2_game.h`, `xc3ns2_core.cpp`, `xc3ns2_data.cpp`): a game profile for *Xenoblade Chronicles 3 - Nintendo Switch 2 Edition* 3.0.0, derived from `games/xc2ns2`. It carries XC3's application id (`010074F013262000`, the base its add-on ids are counted from), its languages (`0x70DE`, no American English), its save sizes (account 0x1400000 / journal 0xA00000) and its `main.npdm` values (1 MiB stack, priority 44, `SystemResourceSize` 0x6000000).
   - `runtime/src/services/misc.cpp`: the add-on content scan logs every folder it skips because its id does not belong to the running program, and the summary line names the program id, so a wrong program id shows up as one line instead of a silent "0 add-on content(s)".
+
+- **2026-12-08 (XC3 NS2 fork: other games' code removed):**
+  - Removed, because this fork builds only `xc3ns2`: `launcher/` (the deprecated upstream launcher snapshot), `game-build/fefw/`, `game-build/scripts/`, `game-build/release/` (the Fire Emblem boot, build and package scripts), `recomp/games/fefw/`, `runtime/games/fefw/`, `runtime/games/xc2ns2/` (the Fire Emblem and XC2 game modules) and `tools/shaders/smo/`.
+  - `runtime/CMakeLists.txt`: the defaults of `NXRT_GAMES` and `NXRT_TEST_GAME` are now `xc3ns2` (were `fefw`).

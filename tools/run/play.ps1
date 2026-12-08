@@ -1,13 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Start the game from a profile: config/profiles/<name>.ini holds every path and switch, this script applies them.
 #
-#   pwsh tools\run\play.ps1 -Profile dev
-#   pwsh tools\run\play.ps1 -Profile dev -Fps 30 -Headless -Seconds 40
+#   pwsh tools\run\play.ps1 -Profile xc3dev
+#   pwsh tools\run\play.ps1 -Profile xc3dev -Headless -Seconds 40
 #
 # The profile is data: the same engine can start the development build, a packaged install or an A/B run without
-# another .cmd file full of set lines. tools\run\play-301.cmd is now a shim over this script.
+# another .cmd file full of set lines.
 param(
-    [string]$Profile = 'dev',
+    [string]$Profile = 'xc3dev',
     [string]$ProfileFile = '',
     [int]$Fps = 0,
     [switch]$Headless,
@@ -62,23 +62,27 @@ $logs = Resolve-Under (Get-Cfg 'run/logs')
 $gf = if ($Headless) { 'headless' } else { Get-Cfg 'run/gfx' 'window' }
 $fps = if ($Fps -gt 0) { $Fps } else { [int](Get-Cfg 'run/fps' '60') }
 $hz = [int](Get-Cfg 'run/hz' '60')
-if (-not (Test-Path -LiteralPath $exe)) { throw "no exe at $exe (build it first: tools\build\build-release.ps1; the monolithic diagnostic exe is tools\build\build-boot.ps1)" }
+if (-not (Test-Path -LiteralPath $exe)) { throw "no exe at $exe (build it first: tools\build\build-release.ps1)" }
 if (-not (Test-Path -LiteralPath $cwd)) { throw "no working directory at $cwd" }
 foreach ($d in $logs, $missing, $save) { if ($d) { New-Item -ItemType Directory -Force -Path $d | Out-Null } }
 
-# The retail 3.0.1 switches come from tools/setup/xc2_setup.py (GAME_ENV), the list a package writes into
-# launch.env, so a dev run cannot drift from a package run. The profile's [env] applies afterwards and is for
-# dev-only switches (NXRT_NVN_DS_DEBUG, a wider language list) - never for a copy of GAME_ENV.
+# The game's switches come from the setup engine's GAME_ENV, the list a package writes into launch.env, so a dev run
+# cannot drift from a package run. The profile's [env] applies afterwards and is for dev-only switches - never for a
+# copy of GAME_ENV. tools/setup/xc3_setup.py is the XC3 engine; xc2_setup.py is the inherited one, read until it is gone.
 $gameEnvPy = if ($env:XC2_PYTHON) { $env:XC2_PYTHON } else { 'python' }
+$setupPy = Join-Path $repo 'tools/setup/xc3_setup.py'
+$emitArg = 'emit-env'          # xc3_setup.py: subcommand
+if (-not (Test-Path -LiteralPath $setupPy)) { $setupPy = Join-Path $repo 'tools/setup/xc2_setup.py'; $emitArg = '--emit-env' }
 try {
-    $gameEnv = & $gameEnvPy (Join-Path $repo 'tools/setup/xc2_setup.py') --emit-env 2>$null
+    $gameEnv = & $gameEnvPy $setupPy $emitArg 2>$null
+    if (-not ($gameEnv -match '^XC2_301_BOOTPARAM=')) { throw "no XC2_301_* lines from $emitArg" }
     foreach ($line in $gameEnv) {
         if (-not $line) { continue }
         $eq = $line.IndexOf('=')
         if ($eq -gt 0) { Set-Item -Path ('env:' + $line.Substring(0, $eq)) -Value $line.Substring($eq + 1) }
     }
 } catch {
-    Write-Warning "play.ps1: could not read GAME_ENV from tools/setup/xc2_setup.py ($_); the launch may differ from a package"
+    Write-Warning "play.ps1: could not read GAME_ENV from $setupPy ($_); the launch may differ from a package"
 }
 foreach ($k in $cfg.Keys) {
     if ($k.StartsWith('env/')) { Set-Item -Path ('env:' + $k.Substring(4)) -Value $cfg[$k] }

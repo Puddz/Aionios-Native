@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # One line that says which build this exe is, from the build.json its builder wrote next to it.
 #
-#   pwsh tools\run\build-stamp.ps1 -Exe xc2\build\301\boot\xc2_boot.exe
+#   pwsh tools\run\build-stamp.ps1 -Exe xc3\build\release\xc3_boot.exe
 param([Parameter(Mandatory = $true)][string]$Exe)
 $manifest = Join-Path (Split-Path $Exe -Parent) 'build.json'
 if (-not (Test-Path -LiteralPath $manifest)) { Write-Host 'build: no build.json next to the exe (an old build?)'; exit 0 }

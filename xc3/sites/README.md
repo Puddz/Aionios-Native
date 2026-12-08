@@ -1,0 +1,43 @@
+# Hook sites
+
+The addresses the lifter turns into hooks, so that the `hook_add_entry` calls in `xc3/src/xc3_boot.cpp` have
+somewhere to fire. One file per module.
+
+| file | what it carries |
+|---|---|
+| `sites-main.txt` | not shipped yet: XC3's `main` is stripped, and XC2's main hooks point at unrelated XC3 code, so none were carried over. XC3 hooks get their own file once they are found |
+| `sites-sdk.txt` | two, and they matter: the `nn::os` thread manager constructor and the VAMM address-region initialiser read state that the console's boot loader would have set up |
+| `sites-rtld.txt` | one: `rtld+0x1470`, a flag-setting helper |
+
+## How they are used
+
+`tools/build/build.ps1` passes `--sites` to the lifter for every module, in this order:
+
+1. `xc3/build/sites-<module>.txt` — yours, if you made one; it wins, so local experiments never touch this folder;
+2. `xc3/sites/sites-<module>.txt` — this folder.
+
+Without `--sites` the lifter emits no `nx_hook_entry` at all, and every hook in `xc3_boot.cpp` silently does
+nothing — which is why these files ship with the repository instead of living in the git-ignored build tree.
+
+## Format
+
+```
+entryhook <address>     # called when the function is entered
+midhook   <address>     # called mid-function, where a return address is on the stack
+```
+
+Addresses are the guest's virtual addresses (`0x71xxxxxxxx` for `main`, `0x75` for `sdk`, `0x77` for `rtld`). The sdk and
+rtld modules are byte-identical to XC2 NS2 3.0.1's, so their sites are the ones that project found.
+`tools/analysis/symat.py` turns one into a name.
+
+**ASCII only.** The lifter reads this file with the system's locale encoding; a non-ASCII byte in a comment fails
+the lift with a `UnicodeDecodeError`.
+
+## Patches
+
+No instruction patch ships here: a `patch` line carries the original instruction word of the game, and this
+repository contains no game bytes. If you need a patch of your own, put it in `xc3/build/sites-<module>.txt`:
+
+```
+patch <address> <original-word> <new-word>   # the lifter checks the original before replacing it
+```

@@ -125,7 +125,7 @@ graphics shell above deliberately turns off.
 
 The lifter also needs the hook sites: `xc2/sites/sites-<module>.txt` ship with the repository and are picked up
 automatically. Put your own additions in `xc2/build/sites-<module>.txt`, which takes precedence — see
-[xc2/sites/README.md](../xc2/sites/README.md).
+[xc2/sites/README.md](../xc3/sites/README.md).
 
 `-LiftDir`, `-ObjDir` and `-LibDir` choose where the lift, the objects and the per-module libraries go. The
 defaults (`build\lift`, `build\obj`, `build\lib`) are the four-module development route; the retail command above

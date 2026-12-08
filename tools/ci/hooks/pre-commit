@@ -9,7 +9,7 @@
 #
 # Bypass once with:  git commit --no-verify   (and then think about why you needed to)
 
-private_paths=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '^(docs/internal/|work/|xc2/game/|xc2/build/)' || true)
+private_paths=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '^(docs/internal/|work/|xc3/game/|xc3/build/)' || true)
 if [ -n "$private_paths" ]; then
     echo "commit refused: these staged paths must never be published:" >&2
     echo "$private_paths" | sed 's/^/    /' >&2

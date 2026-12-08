@@ -99,7 +99,7 @@ uploads and memory-pool imports; slow frames in steady play are worth reporting.
 ## Graphics look wrong
 
 - **Blue-grey rim** where objects meet the cloud sea, and **shimmer** in the cloud sea in motion: both live inside
-  the game's own 640x360 volumetric fog. Known, described in [COMPATIBILITY.md](COMPATIBILITY.md).
+  the game's own 640x360 volumetric fog. Known.
 - **Two shader patches are not distributed** (they are derived from the game's shaders), so a build from this
   repository alone keeps two fog/UV defects. See [BUILD.md](BUILD.md), section 4.4.
 - **Missing or wrong textures**: the ASTC-to-BC7 transcode runs at load time; a broken transcode shows as flat or

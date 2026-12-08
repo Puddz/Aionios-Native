@@ -1,8 +1,10 @@
-# XC2 NS2 recomp - keep only what is needed to rebuild this project
+# XC3 NS2 recomp - keep only what is needed to rebuild this project
 
-# ---- 构建产物（可重建） ----
+# ---- build output (rebuildable) ----
 /build/
-xc2/build/
+xc3/build/
+# the old XC2 layout, in case a checkout still has its build tree
+xc2/
 third_party/fefw-recomp/build/
 *.obj
 *.lib
@@ -10,9 +12,8 @@ third_party/fefw-recomp/build/
 *.pdb
 *.ilk
 
-# ---- 游戏数据（永不入库） ----
-xc2/game/xc2ns2/
-xc2/game/romfs/
+# ---- game data (never committed) ----
+xc3/game/*
 **/romfs/
 *.nup
 *.nsp
@@ -21,34 +22,23 @@ xc2/game/romfs/
 *.arh
 prod.keys
 
-# ---- work：整体排除，只留活跃的探针工具链与金标准 ----
+# ---- work: logs, screenshots, scratch ----
 work/*
-!work/fog/
-work/fog/*
-!work/fog/*.py
-!work/fog/*.md
-!work/fog/*.frag
-!work/fog/*.ps1
-!work/fog/*.cmd
-!work/fog/*.json
-# work/oracle 是 §32 的金标准数据（13,892 文件），体积太大不入库，磁盘上保留
 
-# ---- 第三方：大件与自带 .git 的 - 
+# ---- third party: large downloads and checkouts with their own .git ----
 third_party/deps/
 third_party/nxrecomp/
 third_party/fefw-recomp/refs/
-third_party/xc2-recomp-src/
-third_party/xc2-recomp-ref/
 
-# ---- 内部文档（过程日志、交接、事故记录）：本地保留，不进公开分支 ----
+# ---- internal notes (local only) ----
 docs/internal/
 
-# ---- 运行时生成的 Vulkan 缓存（机器相关，32 MB） ----
+# ---- Vulkan caches the runtime writes (machine-specific) ----
 pipeline_cache.bin
 pipeline_keys.bin
 shader_order.txt
 
-# ---- 杂项 ----
+# ---- misc ----
 *.bak-*
 *.orig
 __pycache__/

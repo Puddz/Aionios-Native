@@ -76,10 +76,10 @@ jobs:
       - name: No private path is tracked
         run: |
           set -eu
-          # docs/internal, work/, xc2/game and xc2/build hold the working notes, the build scratch and the
+          # docs/internal, work/, xc3/game and xc3/build hold the working notes, the build scratch and the
           # player's own dump. They are git-ignored and a local hook refuses them; this is the third layer,
           # for the case where something is committed with --no-verify or from another machine.
-          bad=$(git ls-files | grep -E '^(docs/internal/|work/|xc2/game/|xc2/build/)' || true)
+          bad=$(git ls-files | grep -E '^(docs/internal/|work/|xc3/game/|xc3/build/)' || true)
           if [ -n "$bad" ]; then
             echo "these paths must never be published:"; echo "$bad"; exit 1
           fi
@@ -90,17 +90,17 @@ jobs:
           set -eu
           python3 -m unittest discover -s tools/tests -p "test_*.py" -v
 
-      - name: No loose ExeFS under xc2/game
+      - name: No loose ExeFS under xc3/game
         run: |
           set -eu
           # the ExeFS modules have no extension, so the extension list above cannot see them
-          bad=$(git ls-files 'xc2/game/**' || true)
+          bad=$(git ls-files 'xc3/game/**' || true)
           if [ -n "$bad" ]; then
-            echo "game files under xc2/game:"; echo "$bad"; exit 1
+            echo "game files under xc3/game:"; echo "$bad"; exit 1
           fi
           echo "ok: no game files"
 
-  # Compiles the C++ runtime, pure-CPU nxrt_tests, and xc2_rt.dll with no game data: tree-hygiene cannot tell whether
+  # Compiles the C++ runtime, pure-CPU nxrt_tests, and xc3_rt.dll with no game data: tree-hygiene cannot tell whether
   # a commit or PR breaks C++ compilation or runtime unit tests. Not a required check so a failure never blocks merges
   # while still catching regressions early. Reverts cleanly by removing this job.
   cpp-build:
@@ -138,7 +138,7 @@ jobs:
             exit 0
           }
           $hit = $changed | Where-Object {
-            $_ -match '^(third_party/fefw-recomp/runtime/|xc2/src/|xc2/release/|\.github/workflows/ci\.yml)'
+            $_ -match '^(third_party/fefw-recomp/runtime/|xc3/src/|xc3/release/|\.github/workflows/ci\.yml)'
           }
           if ($hit) {
             Write-Host "C++/CMake changes detected:"; $hit | ForEach-Object { Write-Host "  $_" }
@@ -203,22 +203,22 @@ jobs:
           & build/ci/nxrt_tests.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Configure xc2_rt (release DLL)
+      - name: Configure xc3_rt (release DLL)
         if: steps.changes.outputs.run == 'true'
         shell: pwsh
         run: |
           $deps = "${{ github.workspace }}/third_party/fefw-recomp/build/runtime-gfx/_deps" -replace '\\','/'
-          cmake -S xc2/release -B build/ci-xc2-rt -G Ninja `
+          cmake -S xc3/release -B build/ci-xc3-rt -G Ninja `
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl `
             -DNXRT_ASTC2BC7=OFF "-DFETCHCONTENT_BASE_DIR=$deps" `
             "-DNXRT_VORBIS_ROOT=C:/vcpkg/installed/x64-windows-static" `
             "-DNXRT_LIBVPX_ROOT=C:/vcpkg/installed/x64-windows-static"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Build xc2_rt
+      - name: Build xc3_rt
         if: steps.changes.outputs.run == 'true'
         shell: pwsh
         run: |
-          cmake --build build/ci-xc2-rt --target xc2_rt
+          cmake --build build/ci-xc3-rt --target xc3_rt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

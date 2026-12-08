@@ -125,7 +125,7 @@ def main(argv):
     ap.add_argument("--ard", default="", help="bf2.ard: run the index and extraction stages first")
     ap.add_argument("--work", default="", help="scratch folder for the chain (default: next to --cache)")
     ap.add_argument("--blocks", default="", help="folder written by extract_embedded.py")
-    ap.add_argument("--cache", required=True, help="the spirv cache folder (xc2/build/boot/shader_cache/spirv)")
+    ap.add_argument("--cache", required=True, help="the spirv cache folder (xc3/build/boot/shader_cache/spirv)")
     ap.add_argument("--harness", required=True, help="spirv_harness executable")
     ap.add_argument("--spirv-val", default="", help="spirv-val executable the harness validates with; unset: next to the "
                                                    "harness in tools/spirv-val, else the harness's own lookup (VULKAN_SDK, PATH)")

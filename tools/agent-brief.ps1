@@ -189,8 +189,8 @@ try {
         Section 'WHAT YOU MUST NOT DO'
         @(
             'The game runs in one instance and the operator starts and stops it. Never kill or restart it.',
-            'The shader cache is append-only: never rebuild or delete xc2\build\boot\shader_cache.',
-            'Nothing from docs/internal/, work/, xc2/game/, or xc2/build/ may ever be committed.',
+            'The shader cache is append-only: never rebuild or delete xc3\build\boot\shader_cache.',
+            'Nothing from docs/internal/, work/, xc3/game/, or xc3/build/ may ever be committed.',
             'Use absolute paths in PowerShell and never run git add -A.'
         ) | ForEach-Object { Write-Host ('  - ' + $_) }
 

@@ -6,7 +6,7 @@
 #
 # Why patches and not a fork: third_party/nxrecomp is a git-ignored checkout of the upstream recompiler at the
 # commit the build needs (e7a5a54, see docs/BUILD.md section 2). This project carries changes to it - the retail
-# 3.0.1 instruction families, the xc2ns2 game profile, the local build setup - and before these files existed they
+# 3.0.1 instruction families and the local build setup - and before these files existed they
 # lived only in that checkout and were shipped by repacking the release tarball. As patches they are reviewable,
 # diffable and reproducible, and adding the next one (register localization) is a normal pull request.
 param(

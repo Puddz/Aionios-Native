@@ -1,3 +1,6 @@
-# xc3: build output and game data (junctions to the dump in WIP Folder) never go in the repository.
+# Build output and game data never go in the repository. In a working checkout both are junctions to a folder
+# outside it (the work folder and your own dump).
 build/
+# game/ holds your own dump (exefs, romfs, add-on content). A patched shader or module is a modified copy of the
+# game's own code, so it is a derivative work and cannot be published either.
 game/*

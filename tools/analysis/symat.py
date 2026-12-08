@@ -19,7 +19,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 NSO = os.path.join(ROOT, 'work', 'nso')
-EXEFS = os.path.join(ROOT, 'xc2', 'game', 'xc2ns2')
+EXEFS = os.path.join(ROOT, 'xc3', 'game', 'exefs')
 BASES = {'main': 0x7100000000, 'sdk': 0x7500000000, 'subsdk0': 0x7600000000, 'rtld': 0x7700000000}
 CXXFILT = [r'C:\Program Files\LLVM\bin\llvm-cxxfilt.exe']  # or whatever 'where llvm-cxxfilt' finds
 

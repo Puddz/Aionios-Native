@@ -1,18 +1,18 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# xc2ns2 scaffold build: lift the four modules with nxrecomp, compile every shard with clang-cl, link xc2ns2_stub.exe.
+# xc3ns2 lift: lift the seven modules with nxrecomp (and, without -LiftOnly, compile every shard with clang-cl and link xc3ns2_stub.exe).
 #
 #   . .\tools\build\build.ps1                 # everything (lift if stale, compile, link, run the smoke test)
 #   . .\tools\build\build.ps1 -Run:$false     # build only
 #   . .\tools\build\build.ps1 -SkipLift       # reuse build\lift (the C++ is current)
 #   . .\tools\build\build.ps1 -Clean          # drop build\obj and build\bin first
 #
-# Inputs: the ExeFS modules (default <repo>\game\xc2ns2, override with -Exefs or $env:XC2_EXEFS).
-# Hook sites: build\sites-<module>.txt if present, else the shipped xc2\sites\sites-<module>.txt.
+# Inputs: the ExeFS modules (default <repo>\xc3\game\exefs, override with -Exefs or $env:XC2_EXEFS).
+# Hook sites: build\sites-<module>.txt if present, else the shipped xc3\sites\sites-<module>.txt.
 # Toolchain: clang-cl and llvm-lib on PATH (Visual Studio Build Tools + LLVM), or point $env:XC2_ENV at a script
 # that sets them up. Python: $env:XC2_PYTHON, else `python` on PATH.
 param(
-    [string]$Exefs = $(if ($env:XC2_EXEFS) { $env:XC2_EXEFS } else { Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'xc2\game\xc2ns2' }),
-    [string[]]$Modules = @('main', 'sdk', 'subsdk0', 'rtld'),   # accepts -Modules main,sdk and -Modules 'main,sdk'
+    [string]$Exefs = $(if ($env:XC2_EXEFS) { $env:XC2_EXEFS } else { Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'xc3\game\exefs' }),
+    [string[]]$Modules = @('main', 'sdk', 'subsdk0', 'subsdk1', 'subsdk2', 'subsdk3', 'rtld'),   # accepts -Modules main,sdk and -Modules 'main,sdk'
     [switch]$SkipLift,
     # Stop after the lift (and the guest-name sidecar). The install path links the release split with Zig, which compiles
     # the lift itself: the clang-cl objects and libraries below are not used by it, so a source user pays one compile
@@ -21,9 +21,8 @@ param(
     [switch]$Clean,
     [switch]$Run = $true,
     [int]$Jobs = 10,
-    # Where the lift, the objects and the per-module libraries go. The defaults are the four-module development
-    # route; the retail 3.0.1 route keeps its own (build\lift-301, build\lib-301) so the two never overwrite
-    # each other. Relative paths resolve against the directory you run the script from.
+    # Where the lift, the objects and the per-module libraries go (defaults under xc3\build). Relative paths resolve
+    # against the directory you run the script from.
     [string]$LiftDir = '',
     [string]$ObjDir = '',
     [string]$LibDir = '',
@@ -31,7 +30,7 @@ param(
     [string]$IniPath = ''
 )
 $ErrorActionPreference = 'Stop'
-$root = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'xc2'   # tools\build -> the checkout's xc2
+$root = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'xc3'   # tools\build -> the checkout's xc3
 $nx = (Resolve-Path (Join-Path $root '..\third_party\nxrecomp\recomp')).Path
 $build = Join-Path $root 'build'
 function Resolve-OutDir([string]$value, [string]$fallback) {
@@ -92,9 +91,15 @@ if ($Clean) { Remove-Item -Recurse -Force (Join-Path $build 'obj'), (Join-Path $
 
 $mods = $Modules | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }
 # Guest load addresses. main is the console's fixed 0x7100000000; the other modules are placed by the runtime in the
-# SDK region (nxrt/memory.h: kSdkBase..kHeapBase) and the FEFW fork puts them at these addresses (recomp/games/fefw).
+# SDK region (nxrt/memory.h: kSdkBase..kHeapBase) at these addresses (xc3\recomp\xc3ns2\config.py has the same table).
 $bases = @{ 'main' = '0x7100000000'; 'sdk' = '0x7500000000'; 'subsdk0' = '0x7600000000'; 'subsdk1' = '0x7640000000'; 'subsdk2' = '0x7680000000'; 'subsdk3' = '0x76C0000000'; 'rtld' = '0x7700000000' }
 $env:PYTHONPATH = $nx
+# The lift configuration lives in this repository (third_party\nxrecomp is a git-ignored download), so put it where
+# `--game xc3ns2` looks for it before every lift.
+$gameCfg = Join-Path $root 'recomp\xc3ns2\config.py'
+$gameCfgDst = Join-Path $nx 'games\xc3ns2'
+New-Item -ItemType Directory -Force -Path $gameCfgDst | Out-Null
+Copy-Item -LiteralPath $gameCfg -Destination (Join-Path $gameCfgDst 'config.py') -Force
 $sw = [Diagnostics.Stopwatch]::StartNew()
 
 # ---- 1. lift ------------------------------------------------------------------------------------------
@@ -109,8 +114,8 @@ if (-not $SkipLift) {
             $out = Join-Path $liftDir $m
             $stampFile = Join-Path $out '.base'
             # Site list (entry/mid hooks compiled into the lifted code). build\sites-<module>.txt wins if it exists, so a
-            # local experiment can add hooks without touching the repository; otherwise the shipped xc2\sites\ copy is
-            # used. Without --sites the lifter emits no nx_hook_entry, and every hook_add_entry in xc2_boot.cpp silently
+            # local experiment can add hooks without touching the repository; otherwise the shipped xc3\sites\ copy is
+            # used. Without --sites the lifter emits no nx_hook_entry, and every hook_add_entry in xc3_boot.cpp silently
             # does nothing.
             #
             # An override OLDER than the shipped file is a leftover, not an experiment. It used to win anyway, so the
@@ -124,7 +129,7 @@ if (-not $SkipLift) {
             $useSites = $null
             if (Test-Path $override) {
                 if ((Test-Path $shipped) -and ((Get-Item -LiteralPath $override).LastWriteTime -lt (Get-Item -LiteralPath $shipped).LastWriteTime)) {
-                    Write-Warning ("sites-$m.txt: build\sites-$m.txt is older than xc2\sites\sites-$m.txt ({0} < {1}) - using the shipped copy. Touch build\sites-$m.txt to override anyway." -f (Get-Item -LiteralPath $override).LastWriteTime.ToString('yyyy-MM-dd HH:mm'), (Get-Item -LiteralPath $shipped).LastWriteTime.ToString('yyyy-MM-dd HH:mm'))
+                    Write-Warning ("sites-$m.txt: build\sites-$m.txt is older than xc3\sites\sites-$m.txt ({0} < {1}) - using the shipped copy. Touch build\sites-$m.txt to override anyway." -f (Get-Item -LiteralPath $override).LastWriteTime.ToString('yyyy-MM-dd HH:mm'), (Get-Item -LiteralPath $shipped).LastWriteTime.ToString('yyyy-MM-dd HH:mm'))
                 } else { $useSites = $override }
             }
             if (-not $useSites -and (Test-Path $shipped)) { $useSites = $shipped }
@@ -141,8 +146,8 @@ if (-not $SkipLift) {
             # 46 were dropped, the list having been scanned from the 4-module dev dump) the game ran at the right
             # speed on screen. The scaling this build used to apply had nothing to correct, and it was the only way
             # the game could die inside fps_fs (0xC0000005 reading address 0x3, eight seconds in), so the path is
-            # gone rather than repaired. xc2_boot.cpp no longer carries the helpers or the census either.
-            & $py -m nxrecomp lift $src $out --game xc2ns2 --name $m --base $base --jobs $Jobs @sitesArg 2>&1 |
+            # gone rather than repaired.
+            & $py -m nxrecomp lift $src $out --game xc3ns2 --name $m --base $base --jobs $Jobs @sitesArg 2>&1 |
                 ForEach-Object { Write-Host "  $_" }
             if ($LASTEXITCODE -ne 0) { throw "lift failed for $m" }
             Set-Content -LiteralPath $stampFile -Value $base -Encoding ascii
@@ -221,7 +226,7 @@ foreach ($m in $mods) {
 
 # ---- 3b. guest names: the dynsym tables of the lift, for the runtime's symbolisation -------------------
 # The map names every lifted function "f_<guest VA>"; this sidecar turns those into the names the lift exported
-# (movie::MediaDecoder::Stop). build-release.ps1 and build-boot.ps1 copy it next to the exe. Best effort: a missing names file only
+# (movie::MediaDecoder::Stop). build-release.ps1 copies it next to the exe. Best effort: a missing names file only
 # means dumps keep the f_ names, so a lifter/sidecar problem must not fail the build.
 $namesFile = Join-Path $libDir 'guest-symbols.names'
 try {
@@ -242,7 +247,7 @@ foreach ($s in Get-ChildItem (Join-Path $root 'src') -Filter '*.cpp' | Where-Obj
 }
 $binDir = Join-Path $build 'bin'
 New-Item -ItemType Directory -Force -Path $binDir | Out-Null
-$exe = Join-Path $binDir 'xc2ns2_stub.exe'
+$exe = Join-Path $binDir 'xc3ns2_stub.exe'
 $linkRsp = Join-Path $build 'obj\link.rsp'
 $lines = @()
 $lines += (Get-ChildItem $stubObj -Filter '*.obj' | ForEach-Object { '"' + $_.FullName + '"' })

@@ -22,7 +22,7 @@ $py = $env:XC2_PYTHON
 if (-not (Test-Python $py)) {
     $py = $null
     # The packaged interpreter first: a release carries tools\python with zstandard/lz4/capstone inside it.
-    foreach ($cand in @((Join-Path $root 'xc2\build\release\tools\python\python.exe'),
+    foreach ($cand in @((Join-Path $root 'xc3\build\release\tools\python\python.exe'),
                         (Join-Path $root 'tools\python\python.exe'))) {
         if (Test-Python $cand) { $py = $cand; break }
     }

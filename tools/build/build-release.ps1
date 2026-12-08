@@ -1,15 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Build the release split: xc2_rt.dll (runtime + boot code, a C ABI, no game code) and xc2_boot.exe (a stub plus
+# Build the release split: xc3_rt.dll (runtime + boot code, a C ABI, no game code) and xc3_boot.exe (a stub plus
 # the libraries lifted from the player's own dump, compiled by the bundled Zig).
 #
-#   pwsh tools\build\build-release.ps1                       # everything, into xc2\build\release
+#   pwsh tools\build\build-release.ps1                       # everything, into xc3\build\release
 #   pwsh tools\build\build-release.ps1 -SkipDll              # only compile the lift and link the exe
 #   pwsh tools\build\build-release.ps1 -Zig D:\zig\zig.exe -Jobs 6
 #
 # The lift has to exist first (tools\build\build.ps1). Nothing from the game is in the DLL; nothing from the
 # runtime is in the exe. Upstream ships the same arrangement as fefw_rt.dll + fefw.exe.
 param(
-    [ValidateSet('xc2ns2', 'xc3ns2')][string]$Game = 'xc2ns2',   # which game module xc2_rt.dll boots (xc2/release XC_GAME)
     [string]$Zig = '',
     [int]$Jobs = 0,
     [string]$OutDir = '',
@@ -22,7 +21,7 @@ param(
     [ValidateSet('auto', 'fma', 'compat')][string]$Cpu = 'auto'
 )
 $ErrorActionPreference = 'Stop'
-$root = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'xc2'   # tools\build -> the checkout's xc2
+$root = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'xc3'   # tools\build -> the checkout's xc3
 $repo = Split-Path -Parent $root                    # the checkout
 $rt = Join-Path $repo 'third_party\fefw-recomp'
 
@@ -31,16 +30,7 @@ if (-not $Jobs -or $Jobs -lt 1) { $Jobs = (Get-CimInstance Win32_ComputerSystem)
 if (-not $OutDir) { $OutDir = Join-Path $root 'build\release' }
 if (-not $DllBuildDir) { $DllBuildDir = Join-Path $root 'build\release\dll' }
 if (-not $LiftDir) {
-    # The release layout keeps its own lift (build\lift-301). A checkout that only ever ran the development route has
-    # build\301\lift instead, which is the same seven modules in the same shape, so the exe step works from either one -
-    # measured 2026-11-19, a release build stopped at "no lifted sources for main" until this fallback existed.
-    $releaseLift = Join-Path $root 'build\lift-301'
-    $devLift = Join-Path $root 'build\301\lift'
-    if (Test-Path (Join-Path $releaseLift 'main')) { $LiftDir = $releaseLift }
-    elseif (Test-Path (Join-Path $devLift 'main')) {
-        $LiftDir = $devLift
-        Write-Host ("lift: using the development lift at {0} (no release-layout lift here)" -f $devLift)
-    } else { $LiftDir = $releaseLift }
+    $LiftDir = Join-Path $root 'build\lift'   # what tools\build\build.ps1 writes
 }
 
 # The bundled Zig is what makes this build need no MSVC and no Windows SDK: it carries its own headers and CRT.
@@ -56,7 +46,7 @@ Write-Host ("zig: {0} ({1})" -f $Zig, (& $Zig version))
 
 $modules = @('main', 'sdk', 'subsdk0', 'subsdk1', 'subsdk2', 'subsdk3', 'rtld')
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-# One stamp for both halves: the DLL reports it (xc2_rt_build_stamp) and the stub compares it with its own, so a mixed
+# One stamp for both halves: the DLL reports it (xc3_rt_build_stamp) and the stub compares it with its own, so a mixed
 # pair is refused at start-up instead of crashing inside the guest (issue #71).
 $stamp = ''
 try { $stamp = (& git -C $repo describe --tags --always --dirty 2>$null | Select-Object -First 1) } catch { }
@@ -75,12 +65,12 @@ foreach ($ff in @($env:NXRT_FFMPEG_DIR, $wsFFmpeg)) {
 }
 $ffmpegDlls = @('avcodec-63.dll', 'avformat-63.dll', 'avutil-61.dll', 'swresample-7.dll', 'swscale-10.dll')
 
-# ---- 1. xc2_rt.dll --------------------------------------------------------------------------------------
-$dll = Join-Path $DllBuildDir 'xc2_rt.dll'
+# ---- 1. xc3_rt.dll --------------------------------------------------------------------------------------
+$dll = Join-Path $DllBuildDir 'xc3_rt.dll'
 if (-not $SkipDll) {
     $t = [Diagnostics.Stopwatch]::StartNew()
     $cfg = @('-S', (Join-Path $root 'release'), '-B', $DllBuildDir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release',
-             '-DCMAKE_C_COMPILER=clang-cl', '-DCMAKE_CXX_COMPILER=clang-cl', "-DXC2_BUILD_STAMP=$stamp", "-DXC_GAME=$Game")
+             '-DCMAKE_C_COMPILER=clang-cl', '-DCMAKE_CXX_COMPILER=clang-cl', "-DXC2_BUILD_STAMP=$stamp")
     # Reuse the runtime's fetched third-party sources instead of downloading them again.
     $deps = Join-Path $rt 'build\runtime-gfx\_deps'
     if (Test-Path $deps) { $cfg += "-DFETCHCONTENT_BASE_DIR=$deps" }
@@ -103,9 +93,9 @@ if (-not $SkipDll) {
     else { Write-Warning 'FFmpeg not found: this build has no hardware film decoder' }
     & cmake @cfg 2>&1 | ForEach-Object { if ($_ -match 'error|Error') { Write-Host "  $_" } }
     if ($LASTEXITCODE -ne 0) { throw 'the release project could not be configured' }
-    & cmake --build $DllBuildDir --target xc2_rt 2>&1 | ForEach-Object { if ($_ -match 'error|Linking|undefined') { Write-Host "  $_" } }
-    if ($LASTEXITCODE -ne 0) { throw 'xc2_rt.dll did not build' }
-    Write-Host ("xc2_rt.dll: {0:N1} MB in {1:N0} s" -f ((Get-Item $dll).Length / 1MB), $t.Elapsed.TotalSeconds)
+    & cmake --build $DllBuildDir --target xc3_rt 2>&1 | ForEach-Object { if ($_ -match 'error|Linking|undefined') { Write-Host "  $_" } }
+    if ($LASTEXITCODE -ne 0) { throw 'xc3_rt.dll did not build' }
+    Write-Host ("xc3_rt.dll: {0:N1} MB in {1:N0} s" -f ((Get-Item $dll).Length / 1MB), $t.Elapsed.TotalSeconds)
 } elseif (-not (Test-Path $dll)) { throw "no $dll and -SkipDll was given" }
 
 # ---- 0. the shader translator, published self-contained -----------------------------------------------
@@ -243,7 +233,7 @@ if ($todo.Count) {
 
 # ---- 3. link the exe: the stub + every lifted object + the DLL's import library ---------------------------
 $objs = Get-ChildItem $objRoot -Recurse -Filter '*.o' | ForEach-Object { $_.FullName }
-$exe = Join-Path $OutDir 'xc2_boot.exe'
+$exe = Join-Path $OutDir 'xc3_boot.exe'
 # 537 object paths are about 40 kB, past the 32,767-character limit on a Windows command line, so they go in a
 # response file (zig expands @file) and everything else stays on the command line.
 $rsp = Join-Path $objRoot 'objects.rsp'
@@ -252,11 +242,11 @@ $t = [Diagnostics.Stopwatch]::StartNew()
 $stubStamp = '-DXC2_BUILD_STAMP=' + [char]34 + $stamp + [char]34
 # No linker map for this exe: Zig's windows-gnu driver rejects every spelling of the map flag (-Wl,-Map=, -Wl,-Map,,
 # -Wl,/MAP: all answer "unsupported linker arg"), and the development link that does emit one is the monolithic one this
-# build exists to replace. The runtime's own frames live in xc2_rt.dll, whose CMake link writes xc2_rt.map beside it; naming
+# build exists to replace. The runtime's own frames live in xc3_rt.dll, whose CMake link writes xc3_rt.map beside it; naming
 # those frames needs runtime/src/diag/symbols.cpp to load that map, not a flag here.
 $o = & $Zig c++ -target x86_64-windows-gnu -O1 -w -fno-exceptions -fno-rtti -DXC2_MODULES_7 $stubStamp "@$rsp" `
-        (Join-Path $root 'src\xc2_stub.cpp') "-I$inc" "-I$(Join-Path $root 'src')" `
-        (Join-Path $DllBuildDir 'xc2_rt.lib') -o $exe 2>&1 | Out-String
+        (Join-Path $root 'src\xc3_stub.cpp') "-I$inc" "-I$(Join-Path $root 'src')" `
+        (Join-Path $DllBuildDir 'xc3_rt.lib') -o $exe 2>&1 | Out-String
 if ($LASTEXITCODE -ne 0) {
     ($o -split "`n") | Where-Object { $_ -match 'error|undefined' } | Select-Object -First 10 | ForEach-Object { Write-Host ('  ' + $_.Trim()) }
     throw 'the exe did not link'
@@ -279,25 +269,25 @@ if ($peBytes[$peOff + 24] -eq 0x0B -and $peBytes[$peOff + 25] -eq 0x02) {
 # The guest names (<exe>.names, runtime/src/diag/symbols.cpp): build.ps1 writes them beside the per-module libraries, so
 # look there instead of inventing a path. They need no map - the guest addresses come from the lift, and a dump that has
 # them names the game's functions even without one.
-foreach ($names in @((Join-Path $root 'build\301\lib\guest-symbols.names'),
+foreach ($names in @((Join-Path $root 'build\lib\guest-symbols.names'),
                      (Join-Path (Split-Path -Parent $LiftDir) 'lib\guest-symbols.names'))) {
     if (Test-Path -LiteralPath $names) {
-        Copy-Item -LiteralPath $names -Destination (Join-Path $OutDir 'xc2_boot.names') -Force
+        Copy-Item -LiteralPath $names -Destination (Join-Path $OutDir 'xc3_boot.names') -Force
         break
     }
 }
 Copy-Item -LiteralPath $dll -Destination $OutDir -Force
-# The DLL's map travels with the DLL: nearly every frame of a freeze dump is inside xc2_rt.dll, and this is the only table
+# The DLL's map travels with the DLL: nearly every frame of a freeze dump is inside xc3_rt.dll, and this is the only table
 # that can name them (Zig writes no map for the exe, HANDOVER 541). Copied on every build because a map left behind by an
 # older link is worse than none - the runtime refuses one whose "Timestamp is" line is not the DLL's - and the copy that sat
 # in the output folder was five days older than the DLL beside it (measured 2026-12-01).
-$dllMap = Join-Path $DllBuildDir 'xc2_rt.map'
+$dllMap = Join-Path $DllBuildDir 'xc3_rt.map'
 if (Test-Path -LiteralPath $dllMap) {
-    Copy-Item -LiteralPath $dllMap -Destination (Join-Path $OutDir 'xc2_rt.map') -Force
+    Copy-Item -LiteralPath $dllMap -Destination (Join-Path $OutDir 'xc3_rt.map') -Force
 } else {
-    Write-Warning ("no {0}: a dump will show xc2_rt.dll+offset for every runtime frame" -f $dllMap)
+    Write-Warning ("no {0}: a dump will show xc3_rt.dll+offset for every runtime frame" -f $dllMap)
 }
-# The shared FFmpeg libraries: xc2_rt.dll imports avcodec-63/avutil-61 at load time, so a tree without them is not
+# The shared FFmpeg libraries: xc3_rt.dll imports avcodec-63/avutil-61 at load time, so a tree without them is not
 # runnable at all (0xC0000135 before the first log line, §552). Hard links where the volume allows it - the same bytes with
 # no second copy - and a copy otherwise. This is the same five files make-package.ps1 puts in runtime/.
 $ffLinked = 0
@@ -313,9 +303,9 @@ if ($ffmpeg) {
     }
     Write-Host ("ffmpeg: {0} shared libraries beside the exe (hard links where the volume allows it)" -f $ffLinked)
 } else {
-    Write-Warning 'FFmpeg not found: this tree will not start (xc2_rt.dll imports avcodec-63.dll at load time)'
+    Write-Warning 'FFmpeg not found: this tree will not start (xc3_rt.dll imports avcodec-63.dll at load time)'
 }
-Write-Host ("exe: {0:N1} MB + xc2_rt.dll + xc2_rt.map + xc2_boot.names + {3} ffmpeg dlls, linked in {1:N0} s -> {2}" -f ((Get-Item $exe).Length / 1MB), $t.Elapsed.TotalSeconds, $OutDir, $ffLinked)
+Write-Host ("exe: {0:N1} MB + xc3_rt.dll + xc3_rt.map + xc3_boot.names + {3} ffmpeg dlls, linked in {1:N0} s -> {2}" -f ((Get-Item $exe).Length / 1MB), $t.Elapsed.TotalSeconds, $OutDir, $ffLinked)
 
 # build.json: the release exe is linked on the player's PC, so the manifest travels with it.
 $head = (git -C $repo rev-parse HEAD 2>$null)
@@ -328,6 +318,6 @@ $dirty = @(git -C $repo status --porcelain 2>$null | Where-Object { $_ }).Count
     exe       = $exe
     exe_bytes = (Get-Item $exe).Length
     sha256    = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
-    dll       = (Join-Path $OutDir 'xc2_rt.dll')
-    dll_bytes = (Get-Item (Join-Path $OutDir 'xc2_rt.dll')).Length
+    dll       = (Join-Path $OutDir 'xc3_rt.dll')
+    dll_bytes = (Get-Item (Join-Path $OutDir 'xc3_rt.dll')).Length
 } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $OutDir 'build.json') -Encoding utf8

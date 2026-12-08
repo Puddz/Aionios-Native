@@ -3,7 +3,7 @@
 # "subsdk0 movie::MediaDecoder::Stop" instead of "f_760001be70".
 #
 #   tools\build\build.ps1     writes <LibDir>\guest-symbols.names from <LiftDir>
-#   tools\build\build-release.ps1 copies it next to the exe as xc2_boot.names (build-boot.ps1 does the same)
+#   tools\build\build-release.ps1 copies it next to the exe as xc3_boot.names
 #   runtime\src\diag\symbols.cpp reads it: the linker map already carries one entry per lifted function, named
 #   f_<guest VA>; the sidecar gives that same address a real name, so host frames and guest chains both get one.
 #
@@ -14,7 +14,7 @@
 # Parameters are dropped (--no-params): a dump line is a chain of a dozen names, and class::method identifies the
 # frame; the mangled name stays in the lift and the map when the exact overload is needed.
 #
-#   pwsh -File tools\build\guest-symbols.ps1 -LiftDir xc2\build\301\lift -OutFile xc2\build\301\lib\guest-symbols.names
+#   pwsh -File tools\build\guest-symbols.ps1 -LiftDir xc3\build\lift -OutFile xc3\build\lib\guest-symbols.names
 param(
     [Parameter(Mandatory = $true)][string]$LiftDir,
     [Parameter(Mandatory = $true)][string]$OutFile,

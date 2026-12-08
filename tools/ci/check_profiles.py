@@ -24,7 +24,10 @@ PROFILES = ROOT / "config" / "profiles"
 
 
 def load_game_env():
-    spec = importlib.util.spec_from_file_location("xc2_setup", ROOT / "tools" / "setup" / "xc2_setup.py")
+    setup = ROOT / "tools" / "setup" / "xc3_setup.py"
+    if not setup.exists():   # the inherited engine, until the XC3 one replaces it
+        setup = ROOT / "tools" / "setup" / "xc2_setup.py"
+    spec = importlib.util.spec_from_file_location("game_setup", setup)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return dict(module.GAME_ENV)
