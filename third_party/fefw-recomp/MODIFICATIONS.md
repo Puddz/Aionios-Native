@@ -476,3 +476,6 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - **2026-12-08 (XC3 NS2 fork: other games' code removed):**
   - Removed, because this fork builds only `xc3ns2`: `launcher/` (the deprecated upstream launcher snapshot), `game-build/fefw/`, `game-build/scripts/`, `game-build/release/` (the Fire Emblem boot, build and package scripts), `recomp/games/fefw/`, `runtime/games/fefw/`, `runtime/games/xc2ns2/` (the Fire Emblem and XC2 game modules) and `tools/shaders/smo/`.
   - `runtime/CMakeLists.txt`: the defaults of `NXRT_GAMES` and `NXRT_TEST_GAME` are now `xc3ns2` (were `fefw`).
+
+- **2026-12-08 (XC3 NS2 fork: valid transform feedback variants):**
+  - `runtime/src/gfx/nvn/nvn_spirv_patch.cpp`: `spirv_add_xfb` emitted the narrowed output variables' new pointer types in front of the first such variable, but a narrowed variable can reuse a vector or pointer type the shader declares after its outputs, so the result used a type before its definition (invalid SPIR-V). NVIDIA's driver dereferences null on it in `vkCreateGraphicsPipelines` (XC3 vertex shader `4eaa899e10febda7`, crash in `nvoglv64.dll` at the first transform feedback draw of a scene). The narrowed variables now move, with the new types, to the end of the global declarations. Measured over XC3's 5,688 patchable vertex shaders with `spirv-val`: 1,083 variants were invalid before, none after.

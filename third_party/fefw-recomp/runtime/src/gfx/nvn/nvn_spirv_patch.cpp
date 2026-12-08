@@ -262,17 +262,27 @@ bool spirv_add_xfb(const std::vector<uint32_t>& in, std::vector<uint32_t>& out, 
     res.insert(res.end(), in.begin(), in.begin() + 5);
     res[3] = bound;
     bool decls_done = false;
+    // The narrowed variables move, with the new vector and pointer types, to the end of the global declarations (just
+    // before the first function). A narrowed variable can reuse a vector or pointer type the shader declares after the
+    // variable itself, so placing the new types in front of the first variable left a type used before its definition:
+    // invalid SPIR-V that NVIDIA's driver dereferences null on in vkCreateGraphicsPipelines (XC3 vs 4eaa899e10febda7, whose
+    // %v3float follows its outputs). Variables may be referenced before they are declared (entry point, decorations).
+    std::vector<uint32_t> moved;
     for (const Inst& n : insts) {
         if (n.at == first_type) res.insert(res.end(), decos.begin(), decos.end());
-        // the new vector and pointer types go in front of the first variable that uses one (every type precedes its users)
-        if (!decls_done && ((n.op == OpVariable && n.len >= 4 && in[n.at + 3] == StorageOutput && new_ptr.count(in[n.at + 2])) || n.op == OpFunction)) {
+        if (!decls_done && n.op == OpFunction) {
             res.insert(res.end(), decls.begin(), decls.end());
+            res.insert(res.end(), moved.begin(), moved.end());
             decls_done = true;
         }
         std::vector<uint32_t> copy(in.begin() + static_cast<std::ptrdiff_t>(n.at), in.begin() + static_cast<std::ptrdiff_t>(n.at + n.len));
         if (n.op == OpVariable && copy.size() >= 4 && copy[3] == StorageOutput) {
             auto it = new_ptr.find(copy[2]);
-            if (it != new_ptr.end()) copy[1] = it->second;
+            if (it != new_ptr.end()) {
+                copy[1] = it->second;
+                moved.insert(moved.end(), copy.begin(), copy.end());
+                continue;
+            }
         }
         res.insert(res.end(), copy.begin(), copy.end());
         if (n.at + n.len == first_cap_end) res.insert(res.end(), {(2u << 16) | OpCapability, CapTransformFeedback});
