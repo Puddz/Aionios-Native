@@ -68,11 +68,10 @@ foreach ($d in $logs, $missing, $save) { if ($d) { New-Item -ItemType Directory 
 
 # The game's switches come from the setup engine's GAME_ENV, the list a package writes into launch.env, so a dev run
 # cannot drift from a package run. The profile's [env] applies afterwards and is for dev-only switches - never for a
-# copy of GAME_ENV. tools/setup/xc3_setup.py is the XC3 engine; xc2_setup.py is the inherited one, read until it is gone.
+# copy of GAME_ENV (tools/setup/xc3_setup.py).
 $gameEnvPy = if ($env:XC2_PYTHON) { $env:XC2_PYTHON } else { 'python' }
 $setupPy = Join-Path $repo 'tools/setup/xc3_setup.py'
 $emitArg = 'emit-env'          # xc3_setup.py: subcommand
-if (-not (Test-Path -LiteralPath $setupPy)) { $setupPy = Join-Path $repo 'tools/setup/xc2_setup.py'; $emitArg = '--emit-env' }
 try {
     $gameEnv = & $gameEnvPy $setupPy $emitArg 2>$null
     if (-not ($gameEnv -match '^XC2_301_BOOTPARAM=')) { throw "no XC2_301_* lines from $emitArg" }

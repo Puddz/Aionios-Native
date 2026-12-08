@@ -96,7 +96,7 @@
       "size": 4802000,
       "license": "GPL-3.0-or-later",
       "used_by": "the recompiler; BUILD.md section 2",
-      "note": "Upstream at e7a5a54 plus this project's three recompiler patches and the xc2ns2 game profile, which live in third_party/nxrecomp (git-ignored) and would otherwise be lost. The upstream repository rewrote its history on 2026-11-16: the commit is no longer fetchable (git says 'not our ref', the API returns 422) and the default branch has a different layout (base/ + games/ instead of recomp/ + runtime/ + tools/). A git clone of that repository therefore produces a tree this build cannot use, which is what the first clean-room build found.",
+      "note": "Upstream at e7a5a54 plus the inherited recompiler patches; the xc3ns2 game profile is copied in from xc3/recomp/xc3ns2 by build.ps1, which live in third_party/nxrecomp (git-ignored) and would otherwise be lost. The upstream repository rewrote its history on 2026-11-16: the commit is no longer fetchable (git says 'not our ref', the API returns 422) and the default branch has a different layout (base/ + games/ instead of recomp/ + runtime/ + tools/). A git clone of that repository therefore produces a tree this build cannot use, which is what the first clean-room build found.",
       "dest": "third_party/nxrecomp"
     },
     {
@@ -139,8 +139,8 @@
   "generated_artifacts": [
     {
       "name": "shader patches",
-      "note": "Authoritative shader patch inventory and manual/open status live in tools/shader/PATCHES.md. A clean build gets no pre-patched game modules; tools/shader/patch_ds_samplers.py reproduces the stencil-plane sampler family from the player's own cache.",
-      "action": "keep tools/shader/PATCHES.md aligned with xc2/game/shader-patch/, and automate any remaining items there rather than duplicating lists here"
+      "note": "No hand-patched shaders ship (they would be game-derived). tools/shader/patch_ds_samplers.py reproduces the stencil-plane sampler family from the player's own cache.",
+      "action": "automate any XC3 shader fix as a script under tools/shader rather than shipping patched shaders"
     },
     {
       "name": "spirv.preload.pack",

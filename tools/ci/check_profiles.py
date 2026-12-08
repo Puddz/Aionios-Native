@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """A dev/test profile must not contradict the switches a package launches with.
 
-`tools/setup/xc2_setup.py` owns that list (GAME_ENV, written into `<install>/launch.env` on every setup, and
-sourced by tools/run/play.ps1 before it starts the game). A profile only carries dev-only extras; a profile that
+`tools/setup/xc3_setup.py` owns that list (GAME_ENV, put into the game's environment by `play`, and read by
+tools/run/play.ps1 through `emit-env` before it starts the game). A profile only carries dev-only extras; a profile that
 overrides a GAME_ENV key tests something no player runs, and the failure looks like a game bug rather than a config one:
 
 2026-11-26 - the dev profile had lost `NXRT_NVN_EARLYZ_FS=auto`. Only the eleven built-in light-list shaders then
@@ -25,8 +25,6 @@ PROFILES = ROOT / "config" / "profiles"
 
 def load_game_env():
     setup = ROOT / "tools" / "setup" / "xc3_setup.py"
-    if not setup.exists():   # the inherited engine, until the XC3 one replaces it
-        setup = ROOT / "tools" / "setup" / "xc2_setup.py"
     spec = importlib.util.spec_from_file_location("game_setup", setup)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -111,7 +109,7 @@ def main():
 
     GAME_ENV = load_game_env()
     if not GAME_ENV:
-        print("check_profiles: xc2_setup.GAME_ENV is empty")
+        print("check_profiles: xc3_setup.GAME_ENV is empty")
         return 1
     if not PROFILES.is_dir():
         print("check_profiles: no config/profiles")

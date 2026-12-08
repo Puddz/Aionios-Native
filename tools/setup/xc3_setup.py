@@ -1,0 +1,886 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Setup engine of Aionios Native (Xenoblade Chronicles 3 - Nintendo Switch 2 Edition, static recompilation).
+
+One program builds the game from the player's own .nup and runs it. RecompLauncher calls it through the launcher
+(Aionios.exe --prepare / --play), the launcher's own window calls the same commands, and so does a developer:
+
+    python xc3_setup.py prepare --game <file.nup> --data <folder>     build everything that is missing
+    python xc3_setup.py play    --data <folder> [--headless] [--seconds N]
+    python xc3_setup.py shaders --data <folder>                       translate shaders the last run dumped
+    python xc3_setup.py status  --data <folder>                       one JSON object: what is built
+    python xc3_setup.py emit-env                                      KEY=VALUE lines the game needs
+
+Output follows RecompLauncher's setup protocol (docs/DEVELOPERS.md, "prepare"): plain text lines, and
+`progress <0..1> <text>` for the bar, `wrong-input <id> <reason>` for a copy that cannot be used, and the reason for a
+failure printed last, before a non-zero exit. Nothing is written outside --data.
+
+The folder --data holds everything the build makes:
+
+    cache/game/exefs, cache/game/romfs, cache/game/dlc/<title id>/romfs     unpacked from the .nup
+    cache/build/lift, cache/build/obj                                        lifted C++ and its objects
+    cache/shaders/{index,blocks,stage,spirv,missing}                         the translated shader cache
+    bin/xc3_boot.exe + the runtime DLLs                                      the game
+    save/  logs/  nxrt.ini  controls.ini  build.json
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
+
+# The build recipe. Bump it whenever a release changes what prepare produces, so every install rebuilds once.
+RECIPE = 1
+
+PROGRAM_ID = "040074F013262001"        # Program 1 of the NS2 Edition: exefs + an almost empty romfs
+APP_ID = 0x010074F013262000            # the application id add-on ids are counted from
+SUPPORTED = {"d93b70bcb9347c11c815f29b6f18bda0c4acbef1": "3.0.0"}
+MODULES = ["main", "sdk", "subsdk0", "subsdk1", "subsdk2", "subsdk3", "rtld"]
+BASES = {"main": "0x7100000000", "sdk": "0x7500000000", "subsdk0": "0x7600000000", "subsdk1": "0x7640000000",
+         "subsdk2": "0x7680000000", "subsdk3": "0x76C0000000", "rtld": "0x7700000000"}
+SHADER_ARCHIVES = ["bf3.ard", "dlc01/bf3_dlc01.ard", "dlc02/bf3_dlc02.ard", "dlc03/bf3_dlc03.ard",
+                   "dlc04/bf3_dlc04.ard"]
+DATA_ADDON = "010074F013263009"        # bf3.ard, movie/, sound/ - the add-on the game reads its data from
+
+ZIG_CPU = {"fma": "x86_64+cx16+fma", "compat": "x86_64+cx16+sse4_2+popcnt"}
+ZIG_FLAGS = ["-std=c++20", "-O1", "-w", "-fno-exceptions", "-fno-rtti", "-fno-strict-aliasing", "-ffp-contract=off",
+             "-fno-math-errno", "-fno-threadsafe-statics", "-DNX_INLINE_INDIRECT"]
+
+# What the retail 3.0.0 build needs from the runtime. One list: play writes it into the game's environment, and the
+# developer's tools/run/play.ps1 reads it with `emit-env`, so a dev run and a player's run cannot drift apart.
+GAME_ENV = {
+    "XC2_301_BOOTPARAM": "1",          # sdk-level fixes shared with XC2 NS2 3.0.1 (the sdk module is byte-identical)
+    "XC2_301_VAMM": "1",
+    "XC2_301_OPUS": "1",
+    "XC2_301_AUDIO": "1",
+    "NXRT_PROCESS_SYSTEM_RESOURCE_SIZE": "0x6000000",
+    "NXRT_TITLE_DISPLAY_VERSION": "3.0.0",
+    "NXRT_IPC_STUB_RESULT": "0",
+    "NXRT_MEMORY_LIMIT_GB": "24",
+    "NXRT_NVN_QUAD_SPLIT": "16",
+    "NXRT_NVN_EARLYZ_FS": "auto",
+    "NXRT_NVN_EARLYZ_MASK": "1",
+    "NXRT_NVN_FRONT_FACE_MODE": "2",
+    # XC3 ships no American English: it falls back to British English.
+    "NXRT_TITLE_SUPPORTED_LANGUAGES": "Japanese,BritishEnglish,French,German,Italian,Spanish,Korean,"
+                                       "SimplifiedChinese,TraditionalChinese",
+}
+
+EXIT_OK, EXIT_FAIL, EXIT_INPUT, EXIT_MISSING = 0, 1, 2, 4
+
+
+# ---- output -----------------------------------------------------------------------------------------------------
+
+class Reporter:
+    """Progress lines for RecompLauncher and the launcher window, a log file for everyone else.
+
+    The whole prepare run is one bar: each stage owns a slice of it (STAGES) and reports 0..1 inside that slice."""
+
+    STAGES = [("check", 0.01), ("extract", 0.24), ("lift", 0.10), ("compile", 0.37), ("link", 0.03),
+              ("shaders", 0.24), ("config", 0.01)]
+
+    def __init__(self, log_path=None):
+        self.log_file = None
+        if log_path:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            self.log_file = open(log_path, "a", encoding="utf-8")
+        self.stage = None
+        self.last = 0.0
+        self.last_t = 0.0
+
+    def _emit(self, line):
+        print(line, flush=True)
+        if self.log_file:
+            self.log_file.write("[%s] %s\n" % (time.strftime("%H:%M:%S"), line))
+            self.log_file.flush()
+
+    def log(self, text):
+        self._emit(text)
+
+    def begin(self, stage):
+        self.stage = stage
+        self.progress(0.0, {"check": "Checking your copy", "extract": "Unpacking the game",
+                            "lift": "Translating the game code", "compile": "Compiling the game",
+                            "link": "Linking the game", "shaders": "Translating shaders",
+                            "config": "Writing settings"}[stage], force=True)
+
+    def done(self, text):
+        """The whole job's progress line at 1, whatever stage is current (RecompLauncher: 'progress 1 Already built')."""
+        self.last, self.last_t = 1.0, time.time()
+        self._emit("progress 1.0000 %s" % text)
+
+    def progress(self, frac, text, force=False):
+        start = 0.0
+        width = 0.0
+        for name, w in self.STAGES:
+            if name == self.stage:
+                width = w
+                break
+            start += w
+        total = min(1.0, start + width * max(0.0, min(1.0, frac)))
+        now = time.time()
+        if force or total - self.last >= 0.002 or now - self.last_t >= 2.0:
+            self.last, self.last_t = total, now
+            self._emit("progress %.4f %s" % (total, text))
+
+    def wrong_input(self, input_id, reason):
+        self._emit("wrong-input %s %s" % (input_id, reason))
+
+    def fail(self, reason, code=EXIT_FAIL):
+        self._emit("error: " + reason)
+        return code
+
+
+# ---- layout -----------------------------------------------------------------------------------------------------
+
+class Layout:
+    """Where the shipped tools are (app) and where everything built goes (data).
+
+    The app folder is the unpacked release: Aionios.exe, engine/, runtime/, tools/. A developer checkout passes the
+    tools one by one (--python, --zig, ...) instead."""
+
+    def __init__(self, a):
+        here = Path(__file__).resolve().parent
+        self.app = Path(a.app).resolve() if getattr(a, "app", None) else here.parent
+        self.data = Path(a.data).resolve()
+        app = self.app
+        self.python = Path(getattr(a, "python", None) or app / "tools" / "python" / "python.exe")
+        self.zig = Path(getattr(a, "zig", None) or app / "tools" / "zig" / "zig.exe")
+        self.harness = Path(getattr(a, "harness", None) or app / "tools" / "spirv_harness" / "spirv_harness.exe")
+        self.spirv_val = Path(getattr(a, "spirv_val", None) or app / "tools" / "spirv-val" / "spirv-val.exe")
+        self.runtime = Path(getattr(a, "runtime", None) or app / "runtime")
+        self.engine = here
+        self.sites = Path(getattr(a, "sites", None) or here / "sites")
+        self.stub_dir = Path(getattr(a, "stub", None) or here / "src")
+        self.include = Path(getattr(a, "include", None) or here / "include")
+        self.shader_tools = Path(getattr(a, "shader_tools", None) or here / "shader")
+        self.nxrecomp = getattr(a, "nxrecomp", None)
+        d = self.data
+        self.game = d / "cache" / "game"
+        self.exefs = self.game / "exefs"
+        self.romfs = self.game / "romfs"
+        self.dlc = self.game / "dlc"
+        self.build = d / "cache" / "build"
+        self.lift = self.build / "lift"
+        self.obj = self.build / "obj"
+        self.shaders = d / "cache" / "shaders"
+        self.spirv = self.shaders / "spirv"
+        self.missing = self.shaders / "missing"
+        self.bin = d / "bin"
+        self.exe = self.bin / "xc3_boot.exe"
+        self.save = d / "save"
+        self.logs = d / "logs"
+        self.ini = d / "nxrt.ini"
+        self.state_file = d / "build.json"
+
+    def rtlib(self):
+        return self.runtime / "xc3_rt.lib"
+
+    def load_state(self):
+        try:
+            return json.loads(self.state_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def save_state(self, state):
+        self.data.mkdir(parents=True, exist_ok=True)
+        tmp = self.state_file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, self.state_file)
+
+
+def file_sig(p):
+    try:
+        st = Path(p).stat()
+        return "%d:%d" % (st.st_size, int(st.st_mtime))
+    except OSError:
+        return None
+
+
+def tree_hash(paths):
+    """A short hash over files' names, sizes and times: enough to notice a release that changed them."""
+    h = hashlib.sha1()
+    for p in sorted(str(x) for x in paths):
+        h.update(p.encode("utf-8"))
+        h.update((file_sig(p) or "-").encode("ascii"))
+    return h.hexdigest()[:16]
+
+
+# ---- the .nup ---------------------------------------------------------------------------------------------------
+
+class Nup:
+    """Reader for a .nup (Switch 2 package, github.com/a55uka/nup): superblock, TOC, absolute file extents.
+
+    Same layout as tools/analysis/nup_extract.py, kept here so the engine is one file the package can run."""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        self.f = open(self.path, "rb")
+        sb = self.f.read(0x80)
+        if sb[:4] != b"NUP\x01":
+            raise ValueError("this is not a .nup file")
+        toc_off, toc_size = struct.unpack_from("<QQ", sb, 0x08)
+        self.f.seek(toc_off)
+        t = self.f.read(toc_size)
+        if t[:4] != b"TOC\x01":
+            raise ValueError("the .nup has no table of contents (truncated?)")
+        self.t = t
+        self.pkgs = struct.unpack_from("<I", t, 4)[0]
+        self.dirs, self.files = struct.unpack_from("<QQ", t, 8)
+        self.pool_at = struct.unpack_from("<Q", t, 0x18)[0]
+        self.dir_at = 0x30 + 0x40 * self.pkgs
+        self.file_at = self.dir_at + 0x18 * self.dirs
+        self.child_at = self.file_at + 0x50 * self.files
+
+    def close(self):
+        self.f.close()
+
+    def _name(self, rec):
+        off, ln = struct.unpack_from("<II", self.t, rec)
+        return self.t[self.pool_at + off:self.pool_at + off + ln].decode("utf-8", "replace")
+
+    def _kids(self, d):
+        first, cnt = struct.unpack_from("<II", self.t, self.dir_at + 0x18 * d + 8)
+        return [struct.unpack_from("<I", self.t, self.child_at + 4 * s)[0] for s in range(first, first + cnt)]
+
+    def package(self, i):
+        r = 0x30 + 0x40 * i
+        lo, hi, root, _ctl, rom, ver = struct.unpack_from("<IIIIII", self.t, r)
+        return {"index": i, "title": "%016X" % ((hi << 32) | lo), "root": root, "romfs": rom, "version": ver,
+                "kind": self.t[r + 0x18]}
+
+    def _subdir(self, root, want):
+        if root == 0xFFFFFFFF:
+            return None
+        for k in self._kids(root):
+            if k < self.dirs and self._name(self.dir_at + 0x18 * k) == want:
+                return k
+        return None
+
+    def _find(self, d, want, depth=4):
+        """Breadth-first: the first directory named `want` below d. XC3's program keeps its parts under
+        program/1/{exefs,romfs}, an add-on directly under its root."""
+        level = [d]
+        for _ in range(depth):
+            nxt = []
+            for x in level:
+                for k in self._kids(x):
+                    if k < self.dirs:
+                        if self._name(self.dir_at + 0x18 * k) == want:
+                            return k
+                        nxt.append(k)
+            level = nxt
+        return None
+
+    def part(self, pkg, part):
+        """The directory index of a package's exefs or romfs, or None."""
+        if pkg["root"] == 0xFFFFFFFF:
+            return None
+        if part == "romfs" and pkg["romfs"] != 0xFFFFFFFF:
+            return pkg["romfs"]
+        return self._find(pkg["root"], part)
+
+    def walk(self, d, prefix=""):
+        out = []
+        for k in self._kids(d):
+            if k < self.dirs:
+                out += self.walk(k, prefix + self._name(self.dir_at + 0x18 * k) + "/")
+            else:
+                fr = self.file_at + 0x50 * (k - self.dirs)
+                size, off, stored = struct.unpack_from("<QQQ", self.t, fr + 8)
+                out.append({"path": prefix + self._name(fr), "size": size, "off": off, "stored": stored,
+                            "codec": self.t[fr + 0x40], "sha256": self.t[fr + 0x20:fr + 0x40]})
+        return out
+
+    def read_file(self, entry, limit=None):
+        """A small file's content (the NSO header check reads main this way)."""
+        self.f.seek(entry["off"])
+        raw = self.f.read(entry["stored"])
+        if entry["codec"] == 1:
+            import zstandard
+            return zstandard.ZstdDecompressor().decompress(raw, max_output_size=entry["size"] or (1 << 31))
+        return raw
+
+    def extract(self, entry, dst, on_bytes=None):
+        """Stream one file out, checking its SHA-256. Written beside dst first, so a stopped run never leaves a
+        full-sized but broken file behind (the resume check is the size)."""
+        tmp = dst.with_name(dst.name + ".part")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        h = hashlib.sha256()
+        self.f.seek(entry["off"])
+        with open(tmp, "wb") as g:
+            if entry["codec"] == 1:
+                import zstandard
+                reader = zstandard.ZstdDecompressor().stream_reader(_Limited(self.f, entry["stored"]))
+                while True:
+                    b = reader.read(8 << 20)
+                    if not b:
+                        break
+                    h.update(b)
+                    g.write(b)
+                    if on_bytes:
+                        on_bytes(len(b))
+            elif entry["codec"] == 0:
+                left = entry["size"]
+                while left:
+                    b = self.f.read(min(8 << 20, left))
+                    if not b:
+                        raise IOError("the .nup ends early (truncated download?)")
+                    h.update(b)
+                    g.write(b)
+                    left -= len(b)
+                    if on_bytes:
+                        on_bytes(len(b))
+            else:
+                raise IOError("unknown codec %d in the .nup" % entry["codec"])
+        if tmp.stat().st_size != entry["size"] or h.digest() != entry["sha256"]:
+            tmp.unlink()
+            raise IOError("%s does not match its checksum: the .nup is damaged" % entry["path"])
+        os.replace(tmp, dst)
+
+
+class _Limited:
+    """A file object that ends after n bytes, for the zstd stream reader."""
+
+    def __init__(self, f, n):
+        self.f, self.left = f, n
+
+    def read(self, n=-1):
+        if self.left <= 0:
+            return b""
+        n = self.left if n is None or n < 0 else min(n, self.left)
+        b = self.f.read(n)
+        self.left -= len(b)
+        return b
+
+
+def nso_build_id(data):
+    """The 0x20-byte module id of an NSO, as hex without the zero padding."""
+    if data[:4] != b"NSO0":
+        return None
+    return data[0x40:0x60].hex().rstrip("0").ljust(40, "0")[:40]
+
+
+def inspect_nup(path):
+    """(nup, program package, add-on packages, build id) or raises ValueError with a reason for the player."""
+    nup = Nup(path)
+    program = None
+    addons = []
+    for i in range(nup.pkgs):
+        p = nup.package(i)
+        if p["title"] == PROGRAM_ID:
+            program = p
+        elif p["kind"] == 2:
+            addons.append(p)
+    if program is None:
+        raise ValueError("this .nup is not Xenoblade Chronicles 3 - Nintendo Switch 2 Edition (no program %s)"
+                         % PROGRAM_ID)
+    d = nup.part(program, "exefs")
+    files = {e["path"]: e for e in nup.walk(d)} if d is not None else {}
+    if "main" not in files:
+        raise ValueError("the .nup's program has no exefs/main")
+    bid = nso_build_id(nup.read_file(files["main"]))
+    if bid not in SUPPORTED:
+        raise ValueError("this .nup holds an unsupported version of the game (main build %s); supported: %s"
+                         % ((bid or "?")[:16], ", ".join(SUPPORTED.values())))
+    if not any(a["title"] == DATA_ADDON for a in addons):
+        raise ValueError("the .nup does not carry add-on %s (bf3.ard, movies, sound)" % DATA_ADDON)
+    return nup, program, addons, bid
+
+
+# ---- stages -----------------------------------------------------------------------------------------------------
+
+def py_env(L):
+    """The environment the bundled Python runs in; a developer's --nxrecomp checkout goes on PYTHONPATH."""
+    env = dict(os.environ)
+    if L.nxrecomp:
+        env["PYTHONPATH"] = str(Path(L.nxrecomp).resolve())
+    env["PYTHONUTF8"] = "1"
+    return env
+
+
+def run(cmd, r, cwd=None, on_line=None, env=None):
+    """Run a tool, logging what it prints. Returns the exit code."""
+    p = subprocess.Popen([str(c) for c in cmd], cwd=str(cwd) if cwd else None, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", env=env,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    tail = []
+    for line in p.stdout:
+        line = line.rstrip()
+        if not line:
+            continue
+        tail = (tail + [line])[-20:]
+        if on_line and on_line(line):
+            continue
+        if r.log_file:
+            r.log_file.write("    " + line + "\n")
+    rc = p.wait()
+    if rc != 0:
+        for line in tail[-8:]:
+            r.log("    " + line)
+    return rc
+
+
+def stage_extract(L, r, nup, program, addons):
+    jobs = []      # (entry, destination)
+    d = nup.part(program, "exefs")
+    for e in nup.walk(d):
+        jobs.append((e, L.exefs / e["path"]))
+    d = nup.part(program, "romfs")
+    if d is not None:
+        for e in nup.walk(d):
+            jobs.append((e, L.romfs / e["path"]))
+    L.romfs.mkdir(parents=True, exist_ok=True)
+    for a in addons:
+        d = nup.part(a, "romfs")
+        if d is None:
+            continue
+        for e in nup.walk(d):
+            jobs.append((e, L.dlc / a["title"] / "romfs" / e["path"]))
+    total = sum(e["size"] for e, _ in jobs) or 1
+    todo = [(e, dst) for e, dst in jobs if not (dst.is_file() and dst.stat().st_size == e["size"])]
+    done = [total - sum(e["size"] for e, _ in todo)]
+    r.log("unpack: %d of %d file(s) to write, %.1f GB in all" % (len(todo), len(jobs), total / 1e9))
+    free = shutil.disk_usage(str(L.data)).free
+    need = sum(e["size"] for e, _ in todo)
+    if need > free:
+        raise IOError("not enough disk space: unpacking needs %.1f GB more, the drive has %.1f GB free"
+                      % (need / 1e9, free / 1e9))
+
+    def tick(n):
+        done[0] += n
+        r.progress(done[0] / total, "Unpacking the game (%.1f of %.1f GB)" % (done[0] / 1e9, total / 1e9))
+
+    for e, dst in todo:
+        nup.extract(e, dst, tick)
+
+
+def nxrecomp_signature(L):
+    """What the lift depends on besides the game: the lifter's own sources and the hook site lists."""
+    probe = subprocess.run([str(L.python), "-c", "import nxrecomp, os; print(os.path.dirname(nxrecomp.__file__))"],
+                           capture_output=True, text=True, env=py_env(L))
+    files = []
+    if probe.returncode == 0:
+        root = Path(probe.stdout.strip())
+        files += list(root.rglob("*.py"))
+        files += list((root.parent / "games" / "xc3ns2").glob("*.py"))
+    files += list(L.sites.glob("sites-*.txt"))
+    return tree_hash(files)
+
+
+def stage_lift(L, r, state, jobs):
+    want = {"tool": nxrecomp_signature(L), "exefs": tree_hash(L.exefs / m for m in MODULES)}
+    if state.get("lift") != want:
+        shutil.rmtree(L.lift, ignore_errors=True)
+        shutil.rmtree(L.obj, ignore_errors=True)
+    L.lift.mkdir(parents=True, exist_ok=True)
+    for i, m in enumerate(MODULES):
+        out = L.lift / m
+        if (out / ("module_%s.cpp" % m)).is_file():
+            continue
+        r.progress(i / len(MODULES), "Translating the game code (%s)" % m)
+        cmd = [L.python, "-m", "nxrecomp", "lift", L.exefs / m, out, "--game", "xc3ns2", "--name", m,
+               "--base", BASES[m], "--jobs", str(jobs)]
+        s = L.sites / ("sites-%s.txt" % m)
+        if s.is_file():
+            cmd += ["--sites", s]
+        shutil.rmtree(out, ignore_errors=True)
+        if run(cmd, r, env=py_env(L)) != 0:
+            raise RuntimeError("translating %s failed (see logs/setup.log)" % m)
+    state["lift"] = want
+
+
+def zig_cpu(L):
+    """'fma' when this processor has FMA3/AVX, else 'compat' (an older CPU dies on an FMA instruction)."""
+    try:
+        out = subprocess.run([str(L.zig), "targets"], capture_output=True, text=True, timeout=60).stdout
+        i = out.index(".native")
+        j = out.index(".features", i)
+        feats = set(re.findall(r'"([^"]+)"', out[j:out.index("}", j)]))
+    except Exception:
+        return "fma"
+    return "fma" if {"cx16", "sse4_2", "avx", "fma"} <= feats else "compat"
+
+
+def stage_compile(L, r, state, jobs):
+    cpu = state.get("cpu") or zig_cpu(L)
+    want = {"cpu": cpu, "zig": file_sig(L.zig), "lift": state.get("lift")}
+    if state.get("compile") != want:
+        shutil.rmtree(L.obj, ignore_errors=True)
+    flags = ["-target", "x86_64-windows-gnu", "-mcpu=" + ZIG_CPU[cpu]] + ZIG_FLAGS
+    srcs = sorted(L.lift.glob("*/*.cpp"))
+    if not srcs:
+        raise RuntimeError("nothing was translated")
+    todo = []
+    for s in srcs:
+        o = L.obj / s.parent.name / (s.stem + ".o")
+        if not (o.is_file() and o.stat().st_mtime >= s.stat().st_mtime):
+            todo.append((s, o))
+    # Biggest first, so one large shard does not finish alone at the end.
+    todo.sort(key=lambda t: t[0].stat().st_size, reverse=True)
+    r.log("compile: %d of %d file(s), %d at a time, cpu %s" % (len(todo), len(srcs), jobs, cpu))
+    env = dict(os.environ)
+    env["ZIG_GLOBAL_CACHE_DIR"] = str(L.build / "zig-cache")
+    env["ZIG_LOCAL_CACHE_DIR"] = str(L.build / "zig-cache")
+
+    def one(item):
+        s, o = item
+        o.parent.mkdir(parents=True, exist_ok=True)
+        p = subprocess.run([str(L.zig), "c++"] + flags + ["-I" + str(L.include), "-I" + str(s.parent), "-c", str(s),
+                            "-o" + str(o)], capture_output=True, text=True, errors="replace", env=env,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return s, p.returncode, (p.stderr or "")[-600:]
+
+    done = 0
+    with ThreadPoolExecutor(max_workers=jobs) as ex:
+        futs = [ex.submit(one, t) for t in todo]
+        for f in as_completed(futs):
+            s, rc, err = f.result()
+            done += 1
+            r.progress(done / max(1, len(todo)), "Compiling the game (%d of %d)" % (done, len(todo)))
+            if rc != 0:
+                r.log("  %s/%s: %s" % (s.parent.name, s.name, err.strip()))
+                for x in futs:
+                    x.cancel()
+                raise RuntimeError("compiling %s/%s failed" % (s.parent.name, s.name))
+    state["compile"] = want
+    state["cpu"] = cpu
+
+
+def clear_high_entropy_va(exe):
+    """Zig's linker leaves high-entropy ASLR on, which can put host allocations inside the guest's address window."""
+    with open(exe, "r+b") as f:
+        f.seek(0x3C)
+        pe = int.from_bytes(f.read(4), "little")
+        f.seek(pe + 24)
+        if f.read(2) != b"\x0b\x02":
+            return
+        off = pe + 24 + 70
+        f.seek(off)
+        dc = int.from_bytes(f.read(2), "little")
+        if dc & 0x20:
+            f.seek(off)
+            f.write((dc & ~0x20).to_bytes(2, "little"))
+
+
+def stage_link(L, r, state):
+    want = {"compile": state.get("compile"), "runtime": file_sig(L.rtlib()),
+            "stub": tree_hash(L.stub_dir.glob("*"))}
+    L.bin.mkdir(parents=True, exist_ok=True)
+    if state.get("link") != want or not L.exe.is_file():
+        objs = sorted(L.obj.rglob("*.o"))
+        rsp = L.obj / "objects.rsp"
+        rsp.write_text("".join('"%s"\n' % str(o).replace("\\", "/") for o in objs), encoding="utf-8")
+        tmp = L.bin / "xc3_boot.new.exe"
+        cmd = [L.zig, "c++", "-target", "x86_64-windows-gnu", "-O1", "-w", "-fno-exceptions", "-fno-rtti",
+               "-Wl,--strip-debug", "-DXC2_MODULES_7", "@" + str(rsp), L.stub_dir / "xc3_stub.cpp",
+               "-I" + str(L.include), "-I" + str(L.stub_dir), L.rtlib(), "-o", tmp]
+        r.progress(0.1, "Linking the game")
+        if run(cmd, r) != 0 or not tmp.is_file():
+            raise RuntimeError("the game did not link")
+        clear_high_entropy_va(tmp)
+        os.replace(tmp, L.exe)
+        for junk in L.bin.glob("xc3_boot*.pdb"):
+            junk.unlink()
+    # The runtime DLLs go beside the exe on every run: an update replaces them in the app folder.
+    for f in list(L.runtime.glob("*.dll")) + list(L.runtime.glob("*.map")):
+        dst = L.bin / f.name
+        if file_sig(dst) != file_sig(f):
+            shutil.copy2(f, dst)
+    state["link"] = want
+
+
+def shader_archives(L):
+    base = L.dlc / DATA_ADDON / "romfs"
+    return [(rel, base / rel) for rel in SHADER_ARCHIVES if (base / rel).is_file()]
+
+
+def stage_shaders(L, r, state, jobs):
+    """Index each archive, pull out the shader blocks, translate them. tools/shader/cache/README.md has the format."""
+    st = state.setdefault("shaders", {})
+    want_tool = file_sig(L.harness)
+    if st.get("tool") != want_tool:
+        st.clear()
+        st["tool"] = want_tool
+    archives = shader_archives(L)
+    if not archives:
+        raise RuntimeError("no shader archive (bf3.ard) in the unpacked game")
+    n = len(archives)
+    for i, (rel, ard) in enumerate(archives):
+        name = Path(rel).stem
+        if st.get(name) == file_sig(ard):
+            continue
+        idx = L.shaders / "index" / (name + ".tsv")
+        blocks = L.shaders / "blocks" / name
+        frac = i / n
+        r.progress(frac, "Translating shaders (%s: reading)" % name)
+        if run([L.python, L.shader_tools / "ard_index.py", "--ard", ard, "--out", idx], r) != 0:
+            raise RuntimeError("indexing %s failed" % rel)
+        shutil.rmtree(blocks, ignore_errors=True)
+        if run([L.python, L.shader_tools / "extract_embedded.py", "--ard", ard, "--tsv", idx, "--out", blocks,
+                "--jobs", str(jobs)], r) != 0:
+            raise RuntimeError("extracting the shaders of %s failed" % rel)
+        if not translate_blocks(L, r, blocks, name, frac, 1.0 / n, jobs):
+            raise RuntimeError("translating the shaders of %s failed" % rel)
+        st[name] = file_sig(ard)
+        shutil.rmtree(blocks, ignore_errors=True)
+    state["shaders"] = st
+
+
+def translate_blocks(L, r, blocks, name, start, width, jobs):
+    """build_cache.py: translate what the cache is missing and install it (append-only)."""
+    def on_line(line):
+        s = line.strip()
+        if "/" in s and s.split("/")[0].isdigit():
+            try:
+                a, b = s.split()[0].split("/")
+                r.progress(start + width * int(a) / max(1, int(b)), "Translating shaders (%s: %s of %s)" % (name, a, b))
+            except ValueError:
+                pass
+            return True
+        return False
+
+    cmd = [L.python, L.shader_tools / "build_cache.py", "--blocks", blocks, "--cache", L.spirv,
+           "--stage", L.shaders / "stage" / name, "--harness", L.harness, "--jobs", str(jobs)]
+    if L.spirv_val.is_file():
+        cmd += ["--spirv-val", L.spirv_val]
+    else:
+        cmd += ["--no-val"]
+    return run(cmd, r, on_line=on_line) == 0
+
+
+def ini_text(L):
+    rel = lambda p: os.path.relpath(p, L.data).replace("\\", "/")
+    return """; nxrt.ini - settings of Aionios Native (the XC3 NS2 recompilation runtime).
+; Written by the setup on the first run; the launcher changes values and leaves every other line alone.
+; In-game settings (window size, HDR, controls) live in controls.ini and the F1 overlay.
+[fs]
+exefs = {exefs}
+romfs = {romfs}
+save_dir = save
+[aoc]
+dir = {dlc}
+[nvn]
+shader_cache = {spirv}
+dump_missing = {missing}
+[am]
+operation_mode = docked
+resolution = 1920x1080
+[gfx]
+present_mode = fifo
+[dlss]
+upscaler = taau
+frame_gen = 0
+[upscale]
+render_quality = native
+lock_render_size = 1
+[xc2]
+fps = 60
+[system]
+language = auto
+[media]
+video_decoder = library
+movie_timer_poke = 1
+movie_pts_wallclock = 0
+""".format(exefs=rel(L.exefs), romfs=rel(L.romfs), dlc=rel(L.dlc), spirv=rel(L.spirv), missing=rel(L.missing))
+
+
+def stage_config(L, r):
+    for d in (L.save, L.logs, L.missing):
+        d.mkdir(parents=True, exist_ok=True)
+    if not L.ini.is_file():
+        L.ini.write_text(ini_text(L), encoding="utf-8", newline="\n")
+
+
+def check_tools(L):
+    missing = [str(p) for p in (L.python, L.zig, L.harness, L.rtlib(), L.stub_dir / "xc3_stub.cpp",
+                                L.include / "nxrecomp" / "cxx.h", L.shader_tools / "build_cache.py")
+               if not Path(p).exists()]
+    return missing
+
+
+def recipe_key(L):
+    return {"recipe": RECIPE, "runtime": file_sig(L.runtime / "xc3_rt.dll")}
+
+
+# ---- commands ---------------------------------------------------------------------------------------------------
+
+def cmd_prepare(a):
+    L = Layout(a)
+    L.data.mkdir(parents=True, exist_ok=True)
+    r = Reporter(L.logs / "setup.log")
+    r.log("Aionios Native setup (recipe %d) - data %s" % (RECIPE, L.data))
+    missing = check_tools(L)
+    if missing:
+        return r.fail("the release is incomplete, these are missing: " + "; ".join(missing), EXIT_MISSING)
+    jobs = a.jobs if a.jobs > 0 else max(2, (os.cpu_count() or 4) - 1)
+
+    state = L.load_state()
+    game = Path(a.game) if a.game else None
+    if not game and state.get("game", {}).get("path"):
+        game = Path(state["game"]["path"])
+    built = state.get("complete") == recipe_key(L) and L.exe.is_file()
+
+    r.begin("check")
+    if game is None or not game.is_file():
+        if built and not a.force:
+            r.done("Already built")
+            return EXIT_OK
+        r.wrong_input("game", "choose your Xenoblade Chronicles 3 - Nintendo Switch 2 Edition .nup file")
+        return r.fail("no .nup given", EXIT_INPUT)
+    try:
+        nup, program, addons, bid = inspect_nup(game)
+    except (ValueError, OSError) as e:
+        r.wrong_input("game", str(e))
+        return r.fail(str(e), EXIT_INPUT)
+    game_key = {"build_id": bid, "size": game.stat().st_size}
+    if built and state.get("game", {}).get("key") == game_key and not a.force:
+        r.done("Already built")
+        return EXIT_OK
+    r.log("game: %s (version %s, main %s), %d add-on(s)" % (game.name, SUPPORTED[bid], bid[:16], len(addons)))
+
+    # The build is only "done" once every stage has finished: drop the marker first.
+    state.pop("complete", None)
+    state["game"] = {"key": game_key, "path": str(game)}
+    L.save_state(state)
+    try:
+        r.begin("extract")
+        stage_extract(L, r, nup, program, addons)
+        nup.close()
+        r.begin("lift")
+        stage_lift(L, r, state, jobs)
+        L.save_state(state)
+        r.begin("compile")
+        stage_compile(L, r, state, jobs)
+        L.save_state(state)
+        r.begin("link")
+        stage_link(L, r, state)
+        L.save_state(state)
+        r.begin("shaders")
+        stage_shaders(L, r, state, jobs)
+        L.save_state(state)
+        r.begin("config")
+        stage_config(L, r)
+    except (RuntimeError, IOError, OSError) as e:
+        L.save_state(state)
+        return r.fail(str(e))
+    state["complete"] = recipe_key(L)
+    L.save_state(state)
+    r.progress(1.0, "Ready to play", force=True)
+    return EXIT_OK
+
+
+def cmd_shaders(a):
+    """Translate the shaders the game asked for and the cache did not have (the runtime dumps them while it runs:
+    about 400 of XC3's are built by the game at run time and exist in no file)."""
+    L = Layout(a)
+    r = Reporter(L.logs / "setup.log")
+    if not (L.missing / "manifest.tsv").is_file():
+        r.log("shaders: nothing new to translate")
+        return EXIT_OK
+    jobs = a.jobs if a.jobs > 0 else max(2, (os.cpu_count() or 4) - 1)
+    r.stage = "shaders"
+    ok = translate_blocks(L, r, L.missing, "dumped", 0.0, 1.0, jobs)
+    r.log("shaders: %s" % ("translated the dumped shaders" if ok else "translation failed"))
+    return EXIT_OK if ok else EXIT_FAIL
+
+
+def game_env(L, headless=False):
+    env = dict(os.environ)
+    env.update(GAME_ENV)
+    env["NXRT_INI"] = str(L.ini)
+    return env
+
+
+def cmd_play(a):
+    L = Layout(a)
+    if not L.exe.is_file() or not L.ini.is_file():
+        print("error: the game is not built yet: run setup first", flush=True)
+        return EXIT_MISSING
+    L.logs.mkdir(parents=True, exist_ok=True)
+    log = L.logs / ("play-%s.log" % time.strftime("%Y%m%d-%H%M%S"))
+    argv = [str(L.exe), "--exefs", str(L.exefs), "--link", "host", "--gfx", "headless" if a.headless else "window",
+            "--log", str(log)]
+    env = game_env(L, a.headless)
+    print("starting %s (log %s)" % (L.exe.name, log), flush=True)
+    p = subprocess.Popen(argv, cwd=str(L.data), env=env)
+    try:
+        rc = p.wait(timeout=a.seconds if a.seconds > 0 else None)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait()
+        rc = 0
+    # Logs are kept for the last 20 runs.
+    runs = sorted(L.logs.glob("play-*.log"))
+    for old in runs[:-20]:
+        try:
+            old.unlink()
+        except OSError:
+            pass
+    if not a.no_shaders:
+        cmd_shaders(a)
+    return rc
+
+
+def cmd_status(a):
+    L = Layout(a)
+    state = L.load_state()
+    out = {
+        "data": str(L.data),
+        "built": state.get("complete") == recipe_key(L) and L.exe.is_file(),
+        "game": state.get("game", {}).get("path"),
+        "exe": L.exe.is_file(),
+        "shaders": sum(1 for _ in L.spirv.glob("*.spv")) if L.spirv.is_dir() else 0,
+        "missing_tools": check_tools(L),
+    }
+    print(json.dumps(out))
+    return EXIT_OK
+
+
+def cmd_emit_env(a):
+    for k in sorted(GAME_ENV):
+        print("%s=%s" % (k, GAME_ENV[k]))
+    return EXIT_OK
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Aionios Native setup engine")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def common(p):
+        p.add_argument("--data", required=True, help="the folder everything built goes into")
+        p.add_argument("--app", help="the unpacked release (default: the folder above engine/)")
+        p.add_argument("--jobs", type=int, default=0)
+        for opt in ("python", "zig", "harness", "spirv-val", "runtime", "sites", "stub", "include", "shader-tools",
+                    "nxrecomp"):
+            p.add_argument("--" + opt, help="developer override: where this tool is")
+
+    p = sub.add_parser("prepare")
+    common(p)
+    p.add_argument("--game", help="the .nup (remembered after the first run)")
+    p.add_argument("--force", action="store_true", help="rebuild even when everything is current")
+    p = sub.add_parser("play")
+    common(p)
+    p.add_argument("--headless", action="store_true")
+    p.add_argument("--seconds", type=int, default=0)
+    p.add_argument("--no-shaders", action="store_true", help="skip translating the dumped shaders afterwards")
+    p = sub.add_parser("shaders")
+    common(p)
+    p = sub.add_parser("status")
+    common(p)
+    sub.add_parser("emit-env")
+    # RecompLauncher passes --game={input:game} as one argument; argparse already accepts that form.
+    a = ap.parse_args(argv)
+    return {"prepare": cmd_prepare, "play": cmd_play, "shaders": cmd_shaders, "status": cmd_status,
+            "emit-env": cmd_emit_env}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
