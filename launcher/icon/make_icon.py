@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Draws this project's app icon: an "XC2" monogram in gold on a deep indigo tile. No outside artwork is used; the
+"""Draws this project's app icon: an "XC3" monogram in gold on a night-blue tile. No outside artwork is used; the
 letters are set in a serif font installed with Windows (rasterised, as the font licences allow). Needs Pillow.
 
     python icon/make_icon.py [--font georgiab.ttf] [--out-png PATH]
@@ -44,21 +44,21 @@ def rounded(size, radius):
 
 
 def draw(text):
-    # sky blue, lighter at the top, like the page the launcher itself shows
-    img = vertical(S, (163, 222, 250), (86, 170, 220)).convert('RGBA')
-    # a soft white glow behind the letters, so the monogram reads at 32 px on the blue
+    # night blue, lighter at the top, like the page the launcher itself shows
+    img = vertical(S, (30, 58, 104), (9, 16, 32)).convert('RGBA')
+    # a soft blue glow behind the letters, so the monogram reads at 32 px on the dark tile
     glow = Image.new('RGBA', (S, S), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
     f = font(int(S * 0.46))
     box = gd.textbbox((0, 0), text, font=f)
     x = (S - (box[2] - box[0])) // 2 - box[0]
     y = (S - (box[3] - box[1])) // 2 - box[1]
-    gd.text((x, y), text, font=f, fill=(255, 255, 255, 150))
+    gd.text((x, y), text, font=f, fill=(74, 168, 255, 190))
     img = Image.alpha_composite(img, glow.filter(ImageFilter.GaussianBlur(S * 0.045)))
-    # the letters themselves in cherry red, with a darker edge so they keep their shape when small
+    # the letters themselves in gold, with a darker edge so they keep their shape when small
     d = ImageDraw.Draw(img)
-    d.text((x, y), text, font=f, fill=(150, 20, 50, 120), stroke_width=int(S * 0.012), stroke_fill=(150, 20, 50, 120))
-    d.text((x, y), text, font=f, fill=(208, 36, 76, 255))
+    d.text((x, y), text, font=f, fill=(120, 80, 10, 160), stroke_width=int(S * 0.012), stroke_fill=(120, 80, 10, 160))
+    d.text((x, y), text, font=f, fill=(242, 181, 68, 255))
     img.putalpha(rounded(S, int(S * 0.20)))
     return img
 
@@ -71,7 +71,7 @@ def main():
     if a.font:
         FONTS.insert(0, a.font)
 
-    big = draw('XC2')
+    big = draw('XC3')
     big.resize((1024, 1024), Image.LANCZOS).save(a.out_png)
     print('wrote', a.out_png)
 

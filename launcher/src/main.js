@@ -1,168 +1,171 @@
-import './theme.css';
-import './layout.css';
-import './components.css';
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The launcher page: one screen, four cards. The Rust side (src-tauri/src/main.rs) runs the setup engine and
+// streams its lines here as "engine-line" events; "progress <0..1> <text>" lines drive the bar.
+import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { api, esc, icon, refreshIcons, errText, toast } from './util.js';
-import { t, initLang, getLang, setLang } from './i18n.js';
-import * as play from './pages/play.js';
-import * as mods from './pages/mods.js';
-import * as settings from './pages/settings.js';
-import * as setup from './pages/setup.js';
-import * as about from './pages/about.js';
-import { upd, notify, checkNow, available } from './update.js';
 
-const PAGES = {
-  play: { mod: play, key: 'nav.play', icon: 'play' },
-  mods: { mod: mods, key: 'nav.mods', icon: 'package' },
-  setup: { mod: setup, key: 'nav.setup', icon: 'hammer' },
-  settings: { mod: settings, key: 'nav.settings', icon: 'settings' },
-  about: { mod: about, key: 'nav.about', icon: 'info' },
+const $ = (id) => document.getElementById(id);
+const ui = {
+  game: $('game'), pick: $('pick'), build: $('build'), rebuild: $('rebuild'), cancel: $('cancel'),
+  state: $('state'), bar: $('bar'), fill: $('fill'), ptext: $('progress-text'), log: $('log'),
+  logBox: $('log-box'), play: $('play'), playState: $('play-state'), version: $('version'),
+  dataPath: $('data-path'), toast: $('toast'),
 };
 
-const nav = document.getElementById('nav');
-// The launcher's own configuration, kept here so the corner language switch can save it too (boot() fills it in).
-let cfg = { dump_dir: '' };
-const view = document.getElementById('view');
-let current = null;
-let statusHandler = null;
-let setupHandler = null;
-let logHandler = null;
-let modsNeedsRebuild = false;
+let status = null;
+let running = null;      // 'prepare' | 'play' | null
+let lastError = '';
 
-const ctx = {
-  go,
-  onStatus(fn) { statusHandler = fn; },
-  onSetup(fn) { setupHandler = fn; },
-  onLog(fn) { logHandler = fn; },
-  setModsRebuild(v) {
-    const next = Boolean(v);
-    if (next !== modsNeedsRebuild) {
-      modsNeedsRebuild = next;
-      drawNav();
+function toast(text, bad = false) {
+  ui.toast.textContent = text;
+  ui.toast.className = 'show' + (bad ? ' bad' : '');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => (ui.toast.className = ''), 4500);
+}
+
+function appendLog(line) {
+  const atEnd = ui.log.scrollTop + ui.log.clientHeight >= ui.log.scrollHeight - 4;
+  ui.log.textContent += line + '\n';
+  if (ui.log.textContent.length > 200000) ui.log.textContent = ui.log.textContent.slice(-150000);
+  if (atEnd) ui.log.scrollTop = ui.log.scrollHeight;
+}
+
+function setBusy(job) {
+  running = job;
+  const busy = !!job;
+  ui.build.disabled = busy || !ui.game.value;
+  ui.rebuild.disabled = busy || !ui.game.value;
+  ui.pick.disabled = busy;
+  ui.cancel.hidden = job !== 'prepare';
+  ui.play.disabled = busy || !(status && status.engine && status.engine.built);
+  ui.play.textContent = job === 'play' ? 'Playing…' : 'Play';
+}
+
+async function refresh() {
+  status = await invoke('status');
+  ui.version.textContent = 'v' + status.version;
+  ui.dataPath.textContent = 'Data folder: ' + status.data;
+  const eng = status.engine || {};
+  if (!status.release_ok) {
+    ui.state.textContent = 'This folder is not a complete release (tools\\python or engine\\ is missing).';
+    ui.state.className = 'state bad';
+  } else if (eng.built) {
+    ui.state.textContent = `Built. ${eng.shaders.toLocaleString()} shaders ready.`;
+    ui.state.className = 'state ok';
+  } else if (eng.exe) {
+    ui.state.textContent = 'Partly built: press Build to finish.';
+    ui.state.className = 'state warn';
+  } else {
+    ui.state.textContent = 'Not built yet.';
+    ui.state.className = 'state';
+  }
+  if (eng.game && !ui.game.value) ui.game.value = eng.game;
+  setBusy(status.busy ? running || 'prepare' : null);
+  await loadSettings();
+}
+
+async function loadSettings() {
+  const values = await invoke('get_settings');
+  const built = status && status.engine && status.engine.built;
+  for (const sel of document.querySelectorAll('select[data-key]')) {
+    const v = values[sel.dataset.key];
+    if (v !== undefined && [...sel.options].some((o) => o.value === v)) sel.value = v;
+    sel.disabled = !built;
+  }
+  $('settings-hint').textContent = built
+    ? 'Settings are saved as you change them and apply the next time the game starts.'
+    : 'Settings become available once the game is built.';
+}
+
+function onProgress(line) {
+  const m = /^progress\s+([0-9.]+)\s*(.*)$/.exec(line);
+  if (!m) return false;
+  const f = Math.max(0, Math.min(1, parseFloat(m[1])));
+  ui.bar.hidden = false;
+  ui.fill.style.width = (f * 100).toFixed(1) + '%';
+  ui.ptext.textContent = m[2] + (f < 1 ? `  ·  ${(f * 100).toFixed(0)}%` : '');
+  return true;
+}
+
+listen('engine-line', ({ payload }) => {
+  const { job, line } = payload;
+  appendLog(line);
+  if (job === 'prepare') {
+    if (onProgress(line)) return;
+    const w = /^wrong-input\s+\S+\s+(.*)$/.exec(line);
+    if (w) { lastError = w[1]; ui.logBox.open = true; }
+    const e = /^error:\s*(.*)$/.exec(line);
+    if (e) lastError = e[1];
+  } else if (job === 'play') {
+    if (line.startsWith('progress ')) {
+      const m = /^progress\s+[0-9.]+\s*(.*)$/.exec(line);
+      ui.playState.textContent = m ? m[1] : '';
     }
-  },
-  /** Repaints the surrounding chrome only: window title, nav labels, language attribute. The open page keeps its state. */
-  shell() { drawShell(); },
-  /** Repaints the chrome and renders the open page again from disk. */
-  redraw() { redrawForLang(); },
-};
-
-function drawNav() {
-  nav.innerHTML =
-    `<div class="brand"><span class="name">${esc(t('brand.name'))}</span></div>` +
-    Object.entries(PAGES)
-      .map(([id, p]) => {
-        const dot = id === 'mods' && modsNeedsRebuild ? `<span class="nav-dot" title="${esc(t('mods.rebuildPendingNav'))}"></span>` : '';
-        return `<button class="nav-item ${id === current ? 'active' : ''}" data-page="${id}">${icon(p.icon)}<span class="label">${esc(t(p.key))}</span>${dot}</button>`;
-      })
-      .join('') +
-    (available() || upd.status.state === 'done'
-      ? `<button class="nav-item update-pill" data-page="about">${icon('circle-arrow-up')}<span class="label">${esc(
-          upd.status.state === 'done' ? t('nav.restartUpdate') : t('nav.updateTo', { version: upd.check.latest.version }),
-        )}</span></button>`
-      : '');
-  nav.querySelectorAll('[data-page]').forEach((b) => b.addEventListener('click', () => go(b.dataset.page)));
-  refreshIcons();
-}
-
-/** Repaints the chrome. Translations come from a language pack, so they are escaped like any other text. */
-function drawShell() {
-  document.title = t('window.title');
-  nav.setAttribute('aria-label', t('nav.main'));
-  drawNav();
-  drawLangSwitch();
-}
-
-/**
- * The language switch in the top-right corner. The label is the language it switches *to*, so one click always does
- * what the button says. It writes the same two places the Settings page writes: the launcher's own config and the
- * in-game F1 menu's [gfx] ui_language, so the two never disagree.
- */
-function drawLangSwitch() {
-  let b = document.getElementById('lang-switch');
-  if (!b) {
-    b = document.createElement('button');
-    b.id = 'lang-switch';
-    b.className = 'lang-switch';
-    b.type = 'button';
-    b.addEventListener('click', async () => {
-      const next = getLang() === 'zh' ? 'en' : 'zh';
-      cfg = { ...cfg, lang: next };
-      try { await api('save_config', { config: cfg }); } catch (e) { /* applies for this session anyway */ }
-      try {
-        await api('write_settings', { edits: [{ file: 'game', section: 'gfx', key: 'ui_language', value: next === 'zh' ? 'zh' : 'auto' }] });
-      } catch (e) { /* nxrt.ini may not exist yet; the menu keeps its language */ }
-      await setLang(next, () => redrawForLang());
-    });
-    document.body.appendChild(b);
   }
-  const next = getLang() === 'zh' ? 'en' : 'zh';
-  b.textContent = next === 'zh' ? '中文' : 'EN';
-  b.title = next === 'zh' ? '切换到中文' : 'Switch to English';
-  b.setAttribute('aria-label', b.title);
-}
+});
 
-/** Redraws the shell and the open page after the interface language changed. */
-function redrawForLang() {
-  // Switching the language re-renders the page, which would otherwise throw the reader back to the top. Keep both
-  // scroll positions (the window and the page container) and put them back after the render, and again on the next
-  // frame because some pages fill themselves in asynchronously.
-  const y = window.scrollY || document.scrollingElement?.scrollTop || 0;
-  const view = document.getElementById('view');
-  const viewY = view ? view.scrollTop : 0;
-  drawShell();
-  if (current) go(current);
-  const restore = () => {
-    window.scrollTo(0, y);
-    if (view) view.scrollTop = viewY;
-  };
-  restore();
-  requestAnimationFrame(restore);
-}
+listen('engine-done', async ({ payload }) => {
+  const { job, code } = payload;
+  if (job === 'prepare') {
+    if (code === 0) {
+      toast('The game is ready to play.');
+    } else {
+      ui.ptext.textContent = lastError ? 'Stopped: ' + lastError : `Stopped (code ${code}). See Details.`;
+      ui.logBox.open = true;
+      toast(lastError || 'The setup stopped.', true);
+    }
+  } else if (job === 'play') {
+    ui.playState.textContent = code === 0 ? '' : `The game ended with code ${code}. The log is in the Logs folder.`;
+  }
+  setBusy(null);
+  await refresh();
+});
 
-async function go(page, opts = {}) {
-  current = page;
-  statusHandler = null;
-  setupHandler = null;
-  logHandler = null;
-  drawNav();
-  view.scrollTop = 0;
+ui.pick.addEventListener('click', async () => {
+  const p = await invoke('pick_nup');
+  if (p) ui.game.value = p;
+  setBusy(running);
+});
+
+async function startPrepare(force) {
+  lastError = '';
+  ui.log.textContent = '';
+  ui.bar.hidden = false;
+  ui.fill.style.width = '0%';
+  ui.ptext.textContent = 'Starting…';
   try {
-    await PAGES[page].mod.render(view, { ...ctx, ...opts });
+    await invoke('prepare', { game: ui.game.value || null, force });
+    setBusy('prepare');
   } catch (e) {
-    view.innerHTML = `<div class="page"><div class="banner danger">${icon('circle-x')}<div>${errText(e)}</div></div></div>`;
-    toast(errText(e), 'error');
+    toast(String(e), true);
   }
-  refreshIcons();
 }
+ui.build.addEventListener('click', () => startPrepare(false));
+ui.rebuild.addEventListener('click', () => startPrepare(true));
+ui.cancel.addEventListener('click', () => invoke('cancel'));
 
-async function boot() {
-  await listen('game-status', (ev) => statusHandler && statusHandler(ev.payload));
-  await listen('setup-status', (ev) => {
-    setupHandler && setupHandler(ev.payload);
-    if (ev.payload?.state === 'done' || ev.payload?.state === 'idle') {
-      api('list_mods').then((s) => ctx.setModsRebuild(s.needs_rebuild)).catch(() => {});
+ui.play.addEventListener('click', async () => {
+  try {
+    ui.playState.textContent = '';
+    await invoke('play');
+    setBusy('play');
+  } catch (e) {
+    toast(String(e), true);
+  }
+});
+
+for (const sel of document.querySelectorAll('select[data-key]')) {
+  sel.addEventListener('change', async () => {
+    try {
+      await invoke('set_setting', { key: sel.dataset.key, value: sel.value });
+      toast('Saved.');
+    } catch (e) {
+      toast(String(e), true);
     }
   });
-  await listen('setup-log', (ev) => logHandler && logHandler(ev.payload));
-  await listen('update-status', (ev) => {
-    upd.status = ev.payload;
-    notify();
-  });
-  upd.listeners.add(drawNav);
-  try {
-    cfg = await api('get_config');
-  } catch (e) {
-    toast(errText(e), 'error');
-  }
-  await initLang(() => redrawForLang(), cfg.lang);
-  drawShell();
-  api('list_mods').then((s) => ctx.setModsRebuild(s.needs_rebuild)).catch(() => {});
-  // first run: no game files chosen yet
-  go('setup', { firstRun: !cfg.dump_dir });
-  if (!cfg.skip_update_check) checkNow(); // quietly: a failure only shows on the About page
+}
+for (const b of document.querySelectorAll('[data-open]')) {
+  b.addEventListener('click', () => invoke('open_folder', { which: b.dataset.open }).catch((e) => toast(String(e), true)));
 }
 
-boot();
-
-export { redrawForLang, getLang };
+refresh();

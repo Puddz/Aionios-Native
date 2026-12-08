@@ -1,23 +1,133 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>XC2 NS2 recomp launcher</title>
+    <title>Aionios Native</title>
     <link rel="icon" type="image/png" href="/icon.png" />
+    <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <!-- Background slot: see the notes at the top of src/theme.css. -->
-    <div id="bg" aria-hidden="true">
-      <video id="bg-video" muted loop autoplay playsinline hidden></video>
-    </div>
+    <header class="top">
+      <div class="brand">
+        <img src="/icon.png" alt="" class="logo" />
+        <div>
+          <h1>Aionios Native</h1>
+          <p class="sub">Xenoblade Chronicles 3 &mdash; Nintendo Switch 2 Edition, recompiled for PC</p>
+        </div>
+      </div>
+      <span id="version" class="pill"></span>
+    </header>
 
-    <div id="app">
-      <nav id="nav" aria-label="Main"></nav>
-      <main id="view"></main>
-    </div>
-    <div id="toast" aria-live="polite"></div>
+    <main>
+      <section class="card" id="setup">
+        <h2><span class="step">1</span> Set up from your copy</h2>
+        <p class="hint">Choose the <b>.nup</b> of your own Xenoblade Chronicles 3 &ndash; Nintendo Switch 2 Edition (version 3.0.0).
+          The setup unpacks it, translates and compiles the game for this PC and builds its shaders. It needs about
+          45&nbsp;GB of free space and takes a while the first time; it picks up where it stopped if you close it.</p>
+        <div class="row">
+          <input id="game" type="text" placeholder="No .nup chosen" readonly />
+          <button id="pick" class="ghost">Choose&hellip;</button>
+        </div>
+        <div class="row">
+          <button id="build" class="primary">Build</button>
+          <button id="rebuild" class="ghost" title="Build everything again, even what is already current">Rebuild</button>
+          <button id="cancel" class="ghost danger" hidden>Stop</button>
+          <span id="state" class="state"></span>
+        </div>
+        <div class="bar" id="bar" hidden><div id="fill"></div></div>
+        <div id="progress-text" class="progress-text"></div>
+        <details id="log-box">
+          <summary>Details</summary>
+          <pre id="log"></pre>
+        </details>
+      </section>
 
+      <section class="card" id="playcard">
+        <h2><span class="step">2</span> Play</h2>
+        <div class="row">
+          <button id="play" class="primary big" disabled>Play</button>
+          <span id="play-state" class="state"></span>
+        </div>
+        <p class="hint">In game, <b>F1</b> opens the overlay: window size, HDR, controls and more. The first minutes
+          of a new area can stutter while new shaders are met; after you quit they are translated, so the next run is smooth.</p>
+      </section>
+
+      <section class="card" id="settings">
+        <h2>Settings</h2>
+        <div class="grid">
+          <label>Resolution
+            <select data-key="am.resolution">
+              <option value="">Default (1920&times;1080)</option>
+              <option value="1280x720">1280 &times; 720</option>
+              <option value="1920x1080">1920 &times; 1080</option>
+              <option value="2560x1440">2560 &times; 1440</option>
+              <option value="3840x2160">3840 &times; 2160</option>
+            </select>
+          </label>
+          <label>Render quality
+            <select data-key="upscale.render_quality">
+              <option value="native">Native</option>
+              <option value="quality">Quality</option>
+              <option value="balanced">Balanced</option>
+              <option value="performance">Performance</option>
+              <option value="ultra_performance">Ultra performance</option>
+              <option value="console">Like the console</option>
+            </select>
+          </label>
+          <label>Upscaler
+            <select data-key="dlss.upscaler">
+              <option value="taau">Temporal (built in)</option>
+              <option value="bilinear">Bilinear</option>
+            </select>
+          </label>
+          <label>V-sync
+            <select data-key="gfx.present_mode">
+              <option value="fifo">On</option>
+              <option value="mailbox">Fast (mailbox)</option>
+              <option value="immediate">Off</option>
+            </select>
+          </label>
+          <label>Console mode
+            <select data-key="am.operation_mode">
+              <option value="docked">Docked</option>
+              <option value="handheld">Handheld</option>
+            </select>
+          </label>
+          <label>Language
+            <select data-key="system.language">
+              <option value="auto">Like Windows</option>
+              <option value="BritishEnglish">English</option>
+              <option value="Japanese">日本語</option>
+              <option value="French">Français</option>
+              <option value="German">Deutsch</option>
+              <option value="Italian">Italiano</option>
+              <option value="Spanish">Español</option>
+              <option value="Korean">한국어</option>
+              <option value="SimplifiedChinese">简体中文</option>
+              <option value="TraditionalChinese">繁體中文</option>
+            </select>
+          </label>
+        </div>
+        <p class="hint" id="settings-hint">Settings are saved as you change them and apply the next time the game starts.</p>
+      </section>
+
+      <section class="card" id="folders">
+        <h2>Folders</h2>
+        <div class="row">
+          <button class="ghost" data-open="save">Saves</button>
+          <button class="ghost" data-open="logs">Logs</button>
+          <button class="ghost" data-open="data">Game data</button>
+        </div>
+        <p class="hint" id="data-path"></p>
+      </section>
+    </main>
+
+    <footer>
+      Aionios Native is free software (GPL-3.0). It contains no game data: everything it runs is built on this PC from
+      a copy of the game you own. Not affiliated with Nintendo or Monolith Soft.
+    </footer>
+    <div id="toast" role="status" aria-live="polite"></div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

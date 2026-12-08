@@ -9,7 +9,7 @@ Everything here works on the player's own files and writes nothing derived from 
 | `build.ps1` | lift the seven ExeFS modules with nxrecomp (`-LiftOnly` is the normal use); copies `xc3/recomp/xc3ns2/config.py` into `third_party/nxrecomp` first |
 | `build-release.ps1` | `xc3_rt.dll` (CMake + clang-cl) and `xc3_boot.exe` (the lift compiled and linked by Zig) into `xc3\build\release` |
 | `guest-symbols.ps1` | the lift's dynsym names as `xc3_boot.names`, so thread dumps show names instead of `f_<VA>` |
-| `make-package.ps1`, `verify-package.ps1`, `new-test-install.ps1`, `PACKAGE-README.txt` | the release package |
+| `make-package.ps1`, `PACKAGE-README.txt` | the portable release (Aionios.exe, the engine, the runtime, the bundled tools) and its zip |
 
 ## run/
 
@@ -21,7 +21,7 @@ Everything here works on the player's own files and writes nothing derived from 
 | `report.ps1`, `../report.py` | collect a bug report (logs, build stamps, settings) |
 | `build-stamp.ps1` | which build an exe is |
 | `capture_window.ps1`, `capture_win2.ps1` | capture the game window without focus |
-| `play.cmd`, `play-301.cmd` | inherited double-click shims over `play.ps1` |
+| `play.cmd` | double-click shim over `play.ps1` (profile `xc3dev`) |
 
 ## shader/
 

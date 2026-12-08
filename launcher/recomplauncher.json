@@ -1,0 +1,39 @@
+{
+  "$schema": "https://raw.githubusercontent.com/elripalda/RecompLauncher/main/docs/recomplauncher.schema.json",
+  "format": 1,
+  "name": "Aionios Native",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Xenoblade Chronicles 3 - Nintendo Switch 2 Edition (.nup, version 3.0.0)",
+      "help": "Your own copy of the game as one .nup file, with its add-on content inside (the dump carries it). About 32 GB.",
+      "role": "game",
+      "formats": [{ "type": "file", "extensions": ["nup"] }],
+      "check": { "nup_build_id": "d93b70bcb9347c11c815f29b6f18bda0c4acbef1" }
+    }
+  ],
+  "prepare": {
+    "program": ["Aionios.exe"],
+    "args": ["--prepare", "--game={input:game}", "--data", "{data}"],
+    "label": "Building the game from your copy (about 45 GB, the first time takes a while)",
+    "done": ["{data}/bin/xc3_boot.exe", "{data}/nxrt.ini"]
+  },
+  "start": {
+    "program": ["Aionios.exe"],
+    "args": ["--play", "--data", "{data}"]
+  },
+  "saves": ["{data}/save"],
+  "folders": {
+    "logs": [{ "path": "{data}/logs" }]
+  },
+  "actions": [
+    { "id": "logs", "label": "Open the logs folder", "open": "logs" }
+  ],
+  "exit_codes": {
+    "0": "ok",
+    "4": "The game is not built yet, or the release is incomplete. Run the setup again."
+  },
+  "system": {
+    "windows": { "version": "10", "graphics": { "vulkan": "1.3" } }
+  }
+}

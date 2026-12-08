@@ -1,10 +1,13 @@
 [package]
-name = "xc2-launcher"
-version = "0.3.6"
-description = "Launcher for the Xenoblade Chronicles 2 NS2 static recompilation: set up from your own dump, build, configure and play"
+name = "aionios"
+version = "0.1.0"
+description = "Aionios Native: set up Xenoblade Chronicles 3 - Nintendo Switch 2 Edition from your own .nup, then play it"
 edition = "2021"
-authors = ["Goldoire"]
 license = "GPL-3.0-or-later"
+
+[[bin]]
+name = "Aionios"
+path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -14,10 +17,6 @@ tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-zstd = "0.13"
-flate2 = "1"
-sha2 = "0.10"
-ureq = { version = "3", default-features = false, features = ["native-tls"] }
 
 [profile.release]
 opt-level = "s"

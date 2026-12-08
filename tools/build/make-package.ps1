@@ -1,377 +1,171 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
-# Assembles the portable tree: the launcher, the runtime as a DLL, and the two tools that compile the lifted code, so
-# a player unpacks it and needs nothing installed - no MSVC, no Windows SDK, no Python, no .NET, no Zig.
+# Assemble the portable release: one folder, and one zip of it, that RecompLauncher (or a player by hand) unpacks
+# and runs. Nothing in it comes from the game: the player's PC builds the game from their own .nup on first run.
 #
-#   pwsh tools\build\make-package.ps1 -Out D:\dist\xc2-package
+#   pwsh tools\build\make-package.ps1                       -> xc3\build\package\Aionios-Native-v<ver>-Windows-x64[.zip]
 #
-# What it does NOT contain: any game file. The exe is built on the player's PC from their own dump (that is the whole
-# point of the recompilation), and the shader cache is translated from their own shaders.
+# Inputs, each built beforehand (docs/BUILD.md):
+#   launcher\src-tauri\target\release\Aionios.exe           npm run tauri build -- --no-bundle   (in launcher\)
+#   xc3\build\release\dll\xc3_rt.dll + .lib + .map          tools\build\build-release.ps1
+#   xc3\build\release\tools\python                          tools\build\build-release.ps1 (without -SkipPython)
+#   third_party\fefw-recomp\tools\shaders\build\publish\win-x64   tools\build\build-release.ps1 (without -SkipHarness)
+#   zig (on PATH), spirv-val (Vulkan SDK)
+#
+# Layout of the release (RecompLauncher reads recomplauncher.json at the top, next to the program):
+#   Aionios.exe  recomplauncher.json  README.txt
+#   engine\      xc3_setup.py, shader\*.py, src\ (stub), include\ (nxrecomp ABI headers), sites\
+#   runtime\     xc3_rt.dll .lib .map
+#   tools\       python\  zig\  spirv_harness\  spirv-val\
+#   licenses\
 param(
     [string]$Out = '',
-    [string]$Launcher = '',   # default: <checkout>\launcher
-    [string]$Zig = '',        # default: $env:XC2_ZIG, zig.exe on PATH, or sibling Tools\dev\zig
-    [switch]$SkipHarness,
-    [switch]$SkipPython,
-    [switch]$AllowNoFFmpeg    # build a package whose 4K openings fall back to the CPU decoders, on purpose
+    [string]$Launcher = '',
+    [string]$RuntimeDir = '',
+    [string]$PythonDir = '',
+    [string]$HarnessDir = '',
+    [string]$Zig = '',
+    [string]$SpirvVal = '',
+    [switch]$NoZip
 )
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)   # the checkout
+$repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 
-# Refuse to touch a folder something is running from. The copy step deletes the destination first, so a launcher
-# started from an older package made the build die half way and left a 294 MB stump where a 645 MB package was
-# (2026-11-26) - a guard here costs nothing and turns that into one clear sentence.
-$outFull = if ($Out) { [System.IO.Path]::GetFullPath($Out) } else { '' }
-if ($outFull) {
-    $busy = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
-        try { $_.Path -and $_.Path.StartsWith($outFull, [System.StringComparison]::OrdinalIgnoreCase) } catch { $false }
-    })
-    if ($busy.Count -gt 0) {
-        throw ("$($busy[0].ProcessName).exe (pid $($busy[0].Id)) is running from $outFull - close it first, or pick another -Out")
-    }
+function Need([string]$path, [string]$what) {
+    if (-not $path -or -not (Test-Path -LiteralPath $path)) { throw "missing: $what ($path)" }
 }
-if (-not $Out) { $Out = Join-Path (Split-Path -Parent $root) 'XC2-package' }
+function Size([string]$p) { ((Get-ChildItem -LiteralPath $p -Recurse -File | Measure-Object Length -Sum).Sum / 1MB) }
+function CopyTree([string]$from, [string]$to) {
+    New-Item -ItemType Directory -Force $to | Out-Null
+    robocopy $from $to /MIR /NFL /NDL /NJH /NJS /NP /XD __pycache__ | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "robocopy $from -> $to failed ($LASTEXITCODE)" }
+    $global:LASTEXITCODE = 0
+}
+
+# ---- inputs --------------------------------------------------------------------------------------------------
+$cargo = Get-Content (Join-Path $repo 'launcher\src-tauri\Cargo.toml') -Raw
+$version = [regex]::Match($cargo, '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+if (-not $version) { throw 'no version in launcher\src-tauri\Cargo.toml' }
+if (-not $Launcher) { $Launcher = Join-Path $repo 'launcher\src-tauri\target\release\Aionios.exe' }
+if (-not $RuntimeDir) { $RuntimeDir = Join-Path $repo 'xc3\build\release\dll' }
+if (-not $PythonDir) { $PythonDir = Join-Path $repo 'xc3\build\release\tools\python' }
+if (-not $HarnessDir) { $HarnessDir = Join-Path $repo 'third_party\fefw-recomp\tools\shaders\build\publish\win-x64' }
 if (-not $Zig) {
-    if ($env:XC2_ZIG) {
-        $Zig = if ((Test-Path $env:XC2_ZIG -PathType Leaf)) { Split-Path -Parent $env:XC2_ZIG } else { $env:XC2_ZIG }
-    } elseif ($zigCmd = Get-Command zig.exe -ErrorAction SilentlyContinue) {
-        $Zig = Split-Path -Parent $zigCmd.Source
-    } else {
-        $driveRoot = Split-Path -Parent (Split-Path -Parent $root)
-        if ($driveRoot) { $Zig = Join-Path $driveRoot 'Tools\dev\zig' }
+    $z = Get-Command zig.exe -ErrorAction SilentlyContinue
+    if ($z) {
+        $t = (Get-Item $z.Source).Target
+        $Zig = Split-Path -Parent $(if ($t) { $t } else { $z.Source })
     }
 }
-
-function Say($text) { Write-Host ("  " + $text) }
-function Need($path, $what) { if (-not (Test-Path $path)) { throw "missing $what : $path" } }
-
-# robocopy, not Copy-Item: the Zig distribution carries symlinks and Copy-Item leaves a half-built tree behind.
-function CopyTree($src, $dst) {
-    New-Item -ItemType Directory -Force (Split-Path $dst -Parent) | Out-Null
-    $null = robocopy $src $dst /E /SL /NFL /NDL /NJH /NJS /NP
-    if ($LASTEXITCODE -ge 8) { throw ("robocopy failed ($($LASTEXITCODE)) copying " + $src) }
+if (-not $SpirvVal) {
+    $cands = @()
+    if ($env:VULKAN_SDK) { $cands += Join-Path $env:VULKAN_SDK 'Bin\spirv-val.exe' }
+    $cands += Get-ChildItem 'C:\VulkanSDK' -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending |
+              ForEach-Object { Join-Path $_.FullName 'Bin\spirv-val.exe' }
+    $SpirvVal = $cands | Where-Object { Test-Path $_ } | Select-Object -First 1
 }
-function RemoveTree($p) {
-    if (-not (Test-Path $p)) { return }
-    try { [System.IO.Directory]::Delete($p, $true) } catch { Remove-Item $p -Recurse -Force -ErrorAction SilentlyContinue }
-}
-function Size($path) {
-    try {
-        $s = (Get-ChildItem $path -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
-        if ($s) { return [math]::Round($s / 1MB, 1) }
-    } catch { }
-    return 0
-}
+Need $Launcher 'Aionios.exe (cd launcher; npm run tauri build -- --no-bundle)'
+Need (Join-Path $RuntimeDir 'xc3_rt.dll') 'xc3_rt.dll (tools\build\build-release.ps1)'
+Need (Join-Path $RuntimeDir 'xc3_rt.lib') 'xc3_rt.lib (tools\build\build-release.ps1)'
+Need (Join-Path $PythonDir 'python.exe') 'the embeddable Python (tools\build\build-release.ps1 without -SkipPython)'
+Need (Join-Path $HarnessDir 'spirv_harness.exe') 'the published shader harness (tools\build\build-release.ps1 without -SkipHarness)'
+Need (Join-Path $Zig 'zig.exe') 'zig (winget install zig.zig)'
+Need $SpirvVal 'spirv-val.exe (the Vulkan SDK)'
+$include = Join-Path $repo 'third_party\nxrecomp\recomp\include'
+Need (Join-Path $include 'nxrecomp\cxx.h') 'the nxrecomp ABI headers (third_party\nxrecomp)'
 
-Write-Host "package -> $Out"
-if (Test-Path $Out) { Say 'removing the previous one'; RemoveTree $Out }
-New-Item -ItemType Directory -Force $Out | Out-Null
+if (-not $Out) { $Out = Join-Path $repo 'xc3\build\package' }
+$name = "Aionios-Native-v$version-Windows-x64"
+$dst = Join-Path $Out $name
+if (Test-Path $dst) { Remove-Item $dst -Recurse -Force }
+New-Item -ItemType Directory -Force $dst | Out-Null
+Write-Host "package: $dst"
 
-# --- 1. the launcher ---------------------------------------------------------------------------------------------
-if (-not $Launcher) { $Launcher = Join-Path $root 'launcher' }
-if (-not (Test-Path (Join-Path $Launcher 'package.json'))) { throw "no launcher sources at $Launcher (the checkout carries them in launcher\)" }
-$exe = Join-Path $Launcher 'src-tauri\target\release\xc2-launcher.exe'
-Need $exe 'the built launcher'
-# The launcher must be built with `npm run tauri build -- --no-bundle`, never with a bare `cargo build`: the CLI is
-# what embeds the frontend, and a cargo build produces an exe that looks for the dev server on 127.0.0.1:1420 instead
-# (2026-11-18: shipped like that once, every player saw ERR_CONNECTION_REFUSED). The frontend bundle it embeds must be
-# newer than its sources, which is what the CLI guarantees and a hand-run cargo build does not.
-# The frontend bundle the CLI embeds: inside the launcher tree (launcher\dist) since the sources moved into the
-# checkout; older layouts kept it beside the checkout, which is why both are looked at.
-$dist = Join-Path $Launcher 'dist\index.html'
-if (-not (Test-Path $dist)) { $dist = Join-Path (Split-Path -Parent $Launcher) 'dist\index.html' }
-if ($dist -and (Test-Path $dist)) {
-    if ((Get-Item $exe).LastWriteTime -lt (Get-Item $dist).LastWriteTime) {
-        throw "the launcher ($exe) is older than its frontend ($dist): rebuild it with 'npm run tauri build -- --no-bundle'"
-    }
+# ---- the program and its manifest ----------------------------------------------------------------------------
+Copy-Item $Launcher (Join-Path $dst 'Aionios.exe')
+Copy-Item (Join-Path $repo 'launcher\recomplauncher.json') $dst
+Copy-Item (Join-Path $repo 'tools\build\PACKAGE-README.txt') (Join-Path $dst 'README.txt')
+
+# ---- engine ----------------------------------------------------------------------------------------------------
+$eng = Join-Path $dst 'engine'
+New-Item -ItemType Directory -Force $eng, (Join-Path $eng 'shader'), (Join-Path $eng 'src'), (Join-Path $eng 'sites') | Out-Null
+Copy-Item (Join-Path $repo 'tools\setup\xc3_setup.py') $eng
+foreach ($f in 'ard_index.py', 'extract_embedded.py', 'xbc1_codec.py', 'build_cache.py', 'pack.py') {
+    Copy-Item (Join-Path $repo "tools\shader\cache\$f") (Join-Path $eng 'shader')
 }
-# The version the About page shows comes from tauri.conf.json at build time, so an exe built before the version was bumped
-# reports the old release - 0.1.4 shipped a launcher that said 0.1.3 that way (issue #24, 2026-11-21). Compare the two numbers,
-# not just the timestamps.
-$conf = Join-Path $Launcher 'src-tauri\tauri.conf.json'
-if (Test-Path $conf) {
-    $want = (Get-Content -LiteralPath $conf -Raw | ConvertFrom-Json).version
-    $have = (Get-Item $exe).VersionInfo.ProductVersion
-    if ($want -and $have -and ($have -notlike "$want*")) {
-        throw "the launcher ($exe) reports $have while tauri.conf.json says $want - rebuild it with 'npm run tauri build -- --no-bundle', or the About page shows the wrong release"
-    }
-    Say ("launcher version {0} (tauri.conf.json {1})" -f $have, $want)
-}
-Copy-Item $exe $Out -Force
-Say ("launcher      {0:N1} MB" -f ((Get-Item $exe).Length / 1MB))
+foreach ($f in 'xc3_stub.cpp', 'xc3_modules.h') { Copy-Item (Join-Path $repo "xc3\src\$f") (Join-Path $eng 'src') }
+Get-ChildItem (Join-Path $repo 'xc3\sites') -Filter 'sites-*.txt' | Copy-Item -Destination (Join-Path $eng 'sites')
+CopyTree $include (Join-Path $eng 'include')
 
-# The payload version, one line at the package root (#92 phase 2). The launcher compares it with the marker inside
-# app/ at startup, so a package a player unpacks by hand over an existing install replaces app/ instead of being
-# silently ignored - the install then runs the new build rather than the old one with no way to tell.
-$payloadVersion = if ($want) { [string]$want } elseif ($have) { [string]$have } else { '' }
-# A package without a usable version would be ignored by a hand-unpacking player (the launcher cannot tell it is
-# newer), which is the exact silent failure the marker exists to remove - so refuse to build one.
-if (-not $payloadVersion -or $payloadVersion -eq 'unknown') {
-    throw 'cannot tell the package version (tauri.conf.json has no version and the launcher reports none): PAYLOAD-VERSION is what decides whether a hand-unpacked package replaces app/'
-}
-Set-Content -LiteralPath (Join-Path $Out 'PAYLOAD-VERSION') -Value $payloadVersion -Encoding ascii
-Say ("version       {0} (PAYLOAD-VERSION)" -f $payloadVersion)
-
-# --- 2. the runtime, as a DLL and the import library to link against ---------------------------------------------
-$dll = Join-Path $root 'xc2\build\release\dll\xc2_rt.dll'
-$lib = Join-Path $root 'xc2\build\release\dll\xc2_rt.lib'
-# The runtime's linker map. A crash report's host frames are inside xc2_rt.dll, and the exe is Zig-linked with no map of
-# its own, so this is the only table that can name them. It ships because a player's report is the main way a fault is
-# found; the setup copies it beside the exe with the DLL. It contains symbol names of our own binaries only - checked
-# before it was added: no lifted f_<VA> names, no paths, no game data (handover 134).
-$map = Join-Path $root 'xc2\build\release\dll\xc2_rt.map'
-Need $dll 'xc2_rt.dll (pwsh tools\build\build-release.ps1)'
-Need $lib 'xc2_rt.lib'
-Need $map 'xc2_rt.map (the runtime linker map: names the DLL frames in a crash report)'
-New-Item -ItemType Directory -Force (Join-Path $Out 'runtime') | Out-Null
-Copy-Item $dll, $lib, $map (Join-Path $Out 'runtime') -Force
-Say ("runtime       {0:N1} MB  (xc2_rt.dll + the import library + xc2_rt.map)" -f (((Get-Item $dll).Length + (Get-Item $lib).Length + (Get-Item $map).Length) / 1MB))
-
-# The HUD and overlay text face (Source Han Sans SC, SIL OFL-1.1). One pan-CJK font covers Latin, kana, Hangul and the
-# CJK ideographs, so a machine with no Chinese or Korean system font still draws text instead of a row of '?'
-# (runtime/src/gfx/overlay.cpp). It goes in fonts/ next to the exe, the same folder the shared-font service reads.
-$overlayFont = Join-Path $root 'third_party\fefw-recomp\runtime\assets\fonts\SourceHanSansSC-Regular.otf'
-Need $overlayFont 'the bundled overlay font (third_party\fefw-recomp\runtime\assets\fonts)'
-New-Item -ItemType Directory -Force (Join-Path $Out 'fonts') | Out-Null
-Copy-Item $overlayFont (Join-Path $Out 'fonts') -Force
-Say ("fonts         {0:N1} MB  (Source Han Sans SC, OFL-1.1: HUD and overlay text)" -f ((Get-Item $overlayFont).Length / 1MB))
-
-# FFmpeg (GPL-3.0-or-later shared build): the film's hardware decoders (libavcodec + D3D11VA). The runtime loads them from
-# its own directory, so they go in runtime and the setup copies every runtime*.dll next to xc2_boot.exe. A package without
-# them still runs - every 4K opening falls back to the CPU decoders (8-17 fps against 30).
-$ffmpeg = ''
-$wsFFmpeg = Join-Path (Split-Path -Parent $root) 'lan\ffmpeg\ffmpeg-master-latest-win64-gpl-shared'
-foreach ($cand in @($env:NXRT_FFMPEG_DIR, $wsFFmpeg)) {
-    if ($cand -and (Test-Path (Join-Path $cand 'bin\avcodec-63.dll'))) { $ffmpeg = $cand; break }
-}
-if ($ffmpeg) {
-    $ffDlls = @('avcodec-63.dll', 'avformat-63.dll', 'avutil-61.dll', 'swresample-7.dll', 'swscale-10.dll')
-    $ffBytes = 0
-    foreach ($n in $ffDlls) {
-        $srcDll = Join-Path $ffmpeg ('bin\' + $n)
-        if (Test-Path $srcDll) { Copy-Item $srcDll (Join-Path $Out 'runtime') -Force; $ffBytes += (Get-Item $srcDll).Length }
-    }
-    $lic = Join-Path $Out 'licenses'
-    New-Item -ItemType Directory -Force $lic | Out-Null
-    if (Test-Path (Join-Path $ffmpeg 'LICENSE.txt')) { Copy-Item (Join-Path $ffmpeg 'LICENSE.txt') (Join-Path $lic 'FFMPEG-LICENSE.txt') -Force }
-    Say ("ffmpeg        {0:N1} MB  (GPL-3.0 shared build, the film's hardware decoders)" -f ($ffBytes / 1MB))
-} else {
-    # The first 0.1.4 package went out like this and nobody noticed until a player's log said "built without FFmpeg"
-    # (handover 64, §237): a warning is not enough for the one thing that decides whether 4K openings play.
-    if (-not $AllowNoFFmpeg) {
-        throw ('FFmpeg not found: point NXRT_FFMPEG_DIR at a GPL shared build (bin\avcodec-63.dll), or pass ' +
-               '-AllowNoFFmpeg to ship a package that decodes 4K openings on the CPU')
-    }
-    Write-Warning 'FFmpeg not found: the package ships no hardware film decoder, so 4K openings run on the CPU'
+# ---- runtime ---------------------------------------------------------------------------------------------------
+$rt = Join-Path $dst 'runtime'
+New-Item -ItemType Directory -Force $rt | Out-Null
+foreach ($f in 'xc3_rt.dll', 'xc3_rt.lib', 'xc3_rt.map') {
+    $p = Join-Path $RuntimeDir $f
+    if (Test-Path $p) { Copy-Item $p $rt }
 }
 
-# --- 3. the tools: an embeddable Python with the lifter in it, the shader harness, Zig -----------------------------
-$py = Join-Path $root 'xc2\build\release\tools\python'
-if (-not $SkipPython) {
-    Need (Join-Path $py 'python.exe') 'the embeddable Python (pwsh tools\build\build-release.ps1)'
-    CopyTree $py (Join-Path $Out 'tools\python')
-    Say ("python        {0:N1} MB  (capstone, lz4, zstandard, nxrecomp)" -f (Size (Join-Path $Out 'tools\python')))
-}
-$harness = Join-Path $root 'third_party\fefw-recomp\tools\shaders\build\publish\win-x64'
-if (-not $SkipHarness) {
-    Need (Join-Path $harness 'spirv_harness.exe') 'the published shader harness'
-    CopyTree $harness (Join-Path $Out 'tools\spirv_harness')
-    Say ("harness       {0:N1} MB  (self-contained, no .NET)" -f (Size (Join-Path $Out 'tools\spirv_harness')))
-}
-# spirv-val: the harness validates every translation with it, and a machine without the Vulkan SDK has none - the
-# shader step then died with an unhandled Win32Exception (issue #5, 2026-11-18). SPIRV-Tools, Apache-2.0.
-if (-not $SkipHarness) {
-    $val = ''
-    if ($env:VULKAN_SDK) { $val = Join-Path $env:VULKAN_SDK 'Bin\spirv-val.exe' }
-    if (-not $val -or -not (Test-Path $val)) {
-        $cand = Get-ChildItem 'C:\VulkanSDK' -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending |
-                ForEach-Object { Join-Path $_.FullName 'Bin\spirv-val.exe' } | Where-Object { Test-Path $_ } | Select-Object -First 1
-        if ($cand) { $val = $cand }
-    }
-    if (-not $val -or -not (Test-Path $val)) {
-        $cmd = Get-Command spirv-val.exe -ErrorAction SilentlyContinue
-        if ($cmd) { $val = $cmd.Source }
-    }
-    Need $val 'spirv-val.exe (the Vulkan SDK installs it; the package ships it so players need none)'
-    New-Item -ItemType Directory -Force (Join-Path $Out 'tools\spirv-val') | Out-Null
-    Copy-Item $val (Join-Path $Out 'tools\spirv-val\spirv-val.exe') -Force
-    # Apache-2.0 section 4 wants a copy of the licence with the binary, not a pointer to it.
-    $lic = Join-Path $root 'licenses\Apache-2.0.txt'
-    Need $lic 'licenses\Apache-2.0.txt'
-    $head = @'
+# ---- tools -----------------------------------------------------------------------------------------------------
+CopyTree $PythonDir (Join-Path $dst 'tools\python')
+# The lifter reads the game's config from <site-packages>\games\xc3ns2 (nxrecomp/config.py: load_game).
+$games = Join-Path $dst 'tools\python\Lib\site-packages\games\xc3ns2'
+# Only this game's profile: the nxrecomp download also carries other games' (xc2ns2, mpr).
+Get-ChildItem (Split-Path -Parent $games) -Directory -ErrorAction SilentlyContinue | Where-Object Name -ne 'xc3ns2' |
+    Remove-Item -Recurse -Force
+New-Item -ItemType Directory -Force $games | Out-Null
+Copy-Item (Join-Path $repo 'xc3\recomp\xc3ns2\config.py') $games
+Need (Join-Path $dst 'tools\python\Lib\site-packages\nxrecomp\__main__.py') 'nxrecomp inside the embedded Python'
+CopyTree $Zig (Join-Path $dst 'tools\zig')
+CopyTree $HarnessDir (Join-Path $dst 'tools\spirv_harness')
+New-Item -ItemType Directory -Force (Join-Path $dst 'tools\spirv-val') | Out-Null
+Copy-Item $SpirvVal (Join-Path $dst 'tools\spirv-val\spirv-val.exe')
+
+# ---- licences --------------------------------------------------------------------------------------------------
+$lic = Join-Path $dst 'licenses'
+New-Item -ItemType Directory -Force $lic | Out-Null
+foreach ($f in 'LICENSE', 'THIRD_PARTY_NOTICES.md') { Copy-Item (Join-Path $repo $f) $lic }
+Get-ChildItem (Join-Path $repo 'licenses') -File | Copy-Item -Destination $lic
+$apache = Join-Path $repo 'licenses\Apache-2.0.txt'
+$head = @'
 spirv-val.exe - part of SPIRV-Tools, https://github.com/KhronosGroup/SPIRV-Tools
 Copyright (c) The Khronos Group Inc. Licensed under the Apache License, Version 2.0.
-This is an unmodified copy of the binary that ships with the Vulkan SDK (LunarG), redistributed so that the shader
-harness can validate translated shaders on a machine that has no Vulkan SDK installed.
-The full licence text follows.
+An unmodified copy of the binary from the Vulkan SDK (LunarG), shipped so the shader translator can validate its
+output on a PC without the Vulkan SDK. The full licence text follows.
 
 --------------------------------------------------------------------------------
 
 '@
-    Set-Content -LiteralPath (Join-Path $Out 'tools\spirv-val\LICENSE.txt') -Value $head -Encoding utf8
-    Add-Content -LiteralPath (Join-Path $Out 'tools\spirv-val\LICENSE.txt') -Value (Get-Content $lic -Raw) -Encoding utf8
-    Say ("spirv-val     {0:N1} MB  (Apache-2.0, validates every translated shader)" -f ((Get-Item $val).Length / 1MB))
+Set-Content -LiteralPath (Join-Path $dst 'tools\spirv-val\LICENSE.txt') -Value $head -Encoding utf8NoBOM
+if (Test-Path $apache) { Add-Content -LiteralPath (Join-Path $dst 'tools\spirv-val\LICENSE.txt') -Value (Get-Content $apache -Raw) }
+$zigVer = (& (Join-Path $Zig 'zig.exe') version).Trim()
+$pyVer = (& (Join-Path $PythonDir 'python.exe') -c "import sys; print('%d.%d.%d' % sys.version_info[:3])").Trim()
+@"
+Aionios Native - bundled tools and their licences
+==================================================
+
+  Aionios.exe            the launcher, this project (GPL-3.0-or-later); Tauri (MIT/Apache-2.0)
+  engine\                the setup engine and shader tools, this project (GPL-3.0-or-later)
+  engine\include         nxrecomp's ABI headers (GPL-3.0)
+  runtime\xc3_rt.dll     this project and the fefw-recomp runtime (GPL-3.0-or-later); its third-party parts are
+                         listed in THIRD_PARTY_NOTICES.md
+  tools\python           Python $pyVer (PSF) with capstone (BSD-3), lz4 (BSD-3), zstandard (BSD-3), nxrecomp (GPL-3.0)
+  tools\zig              Zig $zigVer (MIT); its clang, lld and libc++ are Apache-2.0 WITH LLVM-exception
+  tools\spirv_harness    Ryujinx's shader translator (MIT) in a self-contained .NET runtime (MIT)
+  tools\spirv-val        SPIRV-Tools (Apache-2.0), see tools\spirv-val\LICENSE.txt
+
+No part of this package is derived from the game. The game is built on your PC from your own copy.
+"@ | Set-Content -LiteralPath (Join-Path $lic 'BUNDLED_TOOLS.txt') -Encoding utf8NoBOM
+
+Write-Host ("package: {0:N0} MB in {1}" -f (Size $dst), $dst)
+
+# ---- zip ------------------------------------------------------------------------------------------------------
+if (-not $NoZip) {
+    $zip = Join-Path $Out "$name.zip"
+    if (Test-Path $zip) { Remove-Item $zip -Force }
+    # bsdtar (Windows' tar.exe) writes a zip far faster than Compress-Archive. The folder itself is the top entry; the
+    # launcher unwraps a single wrapper folder, so recomplauncher.json still sits next to Aionios.exe.
+    Push-Location $Out
+    try { & tar.exe -a -c -f $zip $name } finally { Pop-Location }
+    if ($LASTEXITCODE -ne 0) { throw "zip failed ($LASTEXITCODE)" }
+    $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+    Set-Content -LiteralPath "$zip.sha256" -Value "$hash  $name.zip" -Encoding ascii
+    Write-Host ("zip: {0:N0} MB  {1}" -f ((Get-Item $zip).Length / 1MB), $zip)
 }
-Need (Join-Path $Zig 'zig.exe') 'zig.exe'
-CopyTree $Zig (Join-Path $Out 'tools\build\zig')
-Say ("zig           {0:N1} MB" -f (Size (Join-Path $Out 'tools\build\zig')))
-
-# Prebuild Zig's MinGW-w64 CRT and Windows import libraries into tools\build\zig\crt so Wine/Proton installs
-# can compile and link directly via zig -cc1 + lld-link without hitting Zig's NtLockFile cache lock.
-$zigPkg = Join-Path $Out 'tools\build\zig\zig.exe'
-$crtOut = Join-Path $Out 'tools\build\zig\crt'
-$crtTmp = Join-Path ([System.IO.Path]::GetTempPath()) ("xc2-zig-crt-" + [guid]::NewGuid().ToString('N'))
-$prevGlobal = $env:ZIG_GLOBAL_CACHE_DIR
-$prevLocal = $env:ZIG_LOCAL_CACHE_DIR
-try {
-    $tmpGlobal = Join-Path $crtTmp 'global'
-    $tmpLocal = Join-Path $crtTmp 'local'
-    New-Item -ItemType Directory -Force $tmpGlobal, $tmpLocal, $crtOut | Out-Null
-    $dummyCpp = Join-Path $crtTmp 'dummy.cpp'
-    $dummyExe = Join-Path $crtTmp 'dummy.exe'
-    @(
-        '#include <cmath>'
-        '#include <cstdio>'
-        '#include <cstdlib>'
-        'int main() { volatile char buf[8192]; buf[0] = 0; void* p = std::malloc(64); std::free(p); std::fprintf(stderr, ""); return (int)std::sqrt(4.0) - 2; }'
-    ) | Set-Content -LiteralPath $dummyCpp -Encoding ascii
-    $env:ZIG_GLOBAL_CACHE_DIR = $tmpGlobal
-    $env:ZIG_LOCAL_CACHE_DIR = $tmpLocal
-    & $zigPkg c++ -target x86_64-windows-gnu -O1 -w -fno-exceptions -fno-rtti -fno-strict-aliasing -ffp-contract=off -fno-math-errno -fno-threadsafe-statics $dummyCpp -o $dummyExe
-    if ($LASTEXITCODE -ne 0) { throw ("zig crt prebuild failed ($LASTEXITCODE)") }
-    $crtFiles = Get-ChildItem -LiteralPath (Join-Path $tmpGlobal 'o') -Recurse -File -ErrorAction SilentlyContinue | Where-Object {
-        $_.BaseName -ne 'dummy' -and (
-            $_.Extension -in '.a', '.lib' -or
-            (($_.Extension -in '.o', '.obj') -and $_.BaseName -ieq 'crt2')
-        )
-    }
-    foreach ($f in $crtFiles) {
-        $dst = Join-Path $crtOut $f.Name
-        if (-not (Test-Path -LiteralPath $dst)) { Copy-Item -LiteralPath $f.FullName -Destination $dst -Force }
-    }
-    $crtObjs = @(Get-ChildItem -LiteralPath $crtOut -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.o', '.obj' } | Sort-Object Name | ForEach-Object { $_.FullName })
-    $crtLibs = @(Get-ChildItem -LiteralPath $crtOut -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.a', '.lib' } | Sort-Object Name | ForEach-Object { $_.FullName })
-    if (-not ($crtObjs | Where-Object { [System.IO.Path]::GetFileNameWithoutExtension($_) -ieq 'crt2' })) {
-        throw "zig crt prebuild produced no crt2 object in $crtOut"
-    }
-    if ($crtLibs.Count -eq 0) {
-        throw "zig crt prebuild produced no import/CRT archives in $crtOut"
-    }
-    $zigLibPkg = Join-Path $Out 'tools\build\zig\lib'
-    $selfObj = Join-Path $crtTmp 'self_check.o'
-    $selfExe = Join-Path $crtTmp 'self_check.exe'
-    $selfRsp = Join-Path $crtTmp 'self_check.rsp'
-    & $zigPkg -cc1 -triple x86_64-w64-windows-gnu -x c++ -O1 -w -std=c++20 -fno-rtti -relaxed-aliasing -ffp-contract=off -fno-threadsafe-statics '-fgnuc-version=4.2.1' -target-cpu x86-64 -D__MINGW32__ -D__MINGW64__ -D_WIN32 -D_WIN64 -D_UCRT -D__USE_MINGW_ANSI_STDIO=0 -D_LIBCPP_DISABLE_VISIBILITY_ANNOTATIONS -D_LIBCPP_HARDENING_MODE_DEFAULT=_LIBCPP_HARDENING_MODE_NONE -D_LIBCPP_ASSERTION_SEMANTIC_DEFAULT=_LIBCPP_ASSERTION_SEMANTIC_IGNORE -D_LIBCPP_HAS_NO_LIBRARY_ALIGNED_ALLOCATION -D_LIBCPP_ABI_VERSION=1 -D_LIBCPP_ABI_NAMESPACE=__1 -internal-isystem (Join-Path $zigLibPkg 'libcxx\include') -internal-isystem (Join-Path $zigLibPkg 'libcxxabi\include') -internal-isystem (Join-Path $zigLibPkg 'include') -internal-isystem (Join-Path $zigLibPkg 'libc\include\any-windows-any') -emit-obj -o $selfObj $dummyCpp
-    if ($LASTEXITCODE -ne 0) { throw ("zig -cc1 self-check compile failed ($LASTEXITCODE)") }
-    (@($selfObj) + $crtObjs + $crtLibs | ForEach-Object { '"' + ($_ -replace '\\', '/') + '"' }) | Set-Content -LiteralPath $selfRsp -Encoding utf8NoBOM
-    & $zigPkg lld-link -lldmingw /NOLOGO /MACHINE:X64 /SUBSYSTEM:CONSOLE /ENTRY:mainCRTStartup /HIGHENTROPYVA:NO /STACK:0x800000 /OPT:REF /OPT:ICF "/OUT:$selfExe" "@$selfRsp"
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $selfExe)) { throw ("zig lld-link self-check against $crtOut failed ($LASTEXITCODE)") }
-    $crtCount = $crtObjs.Count + $crtLibs.Count
-    Say ("zig crt       {0:N1} MB  ({1} prebuilt CRT files for Wine/Proton fallback, self-check ok)" -f (Size $crtOut), $crtCount)
-} finally {
-    if ($null -ne $prevGlobal) { $env:ZIG_GLOBAL_CACHE_DIR = $prevGlobal } else { Remove-Item Env:\ZIG_GLOBAL_CACHE_DIR -ErrorAction SilentlyContinue }
-    if ($null -ne $prevLocal) { $env:ZIG_LOCAL_CACHE_DIR = $prevLocal } else { Remove-Item Env:\ZIG_LOCAL_CACHE_DIR -ErrorAction SilentlyContinue }
-    Remove-Item -LiteralPath $crtTmp -Recurse -Force -ErrorAction SilentlyContinue
-}
-
-# --- 3b. what this folder is, so a player who unzips it has somewhere to start --------------------------------
-Copy-Item (Join-Path $PSScriptRoot 'PACKAGE-README.txt') (Join-Path $Out 'README.txt') -Force
-$notes = ''
-if ($want) {
-    $cand = Join-Path $root ("docs\RELEASE-$want.md")
-    if (Test-Path $cand) { $notes = $cand }
-}
-if (-not $notes -or -not (Test-Path $notes)) {
-    $latestNotes = Get-ChildItem -LiteralPath (Join-Path $root 'docs') -Filter 'RELEASE-*.md' -File -ErrorAction SilentlyContinue |
-        Sort-Object Name -Descending | Select-Object -First 1
-    if ($latestNotes) { $notes = $latestNotes.FullName }
-}
-if ($notes -and (Test-Path $notes)) { Copy-Item $notes (Join-Path $Out 'RELEASE-NOTES.md') -Force }
-
-# --- 3c. the support tools a player is asked to run: the report collector and the dev run scripts ---------------
-New-Item -ItemType Directory -Force (Join-Path $Out 'tools\run') | Out-Null
-Copy-Item (Join-Path $root 'tools\report.py') (Join-Path $Out 'tools\report.py') -Force
-# Only what a player may be asked to run. The rest of tools/run is the maintainer's A/B and probe scripts.
-foreach ($f in @('report.ps1', 'play-301.cmd', 'prefill.ps1', 'fill-cache.ps1')) {
-    $s = Join-Path $root ('tools\run\' + $f)
-    if (Test-Path $s) { Copy-Item $s (Join-Path $Out 'tools\run') -Force }
-}
-Say ("report        tools\report.py + tools\run (python, no PowerShell 7 needed)")
-
-# --- 4. the engine, the shader corpus extractor, and what the lift needs --------------------------------------
-New-Item -ItemType Directory -Force (Join-Path $Out 'engine') | Out-Null
-Copy-Item (Join-Path $root 'tools\setup\xc2_setup.py') (Join-Path $Out 'engine') -Force
-Copy-Item (Join-Path $root 'config\nxrt.ini.in') (Join-Path $Out 'engine') -Force   # the setup renders it for a fresh install
-# The shader chain: the game's shaders are embedded in the romfs's bf2.ard, which these read and translate. Without
-# them a package has an empty cache and the first launch renders with gaps.
-New-Item -ItemType Directory -Force (Join-Path $Out 'tools\shader-cache') | Out-Null
-Copy-Item (Join-Path $root 'tools\shader\cache\*.py') (Join-Path $Out 'tools\shader-cache') -Force
-# The stencil-plane retype (format-07753): the prefill runs with ds_debug and this rewrites the samplers it names.
-# Without it in the package a first run renders characters and the background untextured.
-New-Item -ItemType Directory -Force (Join-Path $Out 'tools\shader') | Out-Null
-Copy-Item (Join-Path $root 'tools\shader\patch_ds_samplers.py') (Join-Path $Out 'tools\shader') -Force
-# The engine's --nup path runs this with the bundled Python (zstandard is in it), for a player whose dump is a .nup.
-New-Item -ItemType Directory -Force (Join-Path $Out 'tools\analysis') | Out-Null
-Copy-Item (Join-Path $root 'tools\analysis\nup_extract.py') (Join-Path $Out 'tools\analysis') -Force
-New-Item -ItemType Directory -Force (Join-Path $Out 'tools\mods') | Out-Null
-Copy-Item (Join-Path $root 'tools\mods\exefs_patch.py') (Join-Path $Out 'tools\mods') -Force
-Say 'engine        xc2_setup.py + the shader chain + nup_extract.py + exefs_patch.py'
-New-Item -ItemType Directory -Force (Join-Path $Out 'xc2\sites') | Out-Null
-Copy-Item (Join-Path $root 'xc2\sites\*.txt') (Join-Path $Out 'xc2\sites') -Force
-New-Item -ItemType Directory -Force (Join-Path $Out 'xc2\src') | Out-Null
-Copy-Item (Join-Path $root 'xc2\src\xc2_stub.cpp'), (Join-Path $root 'xc2\src\xc2_modules.h') (Join-Path $Out 'xc2\src') -Force
-CopyTree (Join-Path $root 'third_party\nxrecomp\recomp\include') (Join-Path $Out 'third_party\nxrecomp\recomp\include')
-Say ("sources       {0:N1} MB  (hook tables, recompiler headers, the exe stub)" -f ((Size (Join-Path $Out 'xc2')) + (Size (Join-Path $Out 'third_party'))))
-
-# --- 4b. llvm-cxxfilt: the demangler the setup runs over the lift's dynsym -------------------------------------
-# 0.7 MB, Apache-2.0 WITH LLVM-exception. The setup writes <install>/xc2_boot.names from the player's own lift so a thread
-# dump reads "subsdk0!movie::MediaDecoder::Stop" instead of "_ZN5movie12MediaDecoder4StopEv"; without the tool the names
-# stay mangled, which still beats f_<VA>, so this is a warning and not a failure.
-$cxxfilt = ''
-$driveRoot = Split-Path -Parent (Split-Path -Parent $root)
-foreach ($cand in @(
-        $(if ($env:NX_LLVM) { Join-Path $env:NX_LLVM 'llvm-cxxfilt.exe' }),
-        $(if ($driveRoot) { Join-Path $driveRoot 'Tools\dev\llvm\bin\llvm-cxxfilt.exe' }),
-        'C:\Program Files\LLVM\bin\llvm-cxxfilt.exe')) {
-    if ($cand -and (Test-Path $cand)) { $cxxfilt = $cand; break }
-}
-if ($cxxfilt) {
-    New-Item -ItemType Directory -Force (Join-Path $Out 'tools\cxxfilt') | Out-Null
-    Copy-Item $cxxfilt (Join-Path $Out 'tools\cxxfilt') -Force
-    Say ("cxxfilt       {0:N1} MB  (llvm-cxxfilt: demangles the lift's symbol names)" -f ((Get-Item $cxxfilt).Length / 1MB))
-} else {
-    Write-Warning 'no llvm-cxxfilt: the setup will write mangled guest names (still better than f_<VA>)'
-}
-
-# --- 5. licences -------------------------------------------------------------------------------------------------
-$lic = Join-Path $Out 'licenses'
-New-Item -ItemType Directory -Force $lic | Out-Null
-foreach ($f in @('LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses\OFL-1.1.txt')) {
-    $src = Join-Path $root $f
-    if (Test-Path $src) { Copy-Item $src $lic -Force }
-}
-$notes = @"
-XC2 NS2 recomp - portable package
-=================================
-
-Run xc2-launcher.exe. It asks for your own legally dumped copy of the game, recompiles it on this PC and plays it.
-
-Nothing here is derived from the game. The exe is built on your PC from your own dump; the shader cache is
-translated from your own shaders. The runtime DLL and the tools below are our own code or third-party code.
-
-Bundled tools, each with its own licence:
-  tools/python         Python 3.13.17 (PSF) with capstone (BSD-3), lz4 (BSD-2), zstandard (BSD-3), nxrecomp (GPL-3.0)
-  tools/spirv_harness  Ryujinx's shader translator (MIT) in a self-contained .NET 10 runtime (MIT)
-  tools/build/zig      Zig 0.17.0 (MIT); its bundled clang, lld and libc++ carry Apache-2.0 WITH LLVM-exception
-  tools/cxxfilt        llvm-cxxfilt (Apache-2.0 WITH LLVM-exception): demangles the lift's symbol names for a dump
-  runtime/xc2_rt.dll   this project and the fefw-recomp runtime (GPL-3.0-or-later)
-  runtime/av*.dll      FFmpeg shared GPL build (GPL-3.0-or-later): the film's hardware decoders; see licenses/FFMPEG-LICENSE.txt
-"@
-Set-Content -LiteralPath (Join-Path $lic 'BUNDLED_TOOLS.txt') -Value $notes -Encoding utf8NoBOM
-
-Say ("TOTAL         {0:N1} MB" -f (Size $Out))
-
-# --- 6. the tree just written, held to the same rules as a shipped one ---------------------------------------------------
-# In a child process: verify-package.ps1 exits with a status, which would otherwise end this script mid-way.
-& pwsh -NoProfile -File (Join-Path $PSScriptRoot 'verify-package.ps1') -Path $Out -AllowNoFFmpeg:$AllowNoFFmpeg
-if ($LASTEXITCODE -ne 0) { throw "the package failed verify-package.ps1: $Out" }
-Write-Host "package ready: $Out"
