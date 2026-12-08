@@ -137,6 +137,8 @@ Mouse3 = btn_b
 menu_cursor = 0
 
 [display]
+# a borderless window the size of the monitor, what most players want (rev 16)
+window_mode = borderless
 # 16x anisotropic filtering keeps angled ground/distant textures sharp at negligible GPU cost (issue #79).
 anisotropy = 16
 )INI";
@@ -230,6 +232,7 @@ static const nxrt::play::GameVocabulary& xc2_vocabulary() {
 static const nxrt::play::GameDefaultChange kXc2Changes[] = {
     {12, "mouse", "menu_cursor", "1", "0"},
     {13, "display", "anisotropy", "0", "16"},
+    {16, "display", "window_mode", "windowed", "borderless"},
 };
 
 // controls.ini sections and keys that came with the shared settings format but mean nothing in XC3: the lock-on and
@@ -247,7 +250,7 @@ static const nxrt::play::GameDefaults& xc2_play_defaults() {
     static const nxrt::play::GameDefaults d = [] {
         nxrt::play::GameDefaults g;
         g.settings_text = kXc2SettingsText;
-        g.defaults_rev = 15;
+        g.defaults_rev = 16;
         g.additions = kXc2Additions;
         g.addition_count = static_cast<unsigned>(sizeof kXc2Additions / sizeof kXc2Additions[0]);
         g.vocabulary = &xc2_vocabulary();

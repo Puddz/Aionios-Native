@@ -19,6 +19,25 @@ writes against it; `tools/build/gen_launcher_manifest.py` writes the same table 
 RecompLauncher shows the same options. To add an option, add a row there, rebuild the launcher, and test it with
 `tools/tests/settings_smoke.py`. The order options are added in is in `launcher/ROADMAP.md`.
 
+What the launcher offers today (`launcher.ini` is the launcher's own file):
+
+| option | file | key | default |
+|---|---|---|---|
+| Window | `controls.ini` | `[display] window_mode` | `borderless` |
+| Monitor | `controls.ini` | `[display] monitor` | `auto` (the main monitor) |
+| Resolution | `nxrt.ini` | `[am] resolution` | `1920x1080` |
+| Frame rate | `controls.ini` | `[display] fps_limit` | `auto` (60 fps) |
+| V-sync | `nxrt.ini` | `[gfx] present_mode` | `fifo` |
+| Render quality, upscaler | `nxrt.ini` | `[upscale] render_quality`, `[dlss] upscaler` | `native`, `taau` |
+| Console mode, language | `nxrt.ini` | `[am] operation_mode`, `[system] language` | `docked`, `auto` |
+| Volume, output device | `controls.ini` | `[audio] volume`, `device` | `1`, `default` |
+| Speakers | `nxrt.ini` | `[audio] channels` | `2` |
+| When the game is in the background | `controls.ini` | `[audio] mute_unfocused` | `0` |
+| Rumble, strength (advanced) | `controls.ini` | `[pad] rumble`, `rumble_scale` | `1`, `1` |
+| Dead zones (advanced) | `controls.ini` | `[pad] deadzone`, `right_deadzone` | `0.1`, `0.1` |
+| Button layout | `controls.ini` | `[pad] label_abxy` | `0` (Nintendo, by position) |
+| When the game starts | `launcher.ini` | `[launcher] minimize_on_play` | `1` (minimise the launcher) |
+
 The launcher also has a command line for scripts and tests: `Aionios.exe --data <folder> --get-settings`,
 `--set id=value` (repeatable) and `--import-save <folder>`.
 

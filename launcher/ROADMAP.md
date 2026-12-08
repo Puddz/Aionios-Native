@@ -47,18 +47,18 @@ Options most players look for. Each is **Ready** and low risk.
 
 | option | file / key | XC3 default | notes |
 |---|---|---|---|
-| Window mode (windowed / borderless / exclusive fullscreen) | `controls.ini` `[display] window_mode` (`windowed`, `borderless`, `exclusive`) | borderless | the most asked-for option in every launcher looked at |
-| Monitor | `nxrt.ini` `[display] monitor` | primary | list the monitors by name |
-| Frame-rate cap: 30 / 60 | `controls.ini` `[display] fps_limit`, `[nvn] present_interval_hz` | 60 | 30 is for weak PCs and laptops on battery. Unlocked waits for phase 3 |
-| Audio volume | `[audio] volume` | 100 % | |
-| Audio device | `[audio] device` | system default | list the devices by name |
-| Speakers: stereo / 5.1 | `[audio] channels` | stereo | |
-| Mute when in the background | `[audio] mute_unfocused` | off | |
-| Rumble on/off and strength | `controls.ini` `[pad] rumble`, `rumble_scale` | on, 1.0 | |
-| Stick dead zones | `[pad] deadzone`, `right_deadzone` | 0.1 | |
-| Button labels: Nintendo / Xbox | `controls.ini` `[prompts] style`, `[pad] label_abxy` | follows the controller | |
-| Import a Switch save | launcher only | — | copies `bf3game*.sav`, `.tmb` and `bf3system00.sav` into `save/account/<user>/`. A Switch 1 v1.3.0 save is known to load in 3.0.0 (v0.1.3). Back up what is there first |
-| Minimise the launcher on Play | launcher only | on | restore it when the game exits |
+| ✅ Window mode (windowed / borderless / exclusive fullscreen) | `controls.ini` `[display] window_mode` | borderless | XC3's factory default since `defaults_rev` 16; a file still on the old `windowed` default moves to borderless. Tested: each mode logs `window: <mode>, 2560x1440`; the 14 → 16 migration logs borderless |
+| ✅ Monitor | `controls.ini` `[display] monitor` | main monitor | the launcher lists the monitors with their size. Tested on a one-monitor PC: 1 opens on it, 2 (missing) falls back to it. Not yet tried with two monitors |
+| ✅ Frame-rate cap: 30 / 60 | `controls.ini` `[display] fps_limit` (`auto` = 60) | 60 | Tested: the frame-time log reads 60.0 fps with `auto` and 30.0 fps with 30. Unlocked waits for phase 3 |
+| ✅ Audio volume | `controls.ini` `[audio] volume` | 100 % | slider. Tested: 0.5 → `xaudio2: opened … volume 0.50` |
+| ✅ Audio device | `controls.ini` `[audio] device` | Windows default | the launcher lists the active output devices by name. Tested: a real name is used with no warning; a missing one falls back to the default with a warning |
+| ✅ Speakers: stereo / 5.1 | `nxrt.ini` `[audio] channels` | stereo | Tested: the game opens its stream with 6 channels and the sink reopens at 6; stereo stays at 2 |
+| ✅ Mute when in the background | `controls.ini` `[audio] mute_unfocused` | off | Tested by moving focus to the taskbar and back: `audio muted` / `audio unmuted` |
+| ✅ Rumble on/off and strength | `controls.ini` `[pad] rumble`, `rumble_scale` | on, 100 % | strength is advanced. Tested: values reach the game (`pad rumble 0 x1.50`). Not yet felt on a controller |
+| ✅ Stick dead zones | `controls.ini` `[pad] deadzone`, `right_deadzone` | 10 % | advanced sliders. Tested: values reach the game. Not yet tried on a controller |
+| ✅ Button labels: Nintendo / Xbox | `controls.ini` `[pad] label_abxy` | Nintendo (by position) | Tested: the value reaches the game; with Nintendo the prompts read Ⓐ Confirm Ⓑ Back. Xbox layout not yet tried on a controller |
+| ✅ Import a Switch save | launcher only | — | copies `bf3game*.sav`, `.tmb` and `bf3system00.sav` into `save/account/<user>/`, moving what was there to `save/backup-<time>`. Tested: a Switch 1 v1.3.0 save imported into an empty install loads in game at 60 fps |
+| ✅ Minimise the launcher on Play | launcher only (`launcher.ini`) | on | Tested in the launcher: minimised while the game runs, restored when it exits |
 
 ## Phase 2 — supported, needs testing with XC3
 
