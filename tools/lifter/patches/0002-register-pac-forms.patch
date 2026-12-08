@@ -1,0 +1,34 @@
+diff --git a/recomp/nxrecomp/lift/a64.py b/recomp/nxrecomp/lift/a64.py
+index 4c6a553..9619efb 100644
+--- a/recomp/nxrecomp/lift/a64.py
++++ b/recomp/nxrecomp/lift/a64.py
+@@ -538,6 +538,11 @@ class Fn:
+                         return SET(rd, sf, '(%s)%s >> %s' % ('int64_t' if sf else 'int32_t', a, amt))
+                     return SET(rd, sf, 'ror%d(%s, %s)' % (size, a, amt))
+                 raise Unimpl('dp2')
++            # opcode2 1 is pointer authentication (PACIA..AUTDZB, XPACI, XPACD), not RBIT/REV16/...: without this check
++            # PACIB x30, sp was lifted as REV16 of xzr and the sdk's setjmp trapped on its own signature check (XC3 3.0.0
++            # crashed on Continue). Tier 2 lifts them as no-ops.
++            if bits(w, 20, 16) != 0:
++                raise Unimpl('dp1 opcode2 %d' % bits(w, 20, 16))
+             a = R(rn, sf)
+             if opcode == 0:
+                 return SET(rd, sf, 'rbit%d(%s)' % (size, a))
+diff --git a/recomp/nxrecomp/lift/tier2/misc.py b/recomp/nxrecomp/lift/tier2/misc.py
+index 2026ea6..81835de 100644
+--- a/recomp/nxrecomp/lift/tier2/misc.py
++++ b/recomp/nxrecomp/lift/tier2/misc.py
+@@ -114,6 +114,13 @@ class MiscOps:
+         d, n = self.regop(i, ops[0]), self.regop(i, ops[1])
+         return d.w(n.r())            # identity: the value is the "signature"
+     i_xpaci = i_nop
++    # The register forms sign or authenticate Xd in place, so leaving Xd as it is matches "pointers stay plain pointers".
++    # The sdk's setjmp/longjmp use PACIB/AUTIB x30, sp (XC3 3.0.0 reaches them when a save is loaded).
++    i_pacia = i_pacib = i_pacda = i_pacdb = i_nop
++    i_autia = i_autib = i_autda = i_autdb = i_nop
++    i_paciza = i_pacizb = i_pacdza = i_pacdzb = i_nop
++    i_autiza = i_autizb = i_autdza = i_autdzb = i_nop
++    i_xpacd = i_nop
+     i_stg = i_nop
+     i_stzg = i_nop
+ 

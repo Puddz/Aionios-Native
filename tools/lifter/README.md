@@ -16,6 +16,8 @@ pwsh -File tools/lifter/apply-patches.ps1 -Check   # report only; exit 1 if some
 | patch | what |
 |---|---|
 | `0001-retail-301-instructions` | the retail NS2 programs use instruction families older builds did not: ARMv8.3 pointer authentication and MTE (as no-ops, pointers stay plain pointers), the ARMv8.1 `LDAPR` acquire loads, and half-precision SIMD lanes. Written for XC2 NS2 3.0.1 (whose `sdk` XC3 shares byte for byte; 2,734 `LDAPR` there). Also wraps two CFI values to the widths of `NxCfiRow`, which the parser hands over out of range and which failed to compile. |
+| `0002-register-pac-forms` | the register forms of pointer authentication (`PACIA`..`AUTDZB`, `XPACD`) are no-ops. Tier 1 used to read them as `RBIT`/`REV16`/... because it ignored `opcode2`, so `PACIB x30, sp` in the sdk's `setjmp` became `x30 = REV16(xzr)` and the function trapped on its own check. XC3 3.0.0 crashed there on Continue with a save. Only the sdk has them (10 instructions). |
+| `0003-mod0-header-range` | function discovery treats only words 0-1 and the MOD0 record as NSO header data. It used to drop every pointer, call and tail-call target below the END of MOD0, which in the retail modules sits at the end of `.text`, so whole modules lost them. Branch targets came back in a later pass; functions reached only through a pointer did not. The sdk's libjpeg NEON converters (16 of them, from `0x5bf50`) trapped when XC3 read a save's thumbnails. Only the sdk's lift changes (+46 functions). |
 
 ## What is NOT a patch
 

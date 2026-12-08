@@ -1,0 +1,23 @@
+diff --git a/recomp/nxrecomp/funcs.py b/recomp/nxrecomp/funcs.py
+index fa53713..f981d65 100644
+--- a/recomp/nxrecomp/funcs.py
++++ b/recomp/nxrecomp/funcs.py
+@@ -81,11 +81,16 @@ def analyse(img):
+     # the NSO header: word 0 is either `b <entry>` (rtld) or 0, word 1 the MOD0 offset; when word 0 is not a branch the
+     # bytes up to the end of the MOD0 record (7 words) are data, and a relocated pointer to the module base (R at 0)
+     # is not a function. Only for an NSO (img.mod0 != 0).
++    # The data is words 0-1 and the MOD0 record itself, wherever word 1 puts it: in the retail Switch 2 modules MOD0 sits at
++    # the END of .text (sdk 0x87d01c), and "everything below the end of MOD0" dropped every B/R/T start in the module.
++    # Most came back as branch targets in the lifter's second pass, but a function reached only through a pointer did
++    # not: the sdk's libjpeg NEON colour converters (0x5bf50...) trapped as "not a known function" when XC3 3.0.0 read
++    # a save's thumbnails.
+     nso = img.mod0 != 0
+     header = []
+     if nso and (img.u32(0) & 0xfc000000) != 0x14000000:
+-        hdr_end = img.u32(4) + 0x1c
+-        header = sorted(a for a in (bl | rel | tail) if a < hdr_end and a not in exact)
++        mod0 = img.u32(4)
++        header = sorted(a for a in (bl | rel | tail) if (a < 8 or mod0 <= a < mod0 + 0x1c) and a not in exact)
+     allstarts = (set(starts) | bl | rel | tail) - set(secondary) - set(header)
+     order = sorted(allstarts)
+     rows = []
