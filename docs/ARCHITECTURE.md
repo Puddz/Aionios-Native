@@ -1,32 +1,28 @@
 # Architecture
 
-How a retail Switch 2 build of *Xenoblade Chronicles 2* becomes a native Windows program.
+How the Switch 2 program of *Xenoblade Chronicles 3 – Nintendo Switch 2 Edition* 3.0.0 becomes a native Windows
+program.
 
 ```
-ExeFS (NSO modules)  ──nxrecomp lift──▶  C++  ──clang-cl──▶  main.lib  ─┐
-                                                                        ├──▶  xc2_boot.exe
-runtime (fefw-recomp: kernel, services, NVN/NVN2 → Vulkan)  ───────────┘
+ExeFS (7 NSO modules) ──nxrecomp lift──▶ C++ ──Zig──▶ xc3_boot.exe (stub + lifted code, no runtime)
+                                                            │ imports
+runtime (fefw-recomp: kernel, services, NVN/NVN2 → Vulkan)  ▼
+  + boot code (xc3/src) ──CMake + clang-cl──▶ xc3_rt.dll (no game code)
         │
-        └─ NVN calls ──▶ command replay ──▶ Vulkan ──▶ SPIR-V (offline shader harness)
+        └─ NVN calls ──▶ command replay ──▶ Vulkan ──▶ SPIR-V (translated offline from the game's archives)
 ```
+
+The two halves never mix: nothing from the game is in the DLL, nothing from the runtime is in the exe. Both carry
+the same build stamp, and the stub refuses a DLL from another build. A release ships the DLL and its import library;
+the player's PC builds the exe from their own `.nup` (see [tools/setup/README.md](../tools/setup/README.md)).
 
 ## The lift
 
-The game's NSO modules are translated to C++ ahead of time by [nxrecomp](https://github.com/drakolordx7/nxrecomp)
-(ARM64 → C++). The retail 3.0.1 build lifts completely (numbers from the 3.0.1 exefs; the older development build measured
-differently — 49,908 functions in `main` — see `docs/reports/LIFT-REPORT.md`):
-
-| module | functions | instructions | untranslated |
-|---|---:|---:|---:|
-| `main` | 48,965 | 3,031,179 | 0 |
-| `sdk` | 45,922 | 2,148,015 | 0 |
-| `subsdk0` | 2,033 | 97,245 | 0 |
-| `subsdk1` | 2,154 | — | 0 |
-| `subsdk2` | 9,970 | — | 0 |
-| `subsdk3` | 1,533 | — | 0 |
-| `rtld` | 46 | 2,408 | 0 |
-
-The generated C++ compiles into ~537 translation units and links into a **144.5 MB** executable.
+The game's seven NSO modules (`main`, `sdk`, `subsdk0..3`, `rtld`) are translated to C++ ahead of time by
+[nxrecomp](https://github.com/drakolordx7/nxrecomp) (ARM64 → C++), with the profile in `xc3/recomp/xc3ns2/config.py`
+(module table, load addresses, build ids) and the hook sites in `xc3/sites/`. `sdk`, `subsdk0..3` and `rtld` are
+byte-identical to those of the XC2 NS2 3.0.1 program this project was forked from, so the work done at that level
+carries over; XC3's `main` is stripped (no symbols) and has no hooks yet.
 
 ## The runtime
 
@@ -38,37 +34,24 @@ The generated C++ compiles into ~537 translation units and links into a **144.5 
 - **NVN / NVN2**: the game's graphics API is **replayed**, not re-implemented. The guest's command stream is
   recorded and executed against Vulkan, with the game's own render passes, barriers and presents preserved.
 
+Its game profile is `runtime/games/xc3ns2`. The game reads its data (`bf3.ard`, movies, sound) from add-on
+`010074F013263009`, which the runtime mounts through `aoc`.
+
 ## The shaders
 
-Two sources, one pipeline:
-
-- **Maxwell** (`.wishp`, control block stride 0x848) — translated from SASS to SPIR-V by Ryujinx's translator.
-- **Ampere / NVN2** (control block stride 0xd8) — the same translator plus our own SASS front end.
-
-Translation runs **offline**, at build time, into a shader cache (21,171 programs). The game never waits for a
-translation at run time; only the driver's pipeline compile happens on first use.
-
-## Where the frame time goes (measured)
-
-At 1440p, in the heaviest area (the open plain, ~4,400 draws/frame):
-
-| | ms/frame |
-|---|---:|
-| replay (CPU: resolve, descriptor sets, draw calls) | 9.0 |
-| GPU (all render passes) | 7.3 |
-| present / sync | the rest |
-
-(The same scene measured 6.7 ms of GPU at 4K, which is the point of the next paragraph: the output size is not
-what costs.)
-
-The output resolution is nearly free: 4K costs no more than 1440p, because the internal chain is fixed at
-720p → 1440p and the final step to the window is a single blit.
+The game's NVN2 (Ampere) shaders live in `bf3.ard` and the four DLC archives. `tools/shader/cache` extracts them and
+Ryujinx's translator (plus the runtime's own SASS front end) turns them into SPIR-V **offline**, into a cache of
+about 23,000 programs keyed by shader hash. About 400 more are built by the game at run time; the runtime dumps them
+and they are translated after the session. Only the driver's pipeline compile happens on first use. Formats:
+[tools/shader/cache/README.md](../tools/shader/cache/README.md).
 
 ## Repository layout
 
 | path | what |
 |---|---|
-| `xc2/` | the game-specific half: boot glue, lift configuration, scripts, the shader patch harness |
+| `xc3/` | the game-specific half: boot code (`src/`), hook sites (`sites/`), lift configuration (`recomp/`), the DLL build (`release/`) |
+| `launcher/` | `Aionios.exe` (Tauri) and `recomplauncher.json` |
 | `third_party/fefw-recomp/` | the runtime fork (GPL-3.0), see its MODIFICATIONS.md |
-| `tools/` | analysis and run tools (`run/`, `analysis/`, `env/`, `probe/`, `shader/`) |
-| `docs/` | build, environment, architecture, compatibility, and the reports under `docs/reports/` |
+| `tools/` | build, run, setup, shader, CI, lifter, mods and analysis tools; see [tools/README.md](../tools/README.md) |
+| `config/` | the settings table, the install template and the developer run profile |
+| `docs/` | build, environment, architecture, troubleshooting |

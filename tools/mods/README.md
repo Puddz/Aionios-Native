@@ -1,5 +1,9 @@
 # tools/mods — the mod path's own tools
 
+> **XC3 note.** These tools were written for Xenoblade Chronicles 2 and still name `bf2.ard` / `bf2.arh` in their
+> help text and defaults. XC3 uses the same archive format under the names `bf3.ard` / `bf3.arh`, and the runtime's
+> mod loader reads both. Pass the XC3 paths explicitly; the tools have not been re-tested on XC3 yet.
+
 Everything the mod work needs lives here, so a future round finds it in one place instead of across
 `tools/analysis` and `tools/shader`.
 

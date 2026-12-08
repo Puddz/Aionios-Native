@@ -29,8 +29,16 @@ are lifted to C++, compiled natively, and linked against a Switch OS and NVN/NVN
 
 ## Status
 
-Early. The game boots, mounts its add-on content, plays the title movie and runs the opening cutscene at 60 fps on
-the shader cache built from the player's own archives. Gameplay past the opening has not been tested yet.
+Early. The game boots, mounts its add-on content, plays the title movie, shows the Extra Content screen and runs the
+opening cutscene at 60 fps (measured headless) on the shader cache built from the player's own archives. Gameplay past
+the opening cutscene has not been tested yet. Two compute shaders cannot be translated yet (`UNKNOWN_59f`).
+
+## Play
+
+Download the release (`Aionios-Native-v<ver>-Windows-x64.zip`) and either add it to RecompLauncher or run
+`Aionios.exe` yourself: pick your own 3.0.0 `.nup`, press Build (about 45 GB of disk; it unpacks the game, lifts and
+compiles it with the bundled Zig and translates about 23,000 shaders), then Play. Details: `tools/build/PACKAGE-README.txt`
+and [tools/setup/README.md](tools/setup/README.md).
 
 ## Build from source
 
@@ -43,17 +51,18 @@ pwsh -File third_party\fefw-recomp\tools\textures\scripts\fetch_third_party.ps1 
 ```
 
 The shader cache comes from the game's own archives: see [tools/shader/cache/README.md](tools/shader/cache/README.md).
+The full build and the release package: [docs/BUILD.md](docs/BUILD.md).
 
 ## Repository layout
 
 | Path | Description |
 |---|---|
 | [`xc3/`](xc3/README.md) | Game-specific code: boot code (`src/`), hook sites (`sites/`), lift configuration (`recomp/`), the DLL build (`release/`) |
-| [`launcher/`](launcher/README.md) | The Windows launcher (`.nup` import, setup, settings) |
+| [`launcher/`](launcher/README.md) | `Aionios.exe`, the Windows launcher (`.nup` import, build, play), and `recomplauncher.json` |
 | [`third_party/fefw-recomp/`](third_party/fefw-recomp/MODIFICATIONS.md) | Switch OS and NVN → Vulkan runtime (changes listed in `MODIFICATIONS.md`) |
 | [`tools/`](tools/README.md) | Build, run, shader, setup and CI tooling |
 | [`config/`](config/) | Runtime settings table (`keys.tsv`), install template (`nxrt.ini.in`), dev run profiles |
-| [`docs/`](docs/) | Build, architecture and troubleshooting notes (inherited from the XC2 project, being brought over) |
+| [`docs/`](docs/) | Build, environment, architecture and troubleshooting notes |
 
 ## Credits and legal notice
 

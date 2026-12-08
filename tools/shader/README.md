@@ -1,6 +1,7 @@
 # tools/shader
 
-Working on the game's own shaders: the modules in `xc2/build/boot/shader_cache/spirv`.
+Working on the game's own shaders: the modules in the translated cache (`xc3/build/boot/shader_cache/spirv` from a
+checkout, `recompdata/cache/shaders/spirv` in a release).
 
 Nothing here contains game data. Each tool reads the player's own cache and writes it back.
 
@@ -21,18 +22,18 @@ and the descriptor is legal.
 ```powershell
 # 1. once, with the probe on: the runtime names every shader that takes that path
 $env:NXRT_NVN_DS_DEBUG = 1
-.\tools\run\play-301.cmd
+.\tools\run\play.ps1 -Profile xc3dev
 
 # 2. rewrite those modules in your own cache
-python tools/shader/patch_ds_samplers.py --cache xc2\build\boot\shader_cache\spirv --log work\logs\play-301-<stamp>.log
+python tools/shader/patch_ds_samplers.py --cache xc3\build\boot\shader_cache\spirv --log work\logs-xc3\play-<stamp>.log
 ```
 
 Which samplers need it cannot be known statically (it depends on what the game binds at draw time), which is why
 the runtime reports it and the tool reads that report. Each module is backed up as `<hash>.spv.orig` the first
 time it is patched.
 
-Measured on the retail 3.0.1 cache: five shaders, one sample instruction each, and afterwards no shader takes the
-stencil path and the VUID is gone.
+Measured on the XC2 NS2 3.0.1 cache this tool was written for: five shaders, one sample instruction each, and
+afterwards no shader takes the stencil path and the VUID is gone. XC3 has not been measured yet.
 
 ### What it does to the module
 
@@ -48,5 +49,5 @@ Downstream code is untouched: it still sees a `v4float` whose bits are the stenc
 
 Renames `OpName` strings. glslang names a uniform block's instance `<block>_1` when the block and the instance
 share a name, and NVN finds a descriptor by the name the translator baked in, so a hand-built module has to be
-renamed back before the runtime will use it. See `tools/build/patch-shaders.ps1` for installing rebuilt shaders into a
-cache (including dropping `spirv.preload.pack` so loose files are not shadowed).
+renamed back before the runtime will use it. A rebuilt module replaces `<hash>.spv` in the cache; if a
+`spirv.preload.pack` sits beside the cache, drop it too, because the pack is read before loose files and shadows them.

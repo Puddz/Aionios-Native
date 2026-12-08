@@ -32,7 +32,7 @@ XC3's `main` is stripped (no symbols) and none of XC2's `main` hooks apply to it
 |---|---|
 | `xc3\` | the game-specific half: `src` (boot code, `xc3_rt.dll`), `sites`, `recomp` (lift config), `release` (the DLL's CMake project) |
 | `tools\` | `build`, `run`, `shader`, `setup`, `mods`, `analysis`, `lifter`, `ci`, `tests` — see [tools/README.md](tools/README.md) |
-| `launcher\` | the launcher sources |
+| `launcher\` | `Aionios.exe` (Tauri) and `recomplauncher.json`, the RecompLauncher manifest |
 | `config\` | the settings table (`keys.tsv`), the install template and the dev run profiles |
 | `docs\`, `licenses\`, `third_party\` | reference, licences, upstream code |
 | `xc3\game\`, `xc3\build\` | git-ignored: your own dump and the build output (junctions to a folder outside the checkout are fine) |
@@ -49,8 +49,11 @@ pwsh -File third_party\fefw-recomp\tools\textures\scripts\fetch_third_party.ps1 
 .\tools\run\play.ps1 -Profile xc3dev              # -Headless -Seconds 60 -Shots 1000:7000:250 for a scripted run
 ```
 
-`XC2_ENV` (a script that sets up the toolchain), `XC2_PYTHON` and `XC2_PRESS` (scripted button presses, e.g.
-`A@40,A@45`) keep their inherited names.
+`XC2_ENV` (a script that sets up the toolchain), `XC2_PYTHON`, `XC2_ZIG` and `XC2_PRESS` (scripted button presses,
+e.g. `A@40,A@45`) keep their inherited names. A release is `tools\build\make-package.ps1`; see [docs/BUILD.md](docs/BUILD.md).
+
+Status: the game boots, plays the title movie, shows the Extra Content screen and runs the opening cutscene at 60 fps
+headless; gameplay past the cutscene is untested.
 
 ## Where to look
 
@@ -64,7 +67,11 @@ pwsh -File third_party\fefw-recomp\tools\textures\scripts\fetch_third_party.ps1 
 | the hook sites the lifter uses | [xc3/sites/README.md](xc3/sites/README.md) |
 | third-party components and their licences | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) |
 
-The docs under `docs/` are inherited from the XC2 project and still describe it in places.
+| the setup engine a release runs (`.nup` to playable game) | [tools/setup/README.md](tools/setup/README.md) |
+| the full build and the release package | [docs/BUILD.md](docs/BUILD.md) |
+
+`docs/MEDIA.md` describes the film path as it was built and measured for XC2 NS2; the player code it covers lives in
+`subsdk0`, which XC3 shares.
 
 ## Before you commit
 

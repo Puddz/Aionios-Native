@@ -1,131 +1,92 @@
 # Quickstart
 
-Ten minutes from a clean clone to the title screen. If a step fails, see [Common failures](#common-failures).
+From a clean clone to the title movie. If a step fails, see [Common failures](#common-failures).
 
-## If you downloaded the release package
+## If you downloaded the release
 
-The release is a self-contained package: no MSVC, no Python, no .NET, no Zig — nothing to install.
+The release (`Aionios-Native-v<ver>-Windows-x64.zip`) is self-contained: no MSVC, no Python, no .NET, no Zig to
+install. You need your own copy of the game, version 3.0.0, as a `.nup` file with its add-on content.
 
-1. Unzip `XC2-package-dist.zip` anywhere (491.7 MB; the game itself is unpacked next to it, about 30 GB).
-2. Run `xc2-launcher.exe`.
-3. **Game files**: pick the folder that holds `exefs/` and `romfs/`, or press `.nup` and pick a package; then
-   press **Use these game files**.
-4. **Set up** — 8–15 minutes. It recompiles the game's own code from your dump (537 translation units), links
-   it, translates about 12,150 shader programs and collects the few that exist in no file. The step list and the
-   log below it move the whole time; a slower machine takes longer, and it is not hung.
-5. **Play**. The first launch after that compiles GPU pipelines for about 20 seconds, once per driver.
+- **With RecompLauncher:** add the game, pick your `.nup` when asked, and press Play. The launcher runs
+  `Aionios.exe --prepare` for you, then `Aionios.exe --play`.
+- **On your own:** unpack the folder somewhere with about 45 GB free, run `Aionios.exe`, choose your `.nup`, press
+  **Build** and wait (it unpacks about 32 GB, lifts and compiles the game and translates about 23,000 shaders; a
+  stopped build continues where it left off), then press **Play**.
 
-DLC is picked up from the dump automatically; saves land in `save/` next to the launcher. The launcher's own
-program files live in `app/` — the first run moves them there, and an update swaps `app/` as a whole; everything
-outside it (`save/`, `mods/`, `shader_cache/`, `build/`, `game/`, `work/`, `setup/`, the `.ini` files) is
-yours, and no update touches it. The folder is self-contained in the file sense — setup writes
-`exefs`/`romfs`/`dlc` and the launcher writes `save_dir = save`, all relative to it, so moving or renaming
-it moves the game, its saves and `app/` together. It still holds your own dump; that is what makes it run.
+Saves are in `recompdata\save`, logs in `recompdata\logs`. The package's `README.txt` has the details.
 
-### Play from Steam Link on Windows
-
-After setup, add `xc2-launcher.exe` to your Steam library as a
-[non-Steam game](https://help.steampowered.com/en/faqs/view/4B8B-9697-2338-40EC).
-Set the shortcut's **Launch Options** to `--play`. Enable Steam Input and the Steam Overlay for the shortcut,
-then open it from your Steam Link library to start XC2 directly. Add `--safe-mode` to those options when you
-need to start without mods, for example `--play --safe-mode`. Steam Input remaps the controller for the game.
-If inputs happen twice, disable Steam Input for this shortcut.
-
-Everything below is the source path — clone and build it yourself.
+Everything below is the source path.
 
 ## Before you start
 
 | you need | why |
 |---|---|
-| **your own dump of the 3.0.1 program** (ExeFS + romfs) | nothing is distributed with this repository |
+| **your own copy of the 3.0.0 game** (the `.nup`, or its unpacked ExeFS and add-on content) | nothing is distributed with this repository |
 | Windows 10/11 x64, a Vulkan 1.3 GPU, 16 GB of RAM | the runtime renders through Vulkan |
-| about 60 GB of free disk | 25.6 GB of romfs, the rest for the build |
-| the toolchain | VS Build Tools, LLVM/clang-cl, CMake + Ninja, .NET 10 SDK, Vulkan SDK, Python 3.12, **PowerShell 7** |
+| about 45 GB of free disk for the unpacked game, plus the build | |
+| the toolchain | VS Build Tools, LLVM/clang-cl, CMake + Ninja, Zig, .NET 10 SDK, Vulkan SDK, Python 3.12, vcpkg (`libvpx`, `libvorbis`), **PowerShell 7** |
 
 Put the tools on `PATH`, or write a script that does and point `XC2_ENV` at it.
 
 ## 1. Clone, and get the recompiler
 
-```powershell
-git clone https://github.com/weile10000/xc2-ns2-recomp.git
-cd xc2-ns2-recomp
-git clone https://github.com/drakolordx7/nxrecomp.git third_party/nxrecomp
-```
+Clone this repository, then unpack the pinned recompiler archive into `third_party/nxrecomp` as described in
+[BUILD.md, section 2](BUILD.md#2-sources-that-are-not-checked-in). Do not `git clone` nxrecomp: the commit this build
+needs is no longer fetchable from upstream.
 
-## 2. Drop your dump in place
+## 2. Put your dump in place
 
 ```
-xc2\game\xc2ns301\   main, sdk, subsdk0, subsdk1, subsdk2, subsdk3, rtld, main.npdm
+xc3\game\exefs\                  main, sdk, subsdk0..3, rtld, main.npdm
+xc3\game\romfs\                  the program's own romfs
+xc3\game\dlc\<add-on id>\romfs\  the add-on content (010074F013263009 holds bf3.ard, movie/, sound/)
 ```
 
-The romfs stays wherever you keep it; the launcher reads it from `NXRT_FS_ROMFS`.
+`tools\setup\xc3_setup.py prepare` produces exactly this tree in `<data>\cache\game`; a junction from `xc3\game` to it
+is fine.
 
 ## 3. Source dependencies (once)
 
-The graphics shell links an ASTC transcoder:
-
 ```powershell
 pwsh -File third_party\fefw-recomp\tools\textures\scripts\fetch_third_party.ps1
+pwsh -File third_party\fefw-recomp\tools\shaders\scripts\setup_ryujinx.ps1
 ```
-
-Nothing else is configured by hand: the link step in section 4 configures its own CMake project. The two runtime
-builds below are only for the runtime's tests and for `build-census.ps1` - skip them if all you want is to play.
-Pass the compilers explicitly, or a `clang.exe` on `PATH` wins over `clang-cl` and the build dies on MSVC-only flags.
-
-```powershell
-cmake -S third_party/fefw-recomp/runtime -B third_party/fefw-recomp/build/runtime-gfx `
-      -G Ninja -DCMAKE_BUILD_TYPE=Release -DNXRT_BUILD_GFX=ON -DNXRT_BUILD_GAMES=OFF -DNXRT_BUILD_TESTS=OFF `
-      -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
-cmake --build third_party/fefw-recomp/build/runtime-gfx --target nxrt nxrt_gfx
-
-cmake -S third_party/fefw-recomp/runtime -B third_party/fefw-recomp/build/xc2-game-probe `
-      -G Ninja -DCMAKE_BUILD_TYPE=Release -DNXRT_BUILD_GFX=ON -DNXRT_BUILD_GAMES=ON `
-      -DNXRT_TEST_GAME=xc2ns2 -DNXRT_BUILD_TESTS=OFF `
-      -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
-cmake --build third_party/fefw-recomp/build/xc2-game-probe `
-      --target nxrt_game_xc2ns2_core nxrt_game_xc2ns2_data
-```
-
-`-DNXRT_BUILD_GAMES=ON` is required for the second configure: without it CMake builds only the built-in test game.
 
 ## 4. Lift, then link the release split
 
 ```powershell
-.\tools\build\build.ps1 -Exefs xc2\game\xc2ns301 -Run:$false -LiftOnly `
-    -Modules 'main,sdk,subsdk0,subsdk1,subsdk2,subsdk3,rtld' `
-    -LiftDir xc2\build\301\lift -ObjDir xc2\build\301\obj -LibDir xc2\build\301\lib
+.\tools\build\build.ps1 -LiftOnly
 .\tools\build\build-release.ps1
 ```
 
-`build-release.ps1` writes `xc2\build\release`: `xc2_rt.dll` (the runtime), the Zig-linked `xc2_boot.exe`, the DLL's
-linker map and the guest-name sidecar. Zig must be on `PATH` or in `%XC2_ZIG%`, and `VCPKG_ROOT` must point at a vcpkg
-with `libvpx` and `libvorbis` - the build refuses to produce a DLL without them, because a runtime without vorbis
-freezes the second cutscene of a pair (2026-11-30).
+`build-release.ps1` writes `xc3\build\release`: `dll\xc3_rt.dll` (the runtime) and its linker map, the Zig-linked
+`xc3_boot.exe`, and the guest-name sidecar. `VCPKG_ROOT` must point at a vcpkg with `libvpx` and `libvorbis`: the build
+refuses to produce a DLL without libvorbis.
 
-## 5. Play
+## 5. Shaders, then play
+
+Build the shader cache from `bf3.ard` and the DLC archives ([BUILD.md, section 4.3](BUILD.md#43-shaders)), then:
 
 ```powershell
-.\tools\run\play-301.cmd -60
+.\tools\run\play.ps1 -Profile xc3dev
 ```
 
-The first launch compiles pipelines: about 22 seconds with no frame, then it never happens again. Logs land in
-`work\logs\play-301-<time>.log`.
+Logs land in `work\logs-xc3\`.
 
 ## Common failures
 
 | symptom | cause |
 |---|---|
-| `missing module: ...\main` | the dump is not in `xc2\game\xc2ns301\`, or you passed a relative `-Exefs` from another directory |
-| `no python` | Python is not on `PATH` and `XC2_PYTHON` is unset |
+| `missing module: ...\main` | the dump is not in `xc3\game\exefs\`, or you passed a relative `-Exefs` from another directory |
+| `no working python` | Python is not on `PATH` and `XC2_PYTHON` is unset |
+| `no zig.exe` | pass `-Zig`, set `XC2_ZIG`, or put Zig on `PATH` |
 | `ForEach-Object : ... -Parallel` | you are on Windows PowerShell 5.1; use `pwsh` (PowerShell 7) |
-| `missing ...\nxrt_game_xc2ns2_core.lib` | step 3's second `cmake` block was skipped |
-| the log has no `hook` lines at all | `xc2/sites/` is missing (it ships with the repository) |
-| `ExeFS not found` | same as the first row |
-| the window opens and closes | read the log: a missing romfs path (`NXRT_FS_ROMFS`) is the usual cause |
-| 30 fps | add `-60`; the default is the game's 30 Hz step |
+| `libvorbis was not found` | `VCPKG_ROOT` is unset, or vcpkg lacks `libvorbis:x64-windows-static` |
+| `no profile at ...` | `-Profile` names a file that is not in `config\profiles\` (the developer profile is `xc3dev`) |
+| the window opens and closes | read the log: a missing dump or add-on path in the profile is the usual cause |
 
 ## Where to go next
 
-- [docs/BUILD.md](BUILD.md) — the full build, including how to rebuild the shader cache
+- [docs/BUILD.md](BUILD.md) — the full build, the shader cache and the release package
 - [docs/TROUBLESHOOTING.md](TROUBLESHOOTING.md) — it builds and runs but the screen is wrong, the driver crashes, or the frame rate is off
 - [docs/ENVIRONMENT.md](ENVIRONMENT.md) — the toolchain in detail, and the pitfalls
