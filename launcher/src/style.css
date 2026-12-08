@@ -105,6 +105,9 @@ footer { color: var(--faint); font-size: 12px; padding: 4px 28px 22px; max-width
 .group:first-child h3 { margin-top: 0; }
 .adv[hidden], .group[hidden] { display: none; }
 label.check { display: flex; align-items: center; gap: 6px; margin-top: 10px; cursor: pointer; }
+label.check.mod { margin-top: 6px; }
+label.check.mod small { color: var(--dim); margin-left: 6px; }
+#mod-list { margin-bottom: 10px; }
 .slider { display: flex; align-items: center; gap: 8px; }
 .slider input[type=range] { flex: 1; accent-color: #d9a441; }
 .slider output { min-width: 3.5em; text-align: right; color: var(--fg, #e6edf3); font-variant-numeric: tabular-nums; }

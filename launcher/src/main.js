@@ -16,6 +16,7 @@ const ui = {
 let status = null;
 let running = null;      // 'prepare' | 'play' | 'dlss' | null
 let upscalerBefore = 'taau';   // what to go back to when the DLSS download fails
+let dlssFor = 'upscaler';      // the setting a running DLSS download is for: 'upscaler' or 'frame_gen'
 let lastError = '';
 
 function toast(text, bad = false) {
@@ -64,6 +65,7 @@ async function refresh() {
   if (eng.game && !ui.game.value) ui.game.value = eng.game;
   setBusy(status.busy ? running || 'prepare' : null);
   await loadSettings();
+  await loadMods();
 }
 
 // ---- settings, built from settings.json ------------------------------------------------------------------------
@@ -175,11 +177,21 @@ async function saveSetting(s, value) {
       if (value === 'dlss' && !(status && status.engine && status.engine.dlss)) {
         lastError = '';
         $('settings-hint').textContent = 'Downloading NVIDIA DLSS…';
+        dlssFor = 'upscaler';
         await invoke('get_dlss');
         setBusy('dlss');
         return;
       }
       upscalerBefore = value;
+    }
+    if (s.id === 'frame_gen' && value === '1') {
+      // Frame Generation needs two more NVIDIA files; the engine fetches only what is missing, so this is quick when they are there.
+      lastError = '';
+      dlssFor = 'frame_gen';
+      $('settings-hint').textContent = 'Downloading NVIDIA DLSS Frame Generation…';
+      await invoke('get_dlss');
+      setBusy('dlss');
+      return;
     }
     toast('Saved.');
   } catch (e) {
@@ -232,7 +244,10 @@ listen('engine-done', async ({ payload }) => {
     }
   } else if (job === 'dlss') {
     if (code === 0) {
-      toast('NVIDIA DLSS is ready. It applies the next time the game starts.');
+      toast((dlssFor === 'frame_gen' ? 'DLSS Frame Generation' : 'NVIDIA DLSS') + ' is ready. It applies the next time the game starts.');
+    } else if (dlssFor === 'frame_gen') {
+      await invoke('set_setting', { id: 'frame_gen', value: '0' }).catch(() => {});
+      toast('DLSS Frame Generation could not be downloaded' + (lastError ? ': ' + lastError : '.'), true);
     } else {
       // Without the DLLs the runtime would fall back on its own; say so now and put the old choice back.
       await invoke('set_setting', { id: 'upscaler', value: upscalerBefore === 'dlss' ? 'taau' : upscalerBefore }).catch(() => {});
@@ -277,6 +292,45 @@ ui.play.addEventListener('click', async () => {
     toast(String(e), true);
   }
 });
+
+async function loadMods() {
+  const box = $('mod-list');
+  let mods = [];
+  try { mods = await invoke('list_mods'); } catch (e) { toast(String(e), true); }
+  box.replaceChildren();
+  if (!mods.length) {
+    const p = document.createElement('p');
+    p.className = 'hint';
+    p.textContent = 'No mods yet.';
+    box.append(p);
+    return;
+  }
+  for (const m of mods) {
+    const row = document.createElement('label');
+    row.className = 'check mod';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = m.enabled;
+    cb.disabled = m.code && !m.romfs && !m.cheats;
+    cb.addEventListener('change', async () => {
+      try {
+        await invoke('set_mod_enabled', { name: m.name, enabled: cb.checked });
+        toast(cb.checked ? `${m.name} is on.` : `${m.name} is off.`);
+      } catch (e) {
+        toast(String(e), true);
+        cb.checked = !cb.checked;
+      }
+    });
+    const kinds = [m.romfs && 'game files', m.cheats && 'cheats', m.code && 'code patches (not supported yet)'].filter(Boolean);
+    const name = document.createElement('span');
+    name.textContent = m.name;
+    const what = document.createElement('small');
+    what.textContent = kinds.length ? kinds.join(', ') : 'nothing the game can load';
+    row.append(cb, name, what);
+    box.append(row);
+  }
+}
+$('mods-refresh').addEventListener('click', loadMods);
 
 $('import-save').addEventListener('click', async () => {
   try {

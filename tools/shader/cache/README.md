@@ -62,10 +62,13 @@ run writes its own `manifest.tsv`, so two archives sharing a folder lose the fir
 | layouts | groups (+ `ndsr.pck`) | groups, plus `.wipac` (FirehawkAssetArchive): each program is `[control][code]` back to back |
 
 Measured on 3.0.0: 92,893 records in `bf3.ard`, 17,312 distinct blocks (plus 371 / 465 / 497 / 8,035 from the four
-DLC archives), 23,096 translated programs. The separate add-ons `…3001..3004` carry no NVN2 shaders. About 400
-more blocks exist in no archive (a few sit in `main`, the rest are built at run time) and only arrive through
-`NXRT_NVN_DUMP_MISSING`; translate that folder with `--blocks` after a run. Two compute shaders use an Ampere
-instruction the translator does not handle yet (`UNKNOWN_59f`).
+DLC archives), 23,096 translated programs. The separate add-ons `…3001..3004` carry no NVN2 shaders. Many more
+blocks exist in no archive and only arrive through `NXRT_NVN_DUMP_MISSING`; translate that folder with `--blocks`
+after a run (the setup engine's `play` does it when the game closes). Measured 2026-12-08 after the title screen, a
+save loaded at the City Camp rest spot and its menu: 871 such blocks, of which 6 sit in `main` and 2 match archive
+blocks; the rest are built by the game at run time and are not near-copies of archive blocks. The archives were
+re-extracted to check. After one translation, the same route asks for nothing new except two compute shaders that use
+an Ampere instruction the translator does not handle yet (`UNKNOWN_59f`).
 
 ## The embedded group format
 

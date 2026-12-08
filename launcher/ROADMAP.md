@@ -76,21 +76,38 @@ These touch the picture or timing, so each was checked in a real run before it w
 
 ## Phase 3 — needs XC3-specific work
 
-Each of these is **New**. They are listed in the order that gives the most for the work.
+Each of these needed XC3's own code looked at. What was found, in the order they were taken:
 
-1. **Gameplay shader coverage.** Not an option, but it comes first: a save loaded into the field used 429 shaders
-   that are not in the cache yet. Collect them across several areas so phase 2 can be tested without stutter.
-2. **Skip intro / boot logos.** The `[tweaks] skip_intro` / `skip_boot_logos` keys exist, but the code behind them
-   (`play_fastboot.cpp`) skips Metroid Prime Remastered's opening, not XC3's. XC3's own boot sequence has to be found in `main`. The movies are in `subsdk0`, which XC3 shares with XC2.
-3. **120 fps and unlocked.** The game steps its logic by the clock (measured: subtitles keep time at 30 and 60), so
-   higher rates may work. Check battles, cutscenes, physics and UI animation at 120 before offering it. Offer it as
-   Advanced and keep 60 as the default.
-4. **DLSS frame generation.** The runtime has `[dlss] frame_gen`, but it was never run on XC3. It needs a HUD-less
-   colour target from the game (`frame_gen_hudless`), which means finding XC3's UI pass first.
-5. **Ultrawide and field of view.** The runtime can centre a 16:9 UI on a wider screen. XC3's camera and its
-   full-screen effects have to be checked at 21:9, and an FOV setting needs the game's camera code found.
-6. **Mods.** `tools/mods/exefs_patch.py` can already apply patches and cheats. A launcher page would list mods in
-   the data folder, with an on/off switch for each. Wait until the build is stable, so bug reports are not caused by mods.
+1. ✅ **Gameplay shader coverage.** Measured: after the title, a save loaded at a rest spot and its menu, the game
+   had asked for 871 shader blocks that are not in the cache built from the archives. Re-extracting all five archives
+   and searching the seven executables showed that 6 of them sit in `main`, 2 match archive blocks, and the rest are
+   built by the game at run time, so they cannot be prepared at setup. The launcher already translates what a run
+   dumped when the game closes; after one translation the same route asked for nothing new except the two compute
+   shaders that use an Ampere instruction the translator does not handle (`UNKNOWN_59f`, already listed). Numbers are in
+   `tools/shader/cache/README.md`.
+2. ✅ **Skip intro / boot logos: nothing to skip.** A cold start of 3.0.0 shows no logos and no intro film: the
+   screen is the game's own "Loading…" for about 19 s (in-game shots every 2.5 s), then the title screen. The
+   `[tweaks]` keys were Metroid Prime Remastered's and are gone from XC3's `controls.ini` (phase 0).
+3. ⏸ **120 fps and unlocked — not offered yet.** With `[nvn] present_interval_hz = 120` the runtime's limiter, the
+   console vsync event and Reflex all allow 120, but XC3 still runs at 60.0: the game holds its own frame rate (the
+   render thread is idle half of each frame waiting for the game, and the game's main loop, which runs in fibers,
+   spends its time in job waits that poll `nn::os::GetSystemTick`). Unlocking needs XC3's frame-rate gate found in the
+   stripped `main` (64 calls to `GetSystemTick` in 43 functions; the hot path sits near `f_71014564e0`), then battles,
+   cutscenes and physics checked at 120. Until then, frame generation (below) is the way to 120 on screen.
+4. ✅ **DLSS frame generation.** XC3 draws its HUD onto the window texture after DLSS, as XC2 does, so the HUD-less
+   colour comes from the same place: in the field it was taken before the UI on 1800 of 1800 frames, and 60 game fps
+   were shown as 120 with either upscaler. The launcher offers it (`[dlss] frame_gen`), and the setup now downloads
+   NVIDIA's two Frame Generation files (`sl.dlss_g.dll`, `nvngx_dlssg.dll`, checked by SHA-256) when it is on, also
+   at Play.
+5. ⏸ **Ultrawide and field of view — not offered yet.** With a 21:9 output (`[am] resolution = 2560x1080`) XC3
+   still draws a 16:9 picture, which the runtime letterboxes. The runtime can widen a game's camera
+   (`hud_perspective`), but only from a hook on the game's camera and render-target sizes, which have to be found in
+   `main` first; an FOV setting needs the same hook.
+6. ✅ **Mods.** A Mods card in the launcher lists the folders in `<data>/mods`, with a switch for each (written to
+   `[mods] disabled`, which the runtime's mod loader already reads) and what each holds: game files, cheats, or code
+   patches, which the setup cannot apply yet and are marked so. Tested with a test mod: on, the log says
+   `AioniosTest: 1 file(s), 0 replaced, 1 added`; off, `0 enabled, 1 disabled`. The card asks for mods to be turned
+   off before a bug report.
 
 ## Not planned
 

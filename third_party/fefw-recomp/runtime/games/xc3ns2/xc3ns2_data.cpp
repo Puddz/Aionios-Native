@@ -31,7 +31,8 @@ const game::Info& data_info() {
         // Same sdk module as xc2ns2 (NVN2 231.39), so the same placeholder until the boot census logs what XC3 asks for.
         g.nvn_api_minor = 30;
         g.present_interval_hz = 0;             // set once the boot log shows XC3's vsync handling
-        g.frame_gen_hudless_default = true;    // assumed like XC2 (same engine family); verify once DLSS eval is reached
+        g.frame_gen_hudless_default = true;    // like XC2: the HUD is drawn onto the window texture after DLSS (checked 2026-12-08: DLSS-G in
+                                               // the field took the HUD-less colour before the UI on 1800 of 1800 frames, 60 -> 120 fps shown)
         g.exe_name = "xc3ns2.exe";
         g.setup_exe_name = "xc3ns2_setup.exe";
         g.launcher_ini = "xc3ns2_launcher.ini";

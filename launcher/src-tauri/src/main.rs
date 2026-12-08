@@ -13,6 +13,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod ini;
+mod mods;
 mod saves;
 mod settings;
 
@@ -136,12 +137,14 @@ fn settings_cli(args: &[String]) -> ! {
     let mut data = None;
     let mut sets = Vec::new();
     let mut import = None;
+    let mut mod_sets = Vec::new();
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--data" if i + 1 < args.len() => { data = Some(PathBuf::from(&args[i + 1])); i += 1; }
             "--set" if i + 1 < args.len() => { sets.push(args[i + 1].clone()); i += 1; }
             "--import-save" if i + 1 < args.len() => { import = Some(PathBuf::from(&args[i + 1])); i += 1; }
+            "--mod" if i + 1 < args.len() => { mod_sets.push(args[i + 1].clone()); i += 1; }
             _ => {}
         }
         i += 1;
@@ -160,6 +163,19 @@ fn settings_cli(args: &[String]) -> ! {
         match saves::import(&p.data, &src) {
             Ok(m) => println!("{m}"),
             Err(e) => { println!("error: {e}"); code = 2; }
+        }
+    }
+    for kv in &mod_sets {
+        let Some((name, v)) = kv.rsplit_once('=') else { println!("error: --mod wants name=on|off, got {kv}"); code = 2; continue };
+        match mods::set_enabled(&p.data, name, v == "on") {
+            Ok(()) => println!("mod {name} {}", if v == "on" { "on" } else { "off" }),
+            Err(e) => { println!("error: {e}"); code = 2; }
+        }
+    }
+    if args.iter().any(|a| a == "--list-mods") {
+        for m in mods::list(&p.data) {
+            println!("{}\t{}\t{}{}{}", m.name, if m.enabled { "on" } else { "off" },
+                     if m.romfs { "romfs " } else { "" }, if m.cheats { "cheats " } else { "" }, if m.code { "code" } else { "" });
         }
     }
     if args.iter().any(|a| a == "--get-settings") {
@@ -320,11 +336,22 @@ fn open_folder(st: State<AppState>, which: String) -> Result<(), String> {
         "save" => p.data.join("save"),
         "logs" => p.data.join("logs"),
         "data" => p.data.clone(),
+        "mods" => mods::mods_dir(&p.data),
         _ => p.app.clone(),
     };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Command::new("explorer").arg(&dir).spawn().map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[tauri::command]
+fn list_mods(st: State<AppState>) -> Vec<mods::Mod> {
+    mods::list(&st.paths.data)
+}
+
+#[tauri::command]
+fn set_mod_enabled(st: State<AppState>, name: String, enabled: bool) -> Result<(), String> {
+    mods::set_enabled(&st.paths.data, &name, enabled)
 }
 
 #[tauri::command]
@@ -389,7 +416,7 @@ fn main() {
     if args.iter().any(|a| a == "--prepare" || a == "--play" || a == "--shaders") {
         run_cli(&args);
     }
-    if args.iter().any(|a| a == "--set" || a == "--get-settings" || a == "--import-save") {
+    if args.iter().any(|a| a == "--set" || a == "--get-settings" || a == "--import-save" || a == "--mod" || a == "--list-mods") {
         settings_cli(&args);
     }
     let mut data = None;
@@ -410,7 +437,9 @@ fn main() {
             get_settings,
             set_setting,
             dynamic_choices,
-            import_save
+            import_save,
+            list_mods,
+            set_mod_enabled
         ])
         .run(tauri::generate_context!())
         .expect("error while running Aionios");

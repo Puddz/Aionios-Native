@@ -30,6 +30,7 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | FPS counter | `controls.ini` | `[fps] show` | `0` (F10 shows it) |
 | V-sync | `nxrt.ini` | `[gfx] present_mode` | `fifo` |
 | Render quality, upscaler | `nxrt.ini` | `[upscale] render_quality`, `[dlss] upscaler` | `native`, `taau` |
+| Frame generation | `nxrt.ini` | `[dlss] frame_gen` | `0` |
 | DLSS model (advanced) | `nxrt.ini` | `[dlss] preset` | `default` |
 | Texture filtering | `controls.ini` | `[display] anisotropy` | `16` |
 | HDR; peak and paper white (advanced) | `controls.ini` | `[hdr] mode`, `peak_nits`, `paper_white_nits` | `auto`, `0`, `0` (from the monitor) |
@@ -45,7 +46,9 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | When the game starts | `launcher.ini` | `[launcher] minimize_on_play` | `1` (minimise the launcher) |
 
 The launcher also has a command line for scripts and tests: `Aionios.exe --data <folder> --get-settings`,
-`--set id=value` (repeatable) and `--import-save <folder>`.
+`--set id=value` (repeatable), `--import-save <folder>`, `--list-mods` and `--mod <folder>=on|off`.
+
+The Mods card writes `[mods] disabled` in `nxrt.ini`; the runtime's mod loader reads it and logs what each mod replaced.
 
 ## Who maintains what
 

@@ -89,6 +89,14 @@
       ]
     },
     {
+      "id": "frame_gen", "label": "Frame generation", "group": "Graphics", "in": "main", "key": "dlss/frame_gen", "default": "0",
+      "help": "NVIDIA DLSS Frame Generation shows a generated frame between every two the game draws: 60 fps looks like 120. Needs an RTX 40 or newer card; the launcher downloads NVIDIA's files the first time it is chosen.",
+      "choices": [
+        { "value": "0", "label": "Off" },
+        { "value": "1", "label": "On (RTX 40 and newer)" }
+      ]
+    },
+    {
       "id": "dlss_preset", "label": "DLSS model", "group": "Graphics", "in": "main", "key": "dlss/preset", "default": "default", "advanced": true,
       "help": "Which DLSS model upscales the picture. K is NVIDIA's transformer model and works in every mode; L and M only change Performance and Ultra performance.",
       "choices": [

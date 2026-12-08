@@ -815,6 +815,15 @@ DLSS_FILES = {   # the SDK's production (signed) binaries; sl.pcl + NvLowLatency
     "nvngx_dlss.dll": "d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e",
     "nvngx_dlss.license.txt": "3027f23ca5a46dd9cb8183fbd522983a86f64d7daac5982912bf9f214671f294",
 }
+DLSSG_FILES = {  # DLSS Frame Generation, fetched only when [dlss] frame_gen asks for it (same release, production binaries)
+    "sl.dlss_g.dll": "3ed9538df724993bea8a050195a6a78b9c8c8a566d5b05ade477aab3c390e90f",
+    "nvngx_dlssg.dll": "8d59d49b36410dd6b62fef2503a5871d347415bd85d943fa0848563a95dd50c7",
+}
+
+
+def dlss_files(L):
+    """The NVIDIA files this install needs: DLSS, plus Frame Generation's when it is turned on."""
+    return dict(DLSS_FILES, **DLSSG_FILES) if wants_framegen(L) else DLSS_FILES
 
 
 def dlss_dir(L):
@@ -831,7 +840,7 @@ def sha256_file(p):
 
 def dlss_ready(L):
     d = dlss_dir(L)
-    return all((d / n).is_file() for n in DLSS_FILES)
+    return all((d / n).is_file() for n in dlss_files(L))
 
 
 class _HttpRange:
@@ -891,7 +900,8 @@ def ensure_dlss(L, r):
     """Fetch NVIDIA's DLSS DLLs into upscalers\\streamline (only the missing or damaged ones). True when all are there."""
     import zipfile
     d = dlss_dir(L)
-    todo = [n for n, sha in DLSS_FILES.items() if not (d / n).is_file() or sha256_file(d / n) != sha]
+    files = dlss_files(L)
+    todo = [n for n, sha in files.items() if not (d / n).is_file() or sha256_file(d / n) != sha]
     if not todo:
         return True
     d.mkdir(parents=True, exist_ok=True)
@@ -910,7 +920,7 @@ def ensure_dlss(L, r):
                         h.update(chunk)
                         done += len(chunk)
                         r.raw_progress(done / total, "Downloading NVIDIA DLSS (%d of %d MB)" % (done >> 20, total >> 20))
-                if h.hexdigest() != DLSS_FILES[n]:
+                if h.hexdigest() != files[n]:
                     tmp.unlink()
                     raise OSError("%s does not match its checksum" % n)
                 os.replace(tmp, d / n)
@@ -918,8 +928,9 @@ def ensure_dlss(L, r):
         r.log("error: NVIDIA DLSS could not be downloaded: %s" % e)
         return False
     (d / "SOURCE.txt").write_text(
-        "NVIDIA Streamline SDK v2.14.16 (MIT, see NVIDIA's release) and NVIDIA DLSS (nvngx_dlss.dll, NVIDIA RTX SDK\n"
-        "licence: nvngx_dlss.license.txt), taken unmodified from %s\n" % DLSS_URL, encoding="utf-8")
+        "NVIDIA Streamline SDK v2.14.16 (MIT, see NVIDIA's release) and NVIDIA DLSS (nvngx_dlss.dll and, with Frame\n"
+        "Generation on, nvngx_dlssg.dll; NVIDIA RTX SDK licence: nvngx_dlss.license.txt), taken unmodified from %s\n"
+        % DLSS_URL, encoding="utf-8")
     r.raw_progress(1.0, "NVIDIA DLSS ready")
     return True
 
@@ -947,6 +958,10 @@ def wants_dlss(L):
             or ini_get(L.ini, "upscale", "mode").lower() in ("dlss", "dlaa"))
 
 
+def wants_framegen(L):
+    return ini_get(L.ini, "dlss", "frame_gen").lower() in ("1", "dlss")
+
+
 def cmd_dlss(a):
     L = Layout(a)
     r = Reporter(L.logs / "setup.log")
@@ -968,7 +983,7 @@ def cmd_play(a):
     L.logs.mkdir(parents=True, exist_ok=True)
     # DLSS chosen (in the launcher, or in the F1 page last time) but NVIDIA's DLLs not here yet: fetch them first. On failure
     # the runtime says so in its log and upscales with the built-in temporal upscaler instead.
-    if wants_dlss(L) and not dlss_ready(L):
+    if (wants_dlss(L) or wants_framegen(L)) and not dlss_ready(L):
         ensure_dlss(L, Reporter(L.logs / "setup.log"))
     log = L.logs / ("play-%s.log" % time.strftime("%Y%m%d-%H%M%S"))
     argv = [str(L.exe), "--exefs", str(L.exefs), "--link", "host", "--gfx", "headless" if a.headless else "window",

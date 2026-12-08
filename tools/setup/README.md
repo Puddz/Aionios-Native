@@ -49,6 +49,9 @@ and puts them in `<data>\bin\upscalers\streamline`, where the runtime looks. `pl
 chosen and the files are missing; if the download fails the runtime falls back to its built-in temporal upscaler.
 `sl.pcl` and `NvLowLatencyVk` are not optional: without them Streamline never sees a present and refuses every evaluation.
 
+With `[dlss] frame_gen = 1` (the launcher's Frame generation) two more files come from the same release:
+`sl.dlss_g` and `nvngx_dlssg` (about 8 MB, checked against `DLSSG_FILES`). `dlss` and `play` fetch them only then.
+
 ## Other files
 
 | file | what |
