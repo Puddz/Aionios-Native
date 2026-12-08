@@ -1383,11 +1383,11 @@ int main(int argc, char **argv) {
     // keeps Tegra X1 GOB order: with the Switch 2 order every block-linear texture is scrambled (the 16^3 colour
     // LUT came out green and turned the whole scene cyan - HANDOVER section 15).
     nxrt::config_set("nvn", "gob_switch1", "1");
-    // Pacing. The game steps its logic 30 times a second but presents as fast as the host runs (48.9 fps here), so an animated layer
-    // (the cloud sea) is sampled at 30 Hz and shown at 48.9 Hz: the cadence never divides, and the eye reads that as judder. The
-    // console paces such a title by its present interval; XC2 never asks for one, so [nvn] present_interval_hz supplies the rate and
-    // the frame limiter (above) holds it. NXRT_NVN_PRESENT_INTERVAL_HZ=0 turns pacing off, =60 asks for 60.
-    if (!nxrt::config_has("nvn", "present_interval_hz")) nxrt::config_set("nvn", "present_interval_hz", "30");
+    // Pacing. XC3's Switch 2 Edition runs at 60 fps (its upgrade over the Switch 1 release's 30) and presents with interval 1,
+    // so the frame limiter holds the console's 60 Hz display rate. XC3 steps its logic by the clock, not per frame: a 60 Hz run
+    // and a 30 Hz run of the same scripted opening show every subtitle at the same wall-clock second (measured 2026-12-08).
+    // [nvn] present_interval_hz in nxrt.ini (or NXRT_NVN_PRESENT_INTERVAL_HZ) overrides it; 0 turns pacing off.
+    if (!nxrt::config_has("nvn", "present_interval_hz")) nxrt::config_set("nvn", "present_interval_hz", "60");
     // XC3's control.nacp (SupportedLanguageFlag 0x70DE) has no American English, so default to British English.
     nxrt::config_set("system", "language", "BritishEnglish");
     _putenv_s("NXRT_TITLE_SUPPORTED_LANGUAGES", "Japanese,BritishEnglish,French,German,Italian,Spanish,Korean,SimplifiedChinese,TraditionalChinese");

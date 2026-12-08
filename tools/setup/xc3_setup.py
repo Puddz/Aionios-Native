@@ -681,8 +681,6 @@ frame_gen = 0
 [upscale]
 render_quality = native
 lock_render_size = 1
-[xc2]
-fps = 60
 [system]
 language = auto
 [media]
