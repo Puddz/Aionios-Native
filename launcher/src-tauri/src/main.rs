@@ -13,6 +13,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod ini;
+mod saves;
+mod settings;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
@@ -21,7 +23,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 #[cfg(windows)]
@@ -53,9 +55,6 @@ impl Paths {
     }
     fn engine(&self) -> PathBuf {
         self.app.join("engine").join("xc3_setup.py")
-    }
-    fn ini(&self) -> PathBuf {
-        self.data.join("nxrt.ini")
     }
     /// The engine with one of its commands; every command takes the same --data and --app.
     fn engine_cmd(&self, sub: &str, extra: &[String]) -> Command {
@@ -130,6 +129,47 @@ fn run_cli(args: &[String]) -> ! {
     }
 }
 
+/// `--set id=value [--set ...]`, `--get-settings` and `--import-save <folder>`, with `--data <folder>`: the same code
+/// the window uses, for scripts and the settings smoke test.
+fn settings_cli(args: &[String]) -> ! {
+    attach_parent_console();
+    let mut data = None;
+    let mut sets = Vec::new();
+    let mut import = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--data" if i + 1 < args.len() => { data = Some(PathBuf::from(&args[i + 1])); i += 1; }
+            "--set" if i + 1 < args.len() => { sets.push(args[i + 1].clone()); i += 1; }
+            "--import-save" if i + 1 < args.len() => { import = Some(PathBuf::from(&args[i + 1])); i += 1; }
+            _ => {}
+        }
+        i += 1;
+    }
+    let p = Paths::new(data);
+    let t = settings::table();
+    let mut code = 0;
+    for kv in &sets {
+        let Some((id, v)) = kv.split_once('=') else { println!("error: --set wants id=value, got {kv}"); code = 2; continue };
+        match t.set(&p.data, id, v) {
+            Ok(()) => println!("set {id} = {v}"),
+            Err(e) => { println!("error: {e}"); code = 2; }
+        }
+    }
+    if let Some(src) = import {
+        match saves::import(&p.data, &src) {
+            Ok(m) => println!("{m}"),
+            Err(e) => { println!("error: {e}"); code = 2; }
+        }
+    }
+    if args.iter().any(|a| a == "--get-settings") {
+        for (k, v) in t.values(&p.data) {
+            println!("{k} = {v}");
+        }
+    }
+    std::process::exit(code)
+}
+
 // ---- the window ---------------------------------------------------------------------------------------------------
 
 struct AppState {
@@ -185,6 +225,15 @@ fn spawn_job(app: &AppHandle, st: &AppState, job: &str, sub: &str, extra: Vec<St
         // Its output has ended, so it is exiting: take it out of the slot and wait without holding the lock.
         let child = slot.lock().unwrap().take();
         let code = child.and_then(|mut c| c.wait().ok()).and_then(|s| s.code()).unwrap_or(-1);
+        if job == "play" {
+            // the launcher was minimised when the game started (minimize_on_play): bring it back
+            if let Some(w) = app.get_webview_window("main") {
+                if w.is_minimized().unwrap_or(false) {
+                    let _ = w.unminimize();
+                    let _ = w.set_focus();
+                }
+            }
+        }
         let _ = app.emit("engine-done", Done { job, code });
     });
     Ok(())
@@ -235,7 +284,13 @@ fn prepare(app: AppHandle, st: State<AppState>, game: Option<String>, force: boo
 
 #[tauri::command]
 fn play(app: AppHandle, st: State<AppState>) -> Result<(), String> {
-    spawn_job(&app, &st, "play", "play", Vec::new())
+    spawn_job(&app, &st, "play", "play", Vec::new())?;
+    if settings::table().launcher_flag(&st.paths.data, "minimize_on_play") {
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.minimize();
+        }
+    }
+    Ok(())
 }
 
 /// Downloads NVIDIA's DLSS DLLs (from NVIDIA's own Streamline release, checksums pinned in the engine).
@@ -272,43 +327,70 @@ fn open_folder(st: State<AppState>, which: String) -> Result<(), String> {
     Ok(())
 }
 
-/// The settings the page shows. Everything else stays in nxrt.ini and the in-game F1 overlay.
-const SETTINGS: &[(&str, &str)] = &[
-    ("am", "resolution"),
-    ("am", "operation_mode"),
-    ("upscale", "render_quality"),
-    ("dlss", "upscaler"),
-    ("gfx", "present_mode"),
-    ("system", "language"),
-];
-
 #[tauri::command]
 fn get_settings(st: State<AppState>) -> BTreeMap<String, String> {
-    let text = std::fs::read_to_string(st.paths.ini()).unwrap_or_default();
-    let ini = ini::Ini::parse(&text);
-    SETTINGS
-        .iter()
-        .map(|(s, k)| (format!("{s}.{k}"), ini.get(s, k).unwrap_or_default()))
-        .collect()
+    settings::table().values(&st.paths.data)
 }
 
 #[tauri::command]
-fn set_setting(st: State<AppState>, key: String, value: String) -> Result<(), String> {
-    let (s, k) = key.split_once('.').ok_or("bad key")?;
-    if !SETTINGS.iter().any(|(a, b)| *a == s && *b == k) {
-        return Err(format!("{key} is not a launcher setting"));
+fn set_setting(st: State<AppState>, id: String, value: String) -> Result<(), String> {
+    settings::table().set(&st.paths.data, &id, &value)
+}
+
+#[derive(Serialize)]
+struct ChoiceOut {
+    value: String,
+    label: String,
+}
+
+/// The choices only this PC knows: its monitors and its audio outputs.
+#[tauri::command]
+fn dynamic_choices(app: AppHandle) -> BTreeMap<String, Vec<ChoiceOut>> {
+    let mut out = BTreeMap::new();
+    let mut mons = vec![ChoiceOut { value: "auto".into(), label: "Main monitor".into() }];
+    if let Some(w) = app.get_webview_window("main") {
+        let primary = w.primary_monitor().ok().flatten().map(|m| *m.position());
+        for (i, m) in w.available_monitors().unwrap_or_default().iter().enumerate() {
+            let sz = m.size();
+            let main = if Some(*m.position()) == primary { ", main" } else { "" };
+            mons.push(ChoiceOut { value: (i + 1).to_string(), label: format!("Monitor {} ({} × {}{main})", i + 1, sz.width, sz.height) });
+        }
     }
-    let path = st.paths.ini();
-    let text = std::fs::read_to_string(&path).map_err(|_| "build the game first: nxrt.ini is written by the setup")?;
-    let mut ini = ini::Ini::parse(&text);
-    ini.set(s, k, &value);
-    std::fs::write(&path, ini.to_text()).map_err(|e| e.to_string())
+    out.insert("monitors".to_string(), mons);
+    let mut audio = vec![ChoiceOut { value: "default".into(), label: "Windows default".into() }];
+    for name in settings::audio_devices() {
+        audio.push(ChoiceOut { value: name.clone(), label: name });
+    }
+    out.insert("audio_devices".to_string(), audio);
+    out
+}
+
+/// Copies a Switch save (bf3game*.sav / .tmb, bf3system*.sav) from a folder the player picks into the game's save
+/// folder. What is there already is moved to save/backup-<time> first.
+#[tauri::command]
+async fn import_save(app: AppHandle, st: State<'_, AppState>) -> Result<String, String> {
+    if st.job.lock().unwrap().is_some() {
+        return Err("close the game first".into());
+    }
+    let Some(src) = app
+        .dialog()
+        .file()
+        .set_title("Choose the folder with your Xenoblade Chronicles 3 save (bf3game00.sav ...)")
+        .blocking_pick_folder()
+        .and_then(|f| f.into_path().ok())
+    else {
+        return Ok(String::new());
+    };
+    saves::import(&st.paths.data, &src)
 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--prepare" || a == "--play" || a == "--shaders") {
         run_cli(&args);
+    }
+    if args.iter().any(|a| a == "--set" || a == "--get-settings" || a == "--import-save") {
+        settings_cli(&args);
     }
     let mut data = None;
     if let Some(i) = args.iter().position(|a| a == "--data") {
@@ -326,7 +408,9 @@ fn main() {
             cancel,
             open_folder,
             get_settings,
-            set_setting
+            set_setting,
+            dynamic_choices,
+            import_save
         ])
         .run(tauri::generate_context!())
         .expect("error while running Aionios");

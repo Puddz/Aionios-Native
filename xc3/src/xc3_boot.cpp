@@ -232,16 +232,29 @@ static const nxrt::play::GameDefaultChange kXc2Changes[] = {
     {13, "display", "anisotropy", "0", "16"},
 };
 
+// controls.ini sections and keys that came with the shared settings format but mean nothing in XC3: the lock-on and
+// gun camera, the start-up tweaks and suit/beam colours (the Metroid Prime Remastered module reads those), the
+// alternate-body mouse/pad settings (morph ball) and display keys no XC3 code reads. Left out of the file from
+// defaults_rev 15; the bump makes an existing file get rewritten without them (a .bak keeps the old one).
+static const char* const kXc3Drop[] = {
+    "aim", "camera", "tweaks",
+    "mouse/alt_camera", "mouse/alt_sensitivity", "mouse/alt_pitch", "pad/alt_orbit",
+    "display/bloom", "display/chromatic_aberration", "display/quality_preset", "display/view_distance",
+    "display/fov_offset", "display/dynamic_resolution",
+};
+
 static const nxrt::play::GameDefaults& xc2_play_defaults() {
     static const nxrt::play::GameDefaults d = [] {
         nxrt::play::GameDefaults g;
         g.settings_text = kXc2SettingsText;
-        g.defaults_rev = 14;
+        g.defaults_rev = 15;
         g.additions = kXc2Additions;
         g.addition_count = static_cast<unsigned>(sizeof kXc2Additions / sizeof kXc2Additions[0]);
         g.vocabulary = &xc2_vocabulary();
         g.changes = kXc2Changes;
         g.change_count = static_cast<unsigned>(sizeof kXc2Changes / sizeof kXc2Changes[0]);
+        g.drop = kXc3Drop;
+        g.drop_count = static_cast<unsigned>(sizeof kXc3Drop / sizeof kXc3Drop[0]);
         return g;
     }();
     return d;

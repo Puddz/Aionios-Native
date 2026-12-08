@@ -22,15 +22,24 @@ that shows the effect).
 
 Nothing in this phase adds an option, but every later step is cheaper because of it.
 
-1. **One settings table.** Describe each option once (key, file, choices, default, group, basic or advanced) and
+1. ✅ **One settings table.** Describe each option once (key, file, choices, default, group, basic or advanced) and
    generate both the launcher's settings panel and the `settings` block of `recomplauncher.json` from it. Today the two
    are written by hand, so they can drift apart.
-2. **Clean up `controls.ini`.** It still has leftovers from Metroid Prime Remastered (`[aim]`, `gun_drives_view`,
+   *Done:* `launcher/settings.json`; `tools/build/gen_launcher_manifest.py` writes the manifest (checked against the
+   RecompLauncher schema; `make-package.ps1` fails if it is stale) and the launcher builds its panel from the same file.
+2. ✅ **Clean up `controls.ini`.** It still has leftovers from Metroid Prime Remastered (`[aim]`, `gun_drives_view`,
    suit/gun/ball glow and colour). Remove them, bump `defaults_rev`, and keep only what XC3 reads.
-3. **Groups and an Advanced section.** Display, Graphics, Audio, Controller, Launcher. Advanced stays collapsed so
+   *Done:* the game lists sections and keys it does not use (`kXc3Drop`); `defaults_rev` 15. Tested: a rev-14 file
+   migrates without them (a `.bak` is kept) and a fresh file is written without them.
+3. ✅ **Groups and an Advanced section.** Display, Graphics, Audio, Controller, Launcher. Advanced stays collapsed so
    the first screen stays short.
-4. **A settings smoke test.** A scripted run (`XC2_PRESS`, `NXRT_NVN_SHOT_FRAMES`) that starts the game with a given
+   *Done:* Display, Graphics, Game, Audio, Controller, Launcher; "Show advanced options" is remembered. Checked with
+   screenshots of the panel with Advanced off and on.
+4. ✅ **A settings smoke test.** A scripted run (`XC2_PRESS`, `NXRT_NVN_SHOT_FRAMES`) that starts the game with a given
    settings file and checks the log, so each option below can be tested the same way.
+   *Done:* `tools/tests/settings_smoke.py` sets options through `Aionios.exe --set`, plays for a while, checks the log
+   for expected lines and traps, and puts the settings files back. The runtime logs the window, frame cap and
+   audio/pad settings it ended up with. First run on an installed build: pass.
 
 ## Phase 1 — small, safe, already supported
 

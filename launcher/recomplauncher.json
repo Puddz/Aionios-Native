@@ -8,32 +8,602 @@
       "label": "Xenoblade Chronicles 3 - Nintendo Switch 2 Edition (.nup, version 3.0.0)",
       "help": "Your own copy of the game as one .nup file, with its add-on content inside (the dump carries it). About 32 GB.",
       "role": "game",
-      "formats": [{ "type": "file", "extensions": ["nup"] }],
-      "check": { "nup_build_id": "d93b70bcb9347c11c815f29b6f18bda0c4acbef1" }
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "nup"
+          ]
+        }
+      ],
+      "check": {
+        "nup_build_id": "d93b70bcb9347c11c815f29b6f18bda0c4acbef1"
+      }
     }
   ],
   "prepare": {
-    "program": ["Aionios.exe"],
-    "args": ["--prepare", "--game={input:game}", "--data", "{data}"],
+    "program": [
+      "Aionios.exe"
+    ],
+    "args": [
+      "--prepare",
+      "--game={input:game}",
+      "--data",
+      "{data}"
+    ],
     "label": "Building the game from your copy (about 45 GB, the first time takes a while)",
-    "done": ["{data}/bin/xc3_boot.exe", "{data}/nxrt.ini"]
+    "done": [
+      "{data}/bin/xc3_boot.exe",
+      "{data}/nxrt.ini"
+    ]
   },
   "start": {
-    "program": ["Aionios.exe"],
-    "args": ["--play", "--data", "{data}"]
+    "program": [
+      "Aionios.exe"
+    ],
+    "args": [
+      "--play",
+      "--data",
+      "{data}"
+    ]
   },
-  "saves": ["{data}/save"],
+  "saves": [
+    "{data}/save"
+  ],
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{data}/nxrt.ini"
+        }
+      ]
+    },
+    {
+      "id": "controls",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{data}/controls.ini"
+        }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "id": "Display"
+    },
+    {
+      "id": "Graphics"
+    },
+    {
+      "id": "Game"
+    },
+    {
+      "id": "Audio"
+    },
+    {
+      "id": "Controller"
+    }
+  ],
+  "settings": [
+    {
+      "id": "window_mode",
+      "label": "Window",
+      "help": "Borderless fills the screen and switches instantly with Alt+Tab. Exclusive fullscreen can lower latency a little.",
+      "in": "controls",
+      "choices": [
+        {
+          "label": "Windowed",
+          "set": {
+            "display/window_mode": "windowed"
+          }
+        },
+        {
+          "label": "Borderless fullscreen",
+          "set": {
+            "display/window_mode": "borderless"
+          }
+        },
+        {
+          "label": "Exclusive fullscreen",
+          "set": {
+            "display/window_mode": "exclusive"
+          }
+        }
+      ],
+      "defaults": {
+        "display/window_mode": "borderless"
+      },
+      "group": "Display"
+    },
+    {
+      "id": "monitor",
+      "label": "Monitor",
+      "help": "The screen the game opens on.",
+      "in": "controls",
+      "choices": [
+        {
+          "label": "Main monitor",
+          "set": {
+            "display/monitor": "auto"
+          }
+        },
+        {
+          "label": "Monitor 1",
+          "set": {
+            "display/monitor": "1"
+          }
+        },
+        {
+          "label": "Monitor 2",
+          "set": {
+            "display/monitor": "2"
+          }
+        },
+        {
+          "label": "Monitor 3",
+          "set": {
+            "display/monitor": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "display/monitor": "auto"
+      },
+      "group": "Display"
+    },
+    {
+      "id": "resolution",
+      "label": "Resolution",
+      "help": "The size the game renders its picture at before upscaling to the window.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "1280 × 720",
+          "set": {
+            "am/resolution": "1280x720"
+          }
+        },
+        {
+          "label": "1920 × 1080",
+          "set": {
+            "am/resolution": "1920x1080"
+          }
+        },
+        {
+          "label": "2560 × 1440",
+          "set": {
+            "am/resolution": "2560x1440"
+          }
+        },
+        {
+          "label": "3840 × 2160",
+          "set": {
+            "am/resolution": "3840x2160"
+          }
+        }
+      ],
+      "defaults": {
+        "am/resolution": "1920x1080"
+      },
+      "group": "Display"
+    },
+    {
+      "id": "fps_limit",
+      "label": "Frame rate",
+      "help": "XC3 on Switch 2 runs at 60 fps. 30 saves power on laptops and weak GPUs.",
+      "in": "controls",
+      "choices": [
+        {
+          "label": "60 fps",
+          "set": {
+            "display/fps_limit": "auto"
+          }
+        },
+        {
+          "label": "30 fps",
+          "set": {
+            "display/fps_limit": "30"
+          }
+        }
+      ],
+      "defaults": {
+        "display/fps_limit": "auto"
+      },
+      "group": "Display"
+    },
+    {
+      "id": "present_mode",
+      "label": "V-sync",
+      "in": "main",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "gfx/present_mode": "fifo"
+          }
+        },
+        {
+          "label": "Fast (mailbox)",
+          "set": {
+            "gfx/present_mode": "mailbox"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "gfx/present_mode": "immediate"
+          }
+        }
+      ],
+      "defaults": {
+        "gfx/present_mode": "fifo"
+      },
+      "group": "Display"
+    },
+    {
+      "id": "render_quality",
+      "label": "Render quality",
+      "help": "How much of the resolution is rendered before upscaling. With DLSS, Native is DLAA.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "Native",
+          "set": {
+            "upscale/render_quality": "native"
+          }
+        },
+        {
+          "label": "Quality",
+          "set": {
+            "upscale/render_quality": "quality"
+          }
+        },
+        {
+          "label": "Balanced",
+          "set": {
+            "upscale/render_quality": "balanced"
+          }
+        },
+        {
+          "label": "Performance",
+          "set": {
+            "upscale/render_quality": "performance"
+          }
+        },
+        {
+          "label": "Ultra performance",
+          "set": {
+            "upscale/render_quality": "ultra_performance"
+          }
+        },
+        {
+          "label": "Like the console",
+          "set": {
+            "upscale/render_quality": "console"
+          }
+        }
+      ],
+      "defaults": {
+        "upscale/render_quality": "native"
+      },
+      "group": "Graphics"
+    },
+    {
+      "id": "upscaler",
+      "label": "Upscaler",
+      "help": "NVIDIA DLSS needs an RTX card; the launcher downloads NVIDIA's files the first time it is chosen.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "Temporal (built in)",
+          "set": {
+            "dlss/upscaler": "taau"
+          }
+        },
+        {
+          "label": "NVIDIA DLSS (RTX cards)",
+          "set": {
+            "dlss/upscaler": "dlss"
+          }
+        },
+        {
+          "label": "Bilinear",
+          "set": {
+            "dlss/upscaler": "bilinear"
+          }
+        }
+      ],
+      "defaults": {
+        "dlss/upscaler": "taau"
+      },
+      "group": "Graphics"
+    },
+    {
+      "id": "operation_mode",
+      "label": "Console mode",
+      "help": "Handheld makes the game pick its lighter handheld settings.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "Docked",
+          "set": {
+            "am/operation_mode": "docked"
+          }
+        },
+        {
+          "label": "Handheld",
+          "set": {
+            "am/operation_mode": "handheld"
+          }
+        }
+      ],
+      "defaults": {
+        "am/operation_mode": "docked"
+      },
+      "group": "Game"
+    },
+    {
+      "id": "language",
+      "label": "Language",
+      "in": "main",
+      "choices": [
+        {
+          "label": "Like Windows",
+          "set": {
+            "system/language": "auto"
+          }
+        },
+        {
+          "label": "English",
+          "set": {
+            "system/language": "BritishEnglish"
+          }
+        },
+        {
+          "label": "日本語",
+          "set": {
+            "system/language": "Japanese"
+          }
+        },
+        {
+          "label": "Français",
+          "set": {
+            "system/language": "French"
+          }
+        },
+        {
+          "label": "Deutsch",
+          "set": {
+            "system/language": "German"
+          }
+        },
+        {
+          "label": "Italiano",
+          "set": {
+            "system/language": "Italian"
+          }
+        },
+        {
+          "label": "Español",
+          "set": {
+            "system/language": "Spanish"
+          }
+        },
+        {
+          "label": "한국어",
+          "set": {
+            "system/language": "Korean"
+          }
+        },
+        {
+          "label": "简体中文",
+          "set": {
+            "system/language": "SimplifiedChinese"
+          }
+        },
+        {
+          "label": "繁體中文",
+          "set": {
+            "system/language": "TraditionalChinese"
+          }
+        }
+      ],
+      "defaults": {
+        "system/language": "auto"
+      },
+      "group": "Game"
+    },
+    {
+      "id": "volume",
+      "label": "Volume",
+      "in": "controls",
+      "slider": {
+        "key": "audio/volume",
+        "min": 0,
+        "max": 1,
+        "step": 0.05,
+        "format": "%g"
+      },
+      "defaults": {
+        "audio/volume": "1"
+      },
+      "group": "Audio"
+    },
+    {
+      "id": "channels",
+      "label": "Speakers",
+      "help": "5.1 lets the game mix for six speakers. Use it only with a 5.1 system.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "Stereo",
+          "set": {
+            "audio/channels": "2"
+          }
+        },
+        {
+          "label": "5.1 surround",
+          "set": {
+            "audio/channels": "6"
+          }
+        }
+      ],
+      "defaults": {
+        "audio/channels": "2"
+      },
+      "group": "Audio"
+    },
+    {
+      "id": "mute_unfocused",
+      "label": "When the game is in the background",
+      "in": "controls",
+      "choices": [
+        {
+          "label": "Keep playing sound",
+          "set": {
+            "audio/mute_unfocused": "0"
+          }
+        },
+        {
+          "label": "Mute",
+          "set": {
+            "audio/mute_unfocused": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "audio/mute_unfocused": "0"
+      },
+      "group": "Audio"
+    },
+    {
+      "id": "rumble",
+      "label": "Rumble",
+      "in": "controls",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "pad/rumble": "1"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "pad/rumble": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "pad/rumble": "1"
+      },
+      "group": "Controller"
+    },
+    {
+      "id": "rumble_scale",
+      "label": "Rumble strength",
+      "in": "controls",
+      "slider": {
+        "key": "pad/rumble_scale",
+        "min": 0,
+        "max": 2,
+        "step": 0.1,
+        "format": "%g"
+      },
+      "defaults": {
+        "pad/rumble_scale": "1"
+      },
+      "group": "Controller",
+      "advanced": true
+    },
+    {
+      "id": "deadzone",
+      "label": "Left stick dead zone",
+      "help": "Raise it if the party drifts with the stick let go.",
+      "in": "controls",
+      "slider": {
+        "key": "pad/deadzone",
+        "min": 0,
+        "max": 0.5,
+        "step": 0.01,
+        "format": "%g"
+      },
+      "defaults": {
+        "pad/deadzone": "0.1"
+      },
+      "group": "Controller",
+      "advanced": true
+    },
+    {
+      "id": "right_deadzone",
+      "label": "Right stick dead zone",
+      "help": "Raise it if the camera turns on its own.",
+      "in": "controls",
+      "slider": {
+        "key": "pad/right_deadzone",
+        "min": 0,
+        "max": 0.5,
+        "step": 0.01,
+        "format": "%g"
+      },
+      "defaults": {
+        "pad/right_deadzone": "0.1"
+      },
+      "group": "Controller",
+      "advanced": true
+    },
+    {
+      "id": "label_abxy",
+      "label": "Button layout",
+      "help": "Xbox layout: the button marked A confirms, as on an Xbox pad. Nintendo layout: the button in the A position (right) confirms, as on the Switch.",
+      "in": "controls",
+      "choices": [
+        {
+          "label": "Nintendo (by position)",
+          "set": {
+            "pad/label_abxy": "0"
+          }
+        },
+        {
+          "label": "Xbox (by label)",
+          "set": {
+            "pad/label_abxy": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "pad/label_abxy": "0"
+      },
+      "group": "Controller"
+    }
+  ],
   "folders": {
-    "logs": [{ "path": "{data}/logs" }]
+    "logs": [
+      {
+        "path": "{data}/logs"
+      }
+    ]
   },
   "actions": [
-    { "id": "logs", "label": "Open the logs folder", "open": "logs" }
+    {
+      "id": "logs",
+      "label": "Open the logs folder",
+      "open": "logs"
+    }
   ],
   "exit_codes": {
     "0": "ok",
     "4": "The game is not built yet, or the release is incomplete. Run the setup again."
   },
   "system": {
-    "windows": { "version": "10", "graphics": { "vulkan": "1.3" } }
+    "windows": {
+      "version": "10",
+      "graphics": {
+        "vulkan": "1.3"
+      }
+    }
   }
 }

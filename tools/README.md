@@ -11,6 +11,7 @@ Everything here works on the player's own files and writes nothing derived from 
 | `guest-symbols.ps1` | the lift's dynsym names as `xc3_boot.names`, so thread dumps show names instead of `f_<VA>` |
 | `make-package.ps1`, `PACKAGE-README.txt` | the portable release (Aionios.exe, the engine, the runtime, the bundled tools) and its zip |
 | `build-launcher.ps1` | builds `Aionios.exe` for a release (page embedded, builder folders stripped) |
+| `gen_launcher_manifest.py` | writes the `config`, `groups` and `settings` blocks of `recomplauncher.json` from `launcher/settings.json` (`--check` fails when the manifest is stale; `make-package.ps1` runs it) |
 | `check_package_private.py` | refuses a package that carries the builder's user name, profile folder, checkout path or e-mail |
 
 ## run/
@@ -54,3 +55,11 @@ Patches this project applies to the downloaded nxrecomp (`apply-patches.ps1`).
 ## ci/ and tests/
 
 The checks CI runs (`check_invariants.py`, `check_links.py`, ...) and the Python unit tests of the tools.
+
+`tests/settings_smoke.py` tests a launcher option in a real run: it sets options through `Aionios.exe --set`, starts the
+game from an install for a given time, checks `nxrt.log` for the lines you expect (and for traps), then puts the
+settings files back. Example:
+
+```powershell
+python tools/tests/settings_smoke.py --install <install folder> --set fps_limit=30 --expect "frame cap 30"
+```

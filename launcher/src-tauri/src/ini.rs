@@ -82,7 +82,7 @@ fn format_value(v: &str) -> String {
 impl Ini {
     pub fn parse(text: &str) -> Ini {
         let eol = if text.contains("\r\n") { "\r\n" } else { "\n" };
-        let final_eol = text.ends_with('\n');
+        let final_eol = text.is_empty() || text.ends_with('\n'); // a file the launcher creates ends with a line break
         let lines = text.lines().map(|l| l.to_string()).collect();
         Ini { lines, eol, final_eol }
     }

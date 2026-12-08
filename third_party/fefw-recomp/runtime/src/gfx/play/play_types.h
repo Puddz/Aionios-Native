@@ -352,8 +352,11 @@ struct GameDefaults {
     unsigned change_count = 0;
     const GameToggle* toggles = nullptr;             // title-registered live toggles for F1 Gameplay / Extras tab
     unsigned toggle_count = 0;
+    const char* const* drop = nullptr;               // sections ("aim") and keys ("tweaks/suit_glow") this game does not use: left out
+    unsigned drop_count = 0;                         // of controls.ini when it is written (still accepted when read)
 };
 const GameDefaults* game_defaults();                 // the registered game's, or nullptr
+std::string drop_unused(const std::string& text);   // controls.ini text without the registered game's GameDefaults::drop entries
 
 // The game's words for the generic slots (Info::play_defaults->vocabulary). Every part is optional: a null table keeps the generic names.
 struct GameActLabel {

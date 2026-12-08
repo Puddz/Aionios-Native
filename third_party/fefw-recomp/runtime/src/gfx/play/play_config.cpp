@@ -893,6 +893,60 @@ bool parse_lock_mode(const std::string& s, LockMode* out) {
 
 const GameDefaults* game_defaults() { return game::info().play_defaults; }
 
+// Leaves out the sections ("aim") and keys ("tweaks/suit_glow") the registered game lists in GameDefaults::drop: the
+// file format is shared by every game, and a setting one game reads is noise in another's controls.ini. Reading still
+// accepts them, so an older file loads as before. Comments inside a dropped section go with it.
+std::string drop_unused(const std::string& text) {
+    const GameDefaults* d = game_defaults();
+    if (!d || !d->drop || d->drop_count == 0) return text;
+    auto low = [](std::string v) {
+        for (char& c : v) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return v;
+    };
+    auto trim = [](const std::string& v) {
+        const size_t a = v.find_first_not_of(" \t\r\n"), b = v.find_last_not_of(" \t\r\n");
+        return a == std::string::npos ? std::string() : v.substr(a, b - a + 1);
+    };
+    auto listed = [&](const std::string& entry) {
+        for (unsigned i = 0; i < d->drop_count; ++i)
+            if (d->drop[i] && low(d->drop[i]) == entry) return true;
+        return false;
+    };
+    std::string out, section;
+    bool skipping = false;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        const size_t nl = text.find('\n', pos);
+        const size_t next = nl == std::string::npos ? text.size() : nl + 1;
+        const std::string line = text.substr(pos, next - pos);
+        const std::string t = trim(line);
+        pos = next;
+        if (!t.empty() && t.front() == '[' && t.back() == ']') {
+            section = low(trim(t.substr(1, t.size() - 2)));
+            const bool was_skipping = skipping;
+            skipping = listed(section);
+            // a kept section after a dropped one: its blank line was the dropped section's last line
+            const bool ends_blank = (out.size() >= 2 && out.compare(out.size() - 2, 2, "\n\n") == 0) ||
+                                    (out.size() >= 3 && out.compare(out.size() - 3, 3, "\n\r\n") == 0);
+            if (!skipping && was_skipping && !out.empty() && !ends_blank)
+                out += (line.size() >= 2 && line[line.size() - 2] == '\r') ? "\r\n" : "\n";
+            if (skipping) {
+                // the blank line that separated the dropped section from the one before it goes too
+                if (out.size() >= 4 && out.compare(out.size() - 4, 4, "\r\n\r\n") == 0) out.erase(out.size() - 2);
+                else if (out.size() >= 2 && out.compare(out.size() - 2, 2, "\n\n") == 0) out.pop_back();
+                continue;
+            }
+        } else if (skipping) {
+            continue;
+        } else if (!t.empty() && t[0] != '#' && t[0] != ';') {
+            const size_t eq = t.find('=');
+            if (eq != std::string::npos && listed(section + "/" + low(trim(t.substr(0, eq))))) continue;
+        }
+        out += line;
+    }
+    return out;
+}
+
 const char* default_settings_text() {
     const GameDefaults* d = game_defaults();
     return d && d->settings_text ? d->settings_text : "";
@@ -1072,7 +1126,7 @@ std::string format_settings(const Settings& s) {
             o += "\n";
         }
     }
-    return o;
+    return drop_unused(o);
 }
 
 bool load_settings(const std::string& path, Settings* out, std::string* err) {
@@ -1136,6 +1190,8 @@ bool save_settings(const std::string& path, const Settings& s, std::string* err)
             text = ini_merge(old, text, whole);
         }
     }
+    // The merge keeps what an older file had; a section or key this game does not use goes (GameDefaults::drop).
+    text = drop_unused(text);
     // Write the whole file to a temp name first, then rename it over the target, so a crash never leaves half a file.
     const std::string tmp = path + ".tmp";
     {

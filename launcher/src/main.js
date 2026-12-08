@@ -3,6 +3,7 @@
 // streams its lines here as "engine-line" events; "progress <0..1> <text>" lines drive the bar.
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
+import table from '../settings.json';
 
 const $ = (id) => document.getElementById(id);
 const ui = {
@@ -65,20 +66,126 @@ async function refresh() {
   await loadSettings();
 }
 
+// ---- settings, built from settings.json ------------------------------------------------------------------------
+const controls = {};     // id -> { setting, input, output? }
+let dynamicChoices = null;
+const launcherOnly = new Set(table.configs.filter((c) => c.launcher_only).map((c) => c.id));
+
+function sliderText(s, v) {
+  const n = Number(v);
+  return s.slider.percent ? `${Math.round(n * 100)}%` : String(n);
+}
+
+function buildSettings() {
+  const root = $('settings-groups');
+  for (const g of table.groups) {
+    const members = table.settings.filter((s) => s.group === g.id);
+    if (!members.length) continue;
+    const box = document.createElement('div');
+    box.className = 'group';
+    box.dataset.group = g.id;
+    box.innerHTML = `<h3></h3><div class="grid"></div>`;
+    box.querySelector('h3').textContent = g.id;
+    const grid = box.querySelector('.grid');
+    for (const s of members) {
+      const label = document.createElement('label');
+      if (s.advanced) label.className = 'adv';
+      if (s.help) label.title = s.help;
+      label.append(document.createTextNode(s.label));
+      let input;
+      let output = null;
+      if (s.slider) {
+        const wrap = document.createElement('div');
+        wrap.className = 'slider';
+        input = document.createElement('input');
+        input.type = 'range';
+        input.min = s.slider.min;
+        input.max = s.slider.max;
+        input.step = s.slider.step;
+        output = document.createElement('output');
+        wrap.append(input, output);
+        label.append(wrap);
+        input.addEventListener('input', () => (output.textContent = sliderText(s, input.value)));
+      } else {
+        input = document.createElement('select');
+        for (const c of s.choices) input.add(new Option(c.label, c.value));
+        label.append(input);
+      }
+      input.dataset.id = s.id;
+      input.addEventListener('change', () => saveSetting(s, input.value));
+      controls[s.id] = { setting: s, input, output };
+      grid.append(label);
+    }
+    root.append(box);
+  }
+  const adv = $('show-advanced');
+  adv.checked = localStorage.getItem('showAdvanced') === '1';
+  adv.addEventListener('change', () => {
+    localStorage.setItem('showAdvanced', adv.checked ? '1' : '0');
+    showAdvanced();
+  });
+  showAdvanced();
+}
+
+function showAdvanced() {
+  const on = $('show-advanced').checked;
+  for (const el of document.querySelectorAll('#settings-groups .adv')) el.hidden = !on;
+  for (const box of document.querySelectorAll('#settings-groups .group')) {
+    box.hidden = ![...box.querySelectorAll('label')].some((l) => !l.hidden);
+  }
+}
+
+function fillDynamic(c, value) {
+  const list = (dynamicChoices && dynamicChoices[c.setting.dynamic]) || [];
+  if (!list.length) return;
+  const sel = c.input;
+  sel.length = 0;
+  for (const o of list) sel.add(new Option(o.label, o.value));
+  if (value && ![...sel.options].some((o) => o.value === value)) sel.add(new Option(`${value} (not found now)`, value));
+}
+
 async function loadSettings() {
   const values = await invoke('get_settings');
+  if (!dynamicChoices) dynamicChoices = await invoke('dynamic_choices').catch(() => ({}));
   const built = status && status.engine && status.engine.built;
-  for (const sel of document.querySelectorAll('select[data-key]')) {
-    const v = values[sel.dataset.key];
-    if (v !== undefined && [...sel.options].some((o) => o.value === v)) sel.value = v;
-    sel.disabled = !built;
+  for (const c of Object.values(controls)) {
+    const s = c.setting;
+    const v = values[s.id] ?? s.default;
+    if (s.dynamic) fillDynamic(c, v);
+    if (s.slider) {
+      c.input.value = v;
+      c.output.textContent = sliderText(s, v);
+    } else if ([...c.input.options].some((o) => o.value === v)) {
+      c.input.value = v;
+    }
+    c.input.disabled = !built && !launcherOnly.has(s.in);
   }
-  const up = document.querySelector('select[data-key="dlss.upscaler"]');
-  upscalerBefore = up.value;
-  $('dlss-note').hidden = up.value !== 'dlss';
+  upscalerBefore = values.upscaler || 'taau';
+  $('dlss-note').hidden = upscalerBefore !== 'dlss';
   $('settings-hint').textContent = built
     ? 'Settings are saved as you change them and apply the next time the game starts.'
     : 'Settings become available once the game is built.';
+}
+
+async function saveSetting(s, value) {
+  try {
+    await invoke('set_setting', { id: s.id, value });
+    if (s.id === 'upscaler') {
+      $('dlss-note').hidden = value !== 'dlss';
+      if (value === 'dlss' && !(status && status.engine && status.engine.dlss)) {
+        lastError = '';
+        $('settings-hint').textContent = 'Downloading NVIDIA DLSS…';
+        await invoke('get_dlss');
+        setBusy('dlss');
+        return;
+      }
+      upscalerBefore = value;
+    }
+    toast('Saved.');
+  } catch (e) {
+    toast(String(e), true);
+    await loadSettings();
+  }
 }
 
 function onProgress(line) {
@@ -128,7 +235,7 @@ listen('engine-done', async ({ payload }) => {
       toast('NVIDIA DLSS is ready. It applies the next time the game starts.');
     } else {
       // Without the DLLs the runtime would fall back on its own; say so now and put the old choice back.
-      await invoke('set_setting', { key: 'dlss.upscaler', value: upscalerBefore === 'dlss' ? 'taau' : upscalerBefore }).catch(() => {});
+      await invoke('set_setting', { id: 'upscaler', value: upscalerBefore === 'dlss' ? 'taau' : upscalerBefore }).catch(() => {});
       toast('NVIDIA DLSS could not be downloaded' + (lastError ? ': ' + lastError : '.'), true);
     }
   } else if (job === 'play') {
@@ -171,29 +278,17 @@ ui.play.addEventListener('click', async () => {
   }
 });
 
-for (const sel of document.querySelectorAll('select[data-key]')) {
-  sel.addEventListener('change', async () => {
-    try {
-      await invoke('set_setting', { key: sel.dataset.key, value: sel.value });
-      if (sel.dataset.key === 'dlss.upscaler') {
-        $('dlss-note').hidden = sel.value !== 'dlss';
-        if (sel.value === 'dlss' && !(status && status.engine && status.engine.dlss)) {
-          lastError = '';
-          $('settings-hint').textContent = 'Downloading NVIDIA DLSS…';
-          await invoke('get_dlss');
-          setBusy('dlss');
-          return;
-        }
-        upscalerBefore = sel.value;
-      }
-      toast('Saved.');
-    } catch (e) {
-      toast(String(e), true);
-    }
-  });
-}
+$('import-save').addEventListener('click', async () => {
+  try {
+    const msg = await invoke('import_save');
+    if (msg) toast(msg);
+  } catch (e) {
+    toast(String(e), true);
+  }
+});
 for (const b of document.querySelectorAll('[data-open]')) {
   b.addEventListener('click', () => invoke('open_folder', { which: b.dataset.open }).catch((e) => toast(String(e), true)));
 }
 
+buildSettings();
 refresh();

@@ -10,6 +10,18 @@ There are two settings systems in this build, and they are read by different cod
 `nxrt.ini` is documented key by key in `third_party/fefw-recomp/runtime/docs/CONFIG.md`. `controls.ini` is written by
 the settings page and read back at start; it is not documented per key, which is why the symmetry check exists.
 
+## The launcher's settings table
+
+The options the launcher shows are described once, in `launcher/settings.json`: id, label, help, file (`main` is
+`nxrt.ini`, `controls` is `controls.ini`, `launcher` is the launcher's own `launcher.ini`), `[section] key`, choices or a
+slider, default, group and whether it is advanced. The launcher builds its panel from it and checks every value it
+writes against it; `tools/build/gen_launcher_manifest.py` writes the same table into `recomplauncher.json` so
+RecompLauncher shows the same options. To add an option, add a row there, rebuild the launcher, and test it with
+`tools/tests/settings_smoke.py`. The order options are added in is in `launcher/ROADMAP.md`.
+
+The launcher also has a command line for scripts and tests: `Aionios.exe --data <folder> --get-settings`,
+`--set id=value` (repeatable) and `--import-save <folder>`.
+
 ## Who maintains what
 
 The settings page came in from a community pull request (PR #27). It is ours to maintain now; the author stays a

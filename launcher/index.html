@@ -55,61 +55,9 @@
 
       <section class="card" id="settings">
         <h2>Settings</h2>
-        <div class="grid">
-          <label>Resolution
-            <select data-key="am.resolution">
-              <option value="">Default (1920&times;1080)</option>
-              <option value="1280x720">1280 &times; 720</option>
-              <option value="1920x1080">1920 &times; 1080</option>
-              <option value="2560x1440">2560 &times; 1440</option>
-              <option value="3840x2160">3840 &times; 2160</option>
-            </select>
-          </label>
-          <label>Render quality
-            <select data-key="upscale.render_quality">
-              <option value="native">Native</option>
-              <option value="quality">Quality</option>
-              <option value="balanced">Balanced</option>
-              <option value="performance">Performance</option>
-              <option value="ultra_performance">Ultra performance</option>
-              <option value="console">Like the console</option>
-            </select>
-          </label>
-          <label>Upscaler
-            <select data-key="dlss.upscaler">
-              <option value="taau">Temporal (built in)</option>
-              <option value="dlss">NVIDIA DLSS (RTX cards)</option>
-              <option value="bilinear">Bilinear</option>
-            </select>
-          </label>
-          <label>V-sync
-            <select data-key="gfx.present_mode">
-              <option value="fifo">On</option>
-              <option value="mailbox">Fast (mailbox)</option>
-              <option value="immediate">Off</option>
-            </select>
-          </label>
-          <label>Console mode
-            <select data-key="am.operation_mode">
-              <option value="docked">Docked</option>
-              <option value="handheld">Handheld</option>
-            </select>
-          </label>
-          <label>Language
-            <select data-key="system.language">
-              <option value="auto">Like Windows</option>
-              <option value="BritishEnglish">English</option>
-              <option value="Japanese">日本語</option>
-              <option value="French">Français</option>
-              <option value="German">Deutsch</option>
-              <option value="Italian">Italiano</option>
-              <option value="Spanish">Español</option>
-              <option value="Korean">한국어</option>
-              <option value="SimplifiedChinese">简体中文</option>
-              <option value="TraditionalChinese">繁體中文</option>
-            </select>
-          </label>
-        </div>
+        <!-- filled in by src/main.js from settings.json, one block per group -->
+        <div id="settings-groups"></div>
+        <label class="check"><input type="checkbox" id="show-advanced" /> Show advanced options</label>
         <p class="hint" id="settings-hint">Settings are saved as you change them and apply the next time the game starts.</p>
         <p class="hint" id="dlss-note" hidden>NVIDIA DLSS is not part of this download. Choosing it fetches NVIDIA's DLSS files
           (about 58 MB) from NVIDIA's official Streamline release; <code>nvngx_dlss.dll</code> is under NVIDIA's own licence
@@ -122,7 +70,10 @@
           <button class="ghost" data-open="save">Saves</button>
           <button class="ghost" data-open="logs">Logs</button>
           <button class="ghost" data-open="data">Game data</button>
+          <button class="ghost" id="import-save">Import a Switch save…</button>
         </div>
+        <p class="hint">Import a save copies <code>bf3game*.sav</code>, <code>.tmb</code> and <code>bf3system00.sav</code> from a
+          folder you pick. A save from the Switch version (1.3.0) loads in this one. What was there is kept in a backup folder.</p>
         <p class="hint" id="data-path"></p>
       </section>
     </main>

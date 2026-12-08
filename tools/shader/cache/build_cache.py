@@ -401,7 +401,10 @@ def main(argv):
             rep.say("  " + h)
         if len(rejected) > 10:
             rep.say("  ... and %d more" % (len(rejected) - 10))
-    if copied == 0:
+    # Nothing new is only a failure when the cache is still empty, or when a large batch came back with nothing (a
+    # broken translator). A rerun over a full cache meets just the garbage blocks above: an install updated to a new
+    # release (2026-12-08, 26 blocks, 23,096 already cached) stopped here before.
+    if copied == 0 and (not after or len(missing) > 100):
         rep.fail(EXIT_STEP, "not one shader came out of the translator")
         return EXIT_STEP
     return EXIT_OK

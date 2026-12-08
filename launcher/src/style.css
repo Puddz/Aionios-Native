@@ -99,3 +99,12 @@ footer { color: var(--faint); font-size: 12px; padding: 4px 28px 22px; max-width
 }
 #toast.show { opacity: 1; transform: none; }
 #toast.bad { border-color: var(--bad); color: #ffd0d6; }
+
+/* settings built from settings.json */
+.group h3 { margin: 12px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--dim); }
+.group:first-child h3 { margin-top: 0; }
+.adv[hidden], .group[hidden] { display: none; }
+label.check { display: flex; align-items: center; gap: 6px; margin-top: 10px; cursor: pointer; }
+.slider { display: flex; align-items: center; gap: 8px; }
+.slider input[type=range] { flex: 1; accent-color: #d9a441; }
+.slider output { min-width: 3.5em; text-align: right; color: var(--fg, #e6edf3); font-variant-numeric: tabular-nums; }

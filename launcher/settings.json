@@ -1,0 +1,169 @@
+{
+  "$comment": "The launcher's settings, described once. The launcher page builds its Settings panel from this file, the launcher process (src-tauri/src/settings.rs) writes only what is listed here, and tools/build/gen_launcher_manifest.py writes the settings, config and groups blocks of recomplauncher.json from it. Keys are Section/Key. 'in' names a config below. 'dynamic' choices are filled in by the launcher on this PC (monitors, audio devices) and are left out of recomplauncher.json.",
+  "configs": [
+    { "id": "main", "file": "nxrt.ini", "help": "the runtime's settings, written by the setup" },
+    { "id": "controls", "file": "controls.ini", "help": "play settings; the game writes the rest of the file on its first start" },
+    { "id": "launcher", "file": "launcher.ini", "launcher_only": true, "help": "how Aionios.exe itself behaves" }
+  ],
+  "groups": [
+    { "id": "Display" },
+    { "id": "Graphics" },
+    { "id": "Game" },
+    { "id": "Audio" },
+    { "id": "Controller" },
+    { "id": "Launcher" }
+  ],
+  "settings": [
+    {
+      "id": "window_mode", "label": "Window", "group": "Display", "in": "controls", "key": "display/window_mode", "default": "borderless",
+      "help": "Borderless fills the screen and switches instantly with Alt+Tab. Exclusive fullscreen can lower latency a little.",
+      "choices": [
+        { "value": "windowed", "label": "Windowed" },
+        { "value": "borderless", "label": "Borderless fullscreen" },
+        { "value": "exclusive", "label": "Exclusive fullscreen" }
+      ]
+    },
+    {
+      "id": "monitor", "label": "Monitor", "group": "Display", "in": "controls", "key": "display/monitor", "default": "auto", "dynamic": "monitors",
+      "help": "The screen the game opens on.",
+      "choices": [
+        { "value": "auto", "label": "Main monitor" },
+        { "value": "1", "label": "Monitor 1" },
+        { "value": "2", "label": "Monitor 2" },
+        { "value": "3", "label": "Monitor 3" }
+      ]
+    },
+    {
+      "id": "resolution", "label": "Resolution", "group": "Display", "in": "main", "key": "am/resolution", "default": "1920x1080",
+      "help": "The size the game renders its picture at before upscaling to the window.",
+      "choices": [
+        { "value": "1280x720", "label": "1280 × 720" },
+        { "value": "1920x1080", "label": "1920 × 1080" },
+        { "value": "2560x1440", "label": "2560 × 1440" },
+        { "value": "3840x2160", "label": "3840 × 2160" }
+      ]
+    },
+    {
+      "id": "fps_limit", "label": "Frame rate", "group": "Display", "in": "controls", "key": "display/fps_limit", "default": "auto",
+      "help": "XC3 on Switch 2 runs at 60 fps. 30 saves power on laptops and weak GPUs.",
+      "choices": [
+        { "value": "auto", "label": "60 fps" },
+        { "value": "30", "label": "30 fps" }
+      ]
+    },
+    {
+      "id": "present_mode", "label": "V-sync", "group": "Display", "in": "main", "key": "gfx/present_mode", "default": "fifo",
+      "choices": [
+        { "value": "fifo", "label": "On" },
+        { "value": "mailbox", "label": "Fast (mailbox)" },
+        { "value": "immediate", "label": "Off" }
+      ]
+    },
+    {
+      "id": "render_quality", "label": "Render quality", "group": "Graphics", "in": "main", "key": "upscale/render_quality", "default": "native",
+      "help": "How much of the resolution is rendered before upscaling. With DLSS, Native is DLAA.",
+      "choices": [
+        { "value": "native", "label": "Native" },
+        { "value": "quality", "label": "Quality" },
+        { "value": "balanced", "label": "Balanced" },
+        { "value": "performance", "label": "Performance" },
+        { "value": "ultra_performance", "label": "Ultra performance" },
+        { "value": "console", "label": "Like the console" }
+      ]
+    },
+    {
+      "id": "upscaler", "label": "Upscaler", "group": "Graphics", "in": "main", "key": "dlss/upscaler", "default": "taau",
+      "help": "NVIDIA DLSS needs an RTX card; the launcher downloads NVIDIA's files the first time it is chosen.",
+      "choices": [
+        { "value": "taau", "label": "Temporal (built in)" },
+        { "value": "dlss", "label": "NVIDIA DLSS (RTX cards)" },
+        { "value": "bilinear", "label": "Bilinear" }
+      ]
+    },
+    {
+      "id": "operation_mode", "label": "Console mode", "group": "Game", "in": "main", "key": "am/operation_mode", "default": "docked",
+      "help": "Handheld makes the game pick its lighter handheld settings.",
+      "choices": [
+        { "value": "docked", "label": "Docked" },
+        { "value": "handheld", "label": "Handheld" }
+      ]
+    },
+    {
+      "id": "language", "label": "Language", "group": "Game", "in": "main", "key": "system/language", "default": "auto",
+      "choices": [
+        { "value": "auto", "label": "Like Windows" },
+        { "value": "BritishEnglish", "label": "English" },
+        { "value": "Japanese", "label": "日本語" },
+        { "value": "French", "label": "Français" },
+        { "value": "German", "label": "Deutsch" },
+        { "value": "Italian", "label": "Italiano" },
+        { "value": "Spanish", "label": "Español" },
+        { "value": "Korean", "label": "한국어" },
+        { "value": "SimplifiedChinese", "label": "简体中文" },
+        { "value": "TraditionalChinese", "label": "繁體中文" }
+      ]
+    },
+    {
+      "id": "volume", "label": "Volume", "group": "Audio", "in": "controls", "key": "audio/volume", "default": "1",
+      "slider": { "min": 0, "max": 1, "step": 0.05, "format": "%g", "percent": true }
+    },
+    {
+      "id": "audio_device", "label": "Output device", "group": "Audio", "in": "controls", "key": "audio/device", "default": "default", "dynamic": "audio_devices",
+      "help": "Where the sound goes. Applies at the next start.",
+      "choices": [
+        { "value": "default", "label": "Windows default" }
+      ]
+    },
+    {
+      "id": "channels", "label": "Speakers", "group": "Audio", "in": "main", "key": "audio/channels", "default": "2",
+      "help": "5.1 lets the game mix for six speakers. Use it only with a 5.1 system.",
+      "choices": [
+        { "value": "2", "label": "Stereo" },
+        { "value": "6", "label": "5.1 surround" }
+      ]
+    },
+    {
+      "id": "mute_unfocused", "label": "When the game is in the background", "group": "Audio", "in": "controls", "key": "audio/mute_unfocused", "default": "0",
+      "choices": [
+        { "value": "0", "label": "Keep playing sound" },
+        { "value": "1", "label": "Mute" }
+      ]
+    },
+    {
+      "id": "rumble", "label": "Rumble", "group": "Controller", "in": "controls", "key": "pad/rumble", "default": "1",
+      "choices": [
+        { "value": "1", "label": "On" },
+        { "value": "0", "label": "Off" }
+      ]
+    },
+    {
+      "id": "rumble_scale", "label": "Rumble strength", "group": "Controller", "in": "controls", "key": "pad/rumble_scale", "default": "1", "advanced": true,
+      "slider": { "min": 0, "max": 2, "step": 0.1, "format": "%g", "percent": true }
+    },
+    {
+      "id": "deadzone", "label": "Left stick dead zone", "group": "Controller", "in": "controls", "key": "pad/deadzone", "default": "0.1", "advanced": true,
+      "help": "Raise it if the party drifts with the stick let go.",
+      "slider": { "min": 0, "max": 0.5, "step": 0.01, "format": "%g", "percent": true }
+    },
+    {
+      "id": "right_deadzone", "label": "Right stick dead zone", "group": "Controller", "in": "controls", "key": "pad/right_deadzone", "default": "0.1", "advanced": true,
+      "help": "Raise it if the camera turns on its own.",
+      "slider": { "min": 0, "max": 0.5, "step": 0.01, "format": "%g", "percent": true }
+    },
+    {
+      "id": "label_abxy", "label": "Button layout", "group": "Controller", "in": "controls", "key": "pad/label_abxy", "default": "0",
+      "help": "Xbox layout: the button marked A confirms, as on an Xbox pad. Nintendo layout: the button in the A position (right) confirms, as on the Switch.",
+      "choices": [
+        { "value": "0", "label": "Nintendo (by position)" },
+        { "value": "1", "label": "Xbox (by label)" }
+      ]
+    },
+    {
+      "id": "minimize_on_play", "label": "When the game starts", "group": "Launcher", "in": "launcher", "key": "launcher/minimize_on_play", "default": "1",
+      "choices": [
+        { "value": "1", "label": "Minimise the launcher" },
+        { "value": "0", "label": "Leave the launcher open" }
+      ]
+    }
+  ]
+}

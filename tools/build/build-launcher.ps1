@@ -24,6 +24,11 @@ $flags = @(
 )
 $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]0x1f
 
+# recomplauncher.json carries the same settings as the page (launcher/settings.json): bring it up to date first.
+$pyExe = if ($env:XC2_PYTHON) { $env:XC2_PYTHON } else { 'python' }
+& $pyExe (Join-Path $PSScriptRoot 'gen_launcher_manifest.py')
+if ($LASTEXITCODE -ne 0) { throw 'recomplauncher.json could not be generated' }
+
 Push-Location $launcher
 try {
     if (-not (Test-Path (Join-Path $launcher 'node_modules'))) {

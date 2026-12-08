@@ -508,7 +508,13 @@ void apply_game3d_settings(const Game3dSettings& old_g, const Game3dSettings& g3
 
 void apply_unfocused_mute() {
     G& st = g();
-    audio::set_muted(st.window && st.settings.audio.mute_unfocused && !platform::focused());
+    const bool mute = st.window && st.settings.audio.mute_unfocused && !platform::focused();
+    static int last = -1;
+    if (static_cast<int>(mute) != last) {
+        if (last >= 0) NXLOG_I(kTag, "audio %s (mute_unfocused)", mute ? "muted: the window lost focus" : "unmuted: the window has focus");
+        last = mute ? 1 : 0;
+    }
+    audio::set_muted(mute);
 }
 
 void apply_frame_cap(const Settings& s) {
@@ -528,6 +534,11 @@ void apply_frame_cap(const Settings& s) {
         const float hz = st.window ? platform::display_refresh_hz() : 0.f;
         static const bool vsync_cap = config_get_bool("latency", "vsync_cap", true);
         if (cap <= 0 || (hz > 0 && cap >= hz)) cap = (vsync_cap && hz > 0) ? static_cast<double>(hz) * 0.9995 : 0;
+    }
+    static double last_cap = -2;
+    if (cap != last_cap) {
+        NXLOG_I(kTag, "frame cap %.2f fps (fps_limit %d, vsync %d; 0 = no cap)", cap, s.display.fps_cap, s.display.vsync ? 1 : 0);
+        last_cap = cap;
     }
     st.limiter.set_target_fps(cap);
     extras::lowlat_note_cap(cap);     // Reflex / Anti-Lag pace to the same cap (remembered for a renderer that is created later)
@@ -1631,6 +1642,21 @@ bool start(const StartOptions& opt) {
     kernel::set_blocked_hook(GetCurrentThreadId(), &keyboard_service);
     if (st.window && st.settings.display.monitor > 0) platform::move_to_display(st.settings.display.monitor);
     if (st.window && st.settings.display.window_mode != "windowed") set_window_mode(st.settings.display.window_mode);
+    if (st.window) {
+        // What the window ended up as, read back from SDL (the launcher's smoke test checks this line against the settings).
+        const platform::FullscreenMode fm = platform::fullscreen_mode();
+        int pw = 0, ph = 0;
+        platform::pixel_size(&pw, &ph);
+        char dname[160] = "";
+        const int dn = platform::window_display();
+        if (dn > 0) platform::display_name(dn, dname, sizeof dname);
+        NXLOG_I(kTag, "window: %s, %dx%d px, display %d of %d (%s), monitor setting %d", fm == platform::FullscreenMode::Exclusive ? "exclusive"
+                : fm == platform::FullscreenMode::Borderless ? "borderless" : "windowed", pw, ph, dn, platform::display_count(), dname,
+                st.settings.display.monitor);
+    }
+    NXLOG_I(kTag, "settings: volume %.2f, device '%s', mute_unfocused %d; pad rumble %d x%.2f, dead zones %.2f / %.2f, label_abxy %d",
+            st.settings.audio.volume, st.settings.audio.device.c_str(), st.settings.audio.mute_unfocused ? 1 : 0, st.settings.pad.rumble ? 1 : 0,
+            st.settings.pad.rumble_scale, st.settings.pad.stick_deadzone, st.settings.pad.right_deadzone, st.settings.pad.label_abxy ? 1 : 0);
 
     const GamePlay* gp = game_play();
     {   // display options: the internal resolution comes from the window as it is now (after the window mode change above)

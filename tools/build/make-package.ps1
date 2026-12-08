@@ -81,6 +81,9 @@ Write-Host "package: $dst"
 
 # ---- the program and its manifest ----------------------------------------------------------------------------
 Copy-Item $Launcher (Join-Path $dst 'Aionios.exe')
+# The manifest's settings come from launcher/settings.json, as the launcher's own panel does: never ship a stale one.
+& (Join-Path $PythonDir 'python.exe') (Join-Path $repo 'tools\build\gen_launcher_manifest.py') --check
+if ($LASTEXITCODE -ne 0) { throw 'launcher\recomplauncher.json is out of date: run tools\build\build-launcher.ps1' }
 Copy-Item (Join-Path $repo 'launcher\recomplauncher.json') $dst
 Copy-Item (Join-Path $repo 'tools\build\PACKAGE-README.txt') (Join-Path $dst 'README.txt')
 
