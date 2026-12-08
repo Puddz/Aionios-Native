@@ -108,7 +108,7 @@ if (-not $SkipHarness) {
     # Prefer the SDK the environment script points at: a bare 'dotnet' on PATH is often a runtime-only install and
     # then 'dotnet publish' answers "No .NET SDKs were found".
     $dn = $null
-    foreach ($cand in @((Join-Path $env:DOTNET_ROOT 'dotnet.exe'), 'dotnet')) {
+    foreach ($cand in @($(if ($env:DOTNET_ROOT) { Join-Path $env:DOTNET_ROOT 'dotnet.exe' }), 'dotnet')) {
         if (-not $cand) { continue }
         $exe = if ($cand -eq 'dotnet') { (Get-Command dotnet -ErrorAction SilentlyContinue).Source } else { $cand }
         if ($exe -and (Test-Path $exe) -and (& $exe --list-sdks 2>$null)) { $dn = $exe; break }
