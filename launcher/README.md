@@ -20,3 +20,5 @@ only writes under its own folder (`recompdata` by default, or `RECOMPLAUNCHER_DA
   bundled tools into `xc3\build\package\Aionios-Native-v<version>-Windows-x64` and zips it.
 - The icon is drawn by `icon/make_icon.py` (no outside artwork); `npx tauri icon icon/icon.png -o src-tauri/icons`
   makes the sizes.
+
+The order new launcher options will be added in is in [ROADMAP.md](ROADMAP.md).
