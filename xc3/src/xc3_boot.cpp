@@ -1491,6 +1491,33 @@ int main(int argc, char **argv) {
         return 0;
     });
 
+    // Field of view (xc3/sites/sites-main.txt): [xc3] fov = degrees added to the 3D camera's vertical field of view, 0..30
+    // (default 0: the game's own camera). The hooks sit where the game camera's field of view (degrees) is copied into
+    // the render camera, which every projection, frustum and render pass reads, and where one projection reads it
+    // directly; each value is fresh from the game camera every frame, so the offset never adds up.
+    {
+        const double fov = nxrt::config_get_double("xc3", "fov", 0.0);
+        static float s_fov_add = 0.0f;
+        s_fov_add = static_cast<float>(fov < 0 ? 0 : fov > 30 ? 30 : fov);
+        if (s_fov_add > 0) {
+            NXLOG_I("xc3", "field of view: +%.1f degrees", s_fov_add);
+            // offset in main, the s register that holds the degrees
+            static const struct { uint32_t off; int reg; } kFovSites[] = {
+                {0x0016234, 0}, {0x00168f8, 0}, {0x0016a9c, 1},
+            };
+            for (const auto& site : kFovSites)
+                nxrt::hook_add_mid(g_main_base + site.off, [](Ctx* c, uint64_t addr, void* user) -> int {
+                    const int reg = static_cast<int>(reinterpret_cast<intptr_t>(user));
+                    const float own = c->v[reg].f[0];
+                    if (own > 1.0f && own < 150.0f) c->v[reg].f[0] = own + s_fov_add;
+                    static std::atomic<int> lines{0};
+                    if (lines.fetch_add(1) < 10)
+                        NXLOG_I("xc3", "field of view at 0x%llx: the game's %.2f degrees, drawn at %.2f", static_cast<unsigned long long>(addr), own, c->v[reg].f[0]);
+                    return 0;
+                }, reinterpret_cast<void*>(static_cast<intptr_t>(site.reg)));
+        }
+    }
+
     // Debug: log the arguments of Monolith's allocator (the site is compiled in by --sites build\sites-main.txt).
     nxrt::hook_add_entry(g_sdk_base + 0x8f514, [](Ctx* c, uint64_t, void*) -> int {
         std::fprintf(stderr, "heap impl: SetHeapSize(out=0x%llx size=0x%llx)\n", (unsigned long long)c->x[1], (unsigned long long)c->x[2]);

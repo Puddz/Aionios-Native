@@ -5,7 +5,7 @@ somewhere to fire. One file per module.
 
 | file | what it carries |
 |---|---|
-| `sites-main.txt` | one: the frame-rate gate (`0x71014433a0`, a midhook), so `[display] fps_limit` 120, 144 and unlocked can lift XC3's own 60 fps lock (`xc3/src/xc3_boot.cpp`). XC2's main hooks point at unrelated XC3 code, so none were carried over |
+| `sites-main.txt` | four midhooks: the frame-rate gate (`0x71014433a0`), so `[display] fps_limit` 120, 144 and unlocked can lift XC3's own 60 fps lock, and the camera's field of view (`0x7100016234`, `0x71000168f8`, `0x7100016a9c`) for `[xc3] fov` (`xc3/src/xc3_boot.cpp`). XC2's main hooks point at unrelated XC3 code, so none were carried over |
 | `sites-sdk.txt` | two, and they matter: the `nn::os` thread manager constructor and the VAMM address-region initialiser read state that the console's boot loader would have set up |
 | `sites-rtld.txt` | one: `rtld+0x1470`, a flag-setting helper |
 

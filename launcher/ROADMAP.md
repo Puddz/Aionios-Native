@@ -102,10 +102,19 @@ Each of these needed XC3's own code looked at. What was found, in the order they
    were shown as 120 with either upscaler. The launcher offers it (`[dlss] frame_gen`), and the setup now downloads
    NVIDIA's two Frame Generation files (`sl.dlss_g.dll`, `nvngx_dlssg.dll`, checked by SHA-256) when it is on, also
    at Play.
-5. ⏸ **Ultrawide and field of view — not offered yet.** With a 21:9 output (`[am] resolution = 2560x1080`) XC3
-   still draws a 16:9 picture, which the runtime letterboxes. The runtime can widen a game's camera
-   (`hud_perspective`), but only from a hook on the game's camera and render-target sizes, which have to be found in
-   `main` first; an FOV setting needs the same hook.
+5. ✅ **Field of view.** The launcher's Field of view (`[xc3] fov`, +5 to +20 degrees, default the game's own) adds
+   to the 3D camera's vertical angle (40 degrees in the field). The game camera keeps it at `+0xb4`; XC3 copies it
+   (or a blend of two cameras) into the render camera's `+0x1f8`, which the projection, the culling frustum and about
+   twenty render passes read (a `tanf` trace of the field route found them), so the hooks sit on those two copies and
+   on the one projection that reads the game camera directly (`xc3/sites/sites-main.txt`). Each value is fresh from
+   the game camera every frame, so the offset never adds up. Tested in the field: +10 and +15 show a visibly wider
+   scene with the City Camp marker still on the rest spot, and the default run installs no hook.
+   ⏸ **Ultrawide is not offered.** The camera's aspect is width / height from the graphics device's screen-size
+   getters (`0x710143c230`, `0x710143c250`); reporting 5120 x 2160 there gave both projections an aspect of 2.37
+   but the picture did not change, and the game's targets stayed 1920 x 1080 and 960 x 540: the renderer sizes its
+   targets in `0x7101080d00` and frames the 3D view from them, and the window textures (3840 x 2160) and the HUD are
+   16:9 too. A real 21:9 picture needs those targets, the window textures, the post passes and the HUD widened
+   together; until then a 21:9 monitor shows the 16:9 picture with bars at the sides.
 6. ✅ **Mods.** A Mods card in the launcher lists the folders in `<data>/mods`, with a switch for each (written to
    `[mods] disabled`, which the runtime's mod loader already reads) and what each holds: game files, cheats, or code
    patches, which the setup cannot apply yet and are marked so. Tested with a test mod: on, the log says

@@ -257,6 +257,48 @@
       "group": "Display"
     },
     {
+      "id": "fov",
+      "label": "Field of view",
+      "help": "Widens the 3D camera by this many degrees (the game's own is 40 vertical in the field). Markers over people and places stay on target. Takes effect on the next start.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "Default",
+          "set": {
+            "xc3/fov": "0"
+          }
+        },
+        {
+          "label": "+5 degrees",
+          "set": {
+            "xc3/fov": "5"
+          }
+        },
+        {
+          "label": "+10 degrees",
+          "set": {
+            "xc3/fov": "10"
+          }
+        },
+        {
+          "label": "+15 degrees",
+          "set": {
+            "xc3/fov": "15"
+          }
+        },
+        {
+          "label": "+20 degrees",
+          "set": {
+            "xc3/fov": "20"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/fov": "0"
+      },
+      "group": "Display"
+    },
+    {
       "id": "present_mode",
       "label": "V-sync",
       "in": "main",

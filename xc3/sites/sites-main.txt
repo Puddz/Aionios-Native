@@ -6,3 +6,12 @@
 # xc3_boot.cpp sets it there from [fps] game_rate (60 = the retail rate, nothing is changed).
 
 midhook 71014433a0   # frame gate: v0 = this frame's target time in seconds, before the 0.997 slack
+
+# The 3D camera's field of view. The game camera keeps its vertical field of view in degrees at +0xb4; 0x7100016xxx
+# copies it (or a blend of it with a second camera) into the render camera's +0x1f8, which the projection
+# (0x7101468980), the culling frustum and about twenty render passes read. xc3_boot.cpp adds [xc3] fov degrees at
+# those two stores and at the one projection that reads +0xb4 directly (0 = the game's own value, nothing is changed).
+# Every value hooked is computed fresh from the game camera each frame, so the offset never adds up.
+midhook 7100016234   # render camera fov = game camera fov (s0), before the store
+midhook 71000168f8   # render camera fov = blend of two cameras (s0), before the store
+midhook 7100016a9c   # scene projection (tanf, 1/tan, -2 near): s1 = game camera fov from [x20, #0xb4]
