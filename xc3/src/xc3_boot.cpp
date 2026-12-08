@@ -1518,6 +1518,46 @@ int main(int argc, char **argv) {
         }
     }
 
+    // Ultrawide ([xc3] aspect = 21:9; default 16:9, nothing is changed). XC3 draws a 16:9 picture into 16:9 targets.
+    // The picture is made anamorphic instead of wider: the renderer's view aspect (0x7100fcd1a8, width / height of
+    // the 16:9 viewport, about to be stored at render view + 0x5f0) and the screen width the game camera and the
+    // culling frustum take their aspect from (0x710143c230, the graphics device's width getter) are raised to the
+    // display's ratio, so the 3D scene is drawn horizontally squeezed, and the presented frame is stretched to the
+    // window (keep_aspect off), which undoes the squeeze: more of the world at the sides, nothing distorted. Markers
+    // stay on what they mark. The HUD is laid out for 16:9 and is stretched with the picture.
+    {
+        const std::string asp = nxrt::config_get_str("xc3", "aspect", "16:9");
+        double ratio = 16.0 / 9.0;
+        if (asp == "21:9") ratio = 64.0 / 27.0;        // 2560x1080, 3440x1440 (43:18) is within 1 %
+        else if (asp == "32:9") ratio = 32.0 / 9.0;
+        static double s_k = 1.0;
+        s_k = ratio / (16.0 / 9.0);
+        if (s_k > 1.01) {
+            NXLOG_I("xc3", "ultrawide %s: the 3D view is %.4f wide, presented stretched", asp.c_str(), ratio);
+            nxrt::hook_add_mid(g_main_base + 0xfcd1a8, [](Ctx* c, uint64_t, void*) -> int {
+                static bool stretched = false;
+                if (!stretched) { stretched = true; nxrt::nvn::set_keep_aspect(false); }
+                const float a = c->v[4].f[0];
+                if (std::fabs(a - 16.0f / 9.0f) < 0.02f) c->v[4].f[0] = static_cast<float>(a * s_k);
+                static std::atomic<int> n{0};
+                if (n.fetch_add(1) < 2) NXLOG_I("xc3", "ultrawide: render view aspect %.4f -> %.4f", a, c->v[4].f[0]);
+                return 0;
+            });
+            nxrt::hook_add_entry(g_main_base + 0x143c230, [](Ctx* c, uint64_t, void*) -> int {
+                const uint64_t dev = *reinterpret_cast<const uint64_t*>(g_main_base + 0x1b40b20);
+                if (!dev) return 0;
+                const uint64_t fn = *reinterpret_cast<const uint64_t*>(*reinterpret_cast<const uint64_t*>(dev) + 0xb0);
+                const uint64_t lr = c->x[30], sp = c->x[31];
+                c->x[0] = dev;
+                nxrt::dispatch_call(c, fn);      // the device's own getter, then widened
+                c->x[30] = lr;
+                c->x[31] = sp;
+                c->x[0] = static_cast<uint32_t>(static_cast<uint32_t>(c->x[0]) * s_k + 0.5) & ~1u;
+                return 1;
+            });
+        }
+    }
+
     // Debug: log the arguments of Monolith's allocator (the site is compiled in by --sites build\sites-main.txt).
     nxrt::hook_add_entry(g_sdk_base + 0x8f514, [](Ctx* c, uint64_t, void*) -> int {
         std::fprintf(stderr, "heap impl: SetHeapSize(out=0x%llx size=0x%llx)\n", (unsigned long long)c->x[1], (unsigned long long)c->x[2]);

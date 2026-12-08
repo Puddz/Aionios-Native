@@ -29,6 +29,7 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Frame rate | `controls.ini` | `[display] fps_limit` | `auto` (60 fps); `30`, `120`, `144`, `0` = unlocked (up to 144) |
 | FPS counter | `controls.ini` | `[fps] show` | `0` (F10 shows it) |
 | Field of view | `nxrt.ini` | `[xc3] fov` | `0` (the game's own; 5, 10, 15, 20 degrees wider) |
+| Ultrawide | `nxrt.ini` | `[xc3] aspect` | `16:9` (off); `21:9`, `32:9` (the HUD stays 16:9 and is stretched) |
 | V-sync | `nxrt.ini` | `[gfx] present_mode` | `fifo` |
 | Render quality, upscaler | `nxrt.ini` | `[upscale] render_quality`, `[dlss] upscaler` | `native`, `taau` |
 | Frame generation | `nxrt.ini` | `[dlss] frame_gen` | `0` |

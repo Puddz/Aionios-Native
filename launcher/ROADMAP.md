@@ -109,12 +109,16 @@ Each of these needed XC3's own code looked at. What was found, in the order they
    on the one projection that reads the game camera directly (`xc3/sites/sites-main.txt`). Each value is fresh from
    the game camera every frame, so the offset never adds up. Tested in the field: +10 and +15 show a visibly wider
    scene with the City Camp marker still on the rest spot, and the default run installs no hook.
-   ⏸ **Ultrawide is not offered.** The camera's aspect is width / height from the graphics device's screen-size
-   getters (`0x710143c230`, `0x710143c250`); reporting 5120 x 2160 there gave both projections an aspect of 2.37
-   but the picture did not change, and the game's targets stayed 1920 x 1080 and 960 x 540: the renderer sizes its
-   targets in `0x7101080d00` and frames the 3D view from them, and the window textures (3840 x 2160) and the HUD are
-   16:9 too. A real 21:9 picture needs those targets, the window textures, the post passes and the HUD widened
-   together; until then a 21:9 monitor shows the 16:9 picture with bars at the sides.
+   ✅ **Ultrawide.** The launcher's Ultrawide (`[xc3] aspect`: 21:9 or 32:9, default off) shows more of the world
+   at the sides. XC3 draws into 16:9 targets and frames the 3D view from them (widening the targets or the camera's
+   aspect alone changed nothing on screen), so the picture is made anamorphic: the renderer's view aspect, width /
+   height of its viewport, is raised to the display ratio where it is stored (`0x7100fcd1a8`, render view
+   `+0x5f0`), the game camera and the culling frustum get the same ratio from the screen-width getter
+   (`0x710143c230`), and the frame is presented stretched to the window, which undoes the squeeze. Tested in the
+   field with the launcher setting at 21:9 and 32:9: the view widens to 2.37 and 3.56, buildings appear at both
+   sides with nothing culled at the edges, the City Camp marker stays on the rest spot, and the default run
+   installs no hook. Limit: the HUD is laid out for 16:9 and is stretched with the picture (its canvas could be
+   widened, but XC3 then keeps its elements and markers in the left 16:9 part).
 6. ✅ **Mods.** A Mods card in the launcher lists the folders in `<data>/mods`, with a switch for each (written to
    `[mods] disabled`, which the runtime's mod loader already reads) and what each holds: game files, cheats, or code
    patches, which the setup cannot apply yet and are marked so. Tested with a test mod: on, the log says

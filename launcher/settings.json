@@ -74,6 +74,15 @@
       ]
     },
     {
+      "id": "aspect", "label": "Ultrawide", "group": "Display", "in": "main", "key": "xc3/aspect", "default": "16:9",
+      "help": "For 21:9 and 32:9 monitors: the game shows more of the world at the sides instead of bars. The HUD is made for 16:9 and is stretched to the width. Takes effect on the next start.",
+      "choices": [
+        { "value": "16:9", "label": "Off (16:9)" },
+        { "value": "21:9", "label": "21:9" },
+        { "value": "32:9", "label": "32:9" }
+      ]
+    },
+    {
       "id": "present_mode", "label": "V-sync", "group": "Display", "in": "main", "key": "gfx/present_mode", "default": "fifo",
       "choices": [
         { "value": "fifo", "label": "On" },

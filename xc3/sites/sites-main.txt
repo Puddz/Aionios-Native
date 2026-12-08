@@ -15,3 +15,10 @@ midhook 71014433a0   # frame gate: v0 = this frame's target time in seconds, bef
 midhook 7100016234   # render camera fov = game camera fov (s0), before the store
 midhook 71000168f8   # render camera fov = blend of two cameras (s0), before the store
 midhook 7100016a9c   # scene projection (tanf, 1/tan, -2 near): s1 = game camera fov from [x20, #0xb4]
+
+# Ultrawide ([xc3] aspect). The renderer's view aspect is width / height of its 16:9 viewport; at 0x7100fcd1a8 s4
+# holds it just before it is stored at render view + 0x5f0. The game camera's aspect (render camera + 0x200) and
+# the culling frustum come from the graphics device's screen size: 0x710143c230 wraps its width getter (device
+# vtable +0xb0). xc3_boot.cpp raises both to the display ratio and presents the 16:9 frame stretched.
+midhook 7100fcd1a8   # render view aspect (s4), before the store
+entryhook 710143c230   # screen width getter (x0)
