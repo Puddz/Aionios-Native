@@ -33,8 +33,10 @@ import threading
 import time
 import zlib
 
+from xbc1_codec import decompress
+
 CONTROL_MAGIC = b"\x34\x12\x76\x98"
-CONTROL_SIZE = 0xd8
+CONTROL_SIZE = 0xd8    # XC2's fixed size; XC3 also has 0xe0, 0xf8, 0x108, 0x170 - see ctrl_size()
 CONTROL_ID = 201
 NDSR_MAGIC = b"NDSR"   # ndsr.pck: an opcode stream, code before the control table
 HEADER = 0x30
@@ -79,7 +81,7 @@ def check_pair(ard, recs, sample=24):
         for off, name, unc, comp in recs[::step][:sample]:
             f.seek(off + HEADER)
             try:
-                if len(zlib.decompress(f.read(comp))) == unc:
+                if len(decompress(f.read(comp), unc)) == unc:
                     ok += 1
                 else:
                     bad += 1
@@ -109,6 +111,15 @@ def pair_programs_from_stages(items):
     return out
 
 
+def ctrl_size(data, off):
+    """Length of the control section at off: its own u32 at +0x30 (0xd8 everywhere in XC2, variable in XC3)."""
+    if off + 0x34 <= len(data):
+        n = struct.unpack_from("<I", data, off + 0x30)[0]
+        if CONTROL_SIZE <= n <= 0x800 and n % 8 == 0:
+            return n
+    return CONTROL_SIZE
+
+
 def parse_record(data):
     """Return (groups, ndsr_record, ndsr_blocks, entries, programs) for one inflated archive record.
 
@@ -117,7 +128,7 @@ def parse_record(data):
     ctrls = []
     j = data.find(CONTROL_MAGIC)
     while j >= 0:
-        if j + CONTROL_SIZE <= len(data) and struct.unpack_from("<I", data, j + 4)[0] == CONTROL_ID:
+        if j + ctrl_size(data, j) <= len(data) and struct.unpack_from("<I", data, j + 4)[0] == CONTROL_ID:
             ctrls.append(j)
         j = data.find(CONTROL_MAGIC, j + 4)
     if not ctrls:
@@ -125,7 +136,7 @@ def parse_record(data):
 
     runs, cur = [], [ctrls[0]]
     for c in ctrls[1:]:
-        if c == cur[-1] + CONTROL_SIZE:
+        if c == cur[-1] + ctrl_size(data, cur[-1]):
             cur.append(c)
         else:
             runs.append(cur)
@@ -140,18 +151,27 @@ def parse_record(data):
 
     def build_entry(code_off, size, ctrl_off):
         code = data[code_off:code_off + size]
-        ctrl = data[ctrl_off:ctrl_off + CONTROL_SIZE]
+        csz = ctrl_size(data, ctrl_off)
+        ctrl = data[ctrl_off:ctrl_off + csz]
         h = hashlib.sha1(code).hexdigest()[:16]
         st = struct.unpack_from("<H", ctrl, 0x56)[0]
         prog_end = struct.unpack_from("<I", ctrl, 0x38)[0]
         const_size = struct.unpack_from("<I", ctrl, 0x3c)[0]
         const_off = struct.unpack_from("<I", ctrl, 0x40)[0]
-        row = ("run_%s\t%s\t0x0\t0x%x\t0x0\t0xd8\t0x%x\t0x%x\t0x%x\t0x%x\t%s\tcode_%s.bin\tctrl_%s.bin\n"
-               % (h, STAGE.get(st, "unknown"), size, prog_end, prog_end, const_off, const_size, h, h, h))
+        row = ("run_%s\t%s\t0x0\t0x%x\t0x0\t0x%x\t0x%x\t0x%x\t0x%x\t0x%x\t%s\tcode_%s.bin\tctrl_%s.bin\n"
+               % (h, STAGE.get(st, "unknown"), size, csz, prog_end, prog_end, const_off, const_size, h, h, h))
         return st, int(h, 16), (code, ctrl, h, row)
 
     for run in runs:
-        end = run[-1] + CONTROL_SIZE
+        end = run[-1] + ctrl_size(data, run[-1])
+        # XC3's FirehawkAssetArchive (.wipac) stores each program as [control][code], one after another:
+        # a lone control section followed straight away by non-zero bytes. A real group pads with zeros
+        # up to its 0x1000-aligned code area instead.
+        if len(run) == 1 and end & 0xfff and any(data[end:end + 16]):
+            cs = struct.unpack_from("<I", data, run[0] + 0x44)[0]
+            if cs and end + cs <= len(data):
+                entries.append(build_entry(end, cs, run[0])[2])
+            continue
         pos = (end + 0xfff) & ~0xfff
         if pos >= len(data):
             continue
@@ -173,7 +193,7 @@ def parse_record(data):
     # retail archive: 40 entries, 28 distinct blocks, and all 28 of the blocks the runtime asked for were
     # found this way - they are exactly the ones the group rule above misses.
     if data[:4] == NDSR_MAGIC:
-        lo, hi = ctrls[0], ctrls[-1] + CONTROL_SIZE
+        lo, hi = ctrls[0], ctrls[-1] + ctrl_size(data, ctrls[-1])
         ndsr_rec = 1
         ndsr_items = []
         for k in range(0, len(data) - 16, 4):
@@ -261,10 +281,10 @@ def main(argv):
         l_known_hit = 0
         l_entries = []
         l_progs = []
-        for idx, off, _name, _unc, comp in batch_items:
+        for idx, off, _name, unc, comp in batch_items:
             f.seek(off + HEADER)
             try:
-                data = zlib.decompress(f.read(comp))
+                data = decompress(f.read(comp), unc)
             except Exception:
                 l_inflate_fail += 1
                 continue

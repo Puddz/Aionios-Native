@@ -60,6 +60,24 @@ cannot be produced by walking. Scanning for the magic and validating each candid
 simpler and safe — on the retail archive 2 of 75,648 candidates are coincidences inside compressed data and
 are dropped.
 
+## XC3 (bf3.ard)
+
+The same tools read *Xenoblade Chronicles 3 - Nintendo Switch 2 Edition*. Point them at each archive in add-on
+`010074F013263009` (`bf3.ard`, `dlc01..04/bf3_dlc0N.ard`) and give every archive its **own** `--out` folder: each
+run writes its own `manifest.tsv`, so two archives sharing a folder lose the first one's list. The differences:
+
+| | XC2 | XC3 |
+|---|---|---|
+| record payload | zlib | zstd (record version 3); `xbc1_codec.py` picks by the payload's magic |
+| control section | always 0xd8 | its own length at +0x30: 0xd8, 0xe0, 0xf8, 0x108 or 0x170 |
+| layouts | groups (+ `ndsr.pck`) | groups, plus `.wipac` (FirehawkAssetArchive): each program is `[control][code]` back to back |
+
+Measured on 3.0.0: 92,893 records in `bf3.ard`, 17,312 distinct blocks (plus 371 / 465 / 497 / 8,035 from the four
+DLC archives), 23,096 translated programs. The separate add-ons `…3001..3004` carry no NVN2 shaders. About 400
+more blocks exist in no archive (a few sit in `main`, the rest are built at run time) and only arrive through
+`NXRT_NVN_DUMP_MISSING`; translate that folder with `--blocks` after a run. Two compute shaders use an Ampere
+instruction the translator does not handle yet (`UNKNOWN_59f`).
+
 ## The embedded group format
 
 ```

@@ -32,12 +32,14 @@ import sys
 import time
 import zlib
 
+from xbc1_codec import decompress, probe
+
 MAGIC = b"xbc1"
 HEADER = 0x30
 CHUNK = 64 * 1024 * 1024
 
 
-def looks_valid(f, off, comp):
+def looks_valid(f, off, comp, unc=0):
     """Cheap check that the payload really is a zlib stream.
 
     The four magic bytes can occur by chance inside compressed data (2 of 75,648 on the retail archive).
@@ -48,8 +50,7 @@ def looks_valid(f, off, comp):
     try:
         f.seek(off + HEADER)
         raw = f.read(min(comp, 4096))
-        d = zlib.decompressobj()
-        return bool(d.decompress(raw, 64))
+        return probe(raw, unc)
     except Exception:
         return False
     finally:
@@ -82,7 +83,7 @@ def scan(path):
                 if len(head) == HEADER:
                     unc, comp, ck = struct.unpack_from("<III", head, 8)
                     name = head[0x14:HEADER].split(b"\x00", 1)[0].decode("utf-8", "replace")
-                    if comp and off + HEADER + comp <= size and looks_valid(f, off, comp):
+                    if comp and off + HEADER + comp <= size and looks_valid(f, off, comp, unc):
                         records.append((off, name, unc, comp, ck))
                     else:
                         rejected += 1
@@ -100,7 +101,7 @@ def verify(path, records, count):
         for off, name, unc, comp, _ck in records[::step][:count]:
             f.seek(off + HEADER)
             try:
-                if len(zlib.decompress(f.read(comp))) == unc:
+                if len(decompress(f.read(comp), unc)) == unc:
                     ok += 1
                 else:
                     bad += 1
