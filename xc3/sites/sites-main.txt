@@ -1,0 +1,8 @@
+# xc3 hook sites for main (3.0.0, Switch 2 Edition). Shipped with the repository. ASCII only.
+#
+# The frame-rate gate. Once per frame the main loop waits in 0x7101443300 until a stopwatch says
+# period * vsyncs * 0.997 seconds have passed since the previous frame (period: a virtual getter, vsyncs: a global u32,
+# 0 = two periods). At 0x71014433a0 v0 holds period * vsyncs, just before the 0.997 slack is applied:
+# xc3_boot.cpp sets it there from [fps] game_rate (60 = the retail rate, nothing is changed).
+
+midhook 71014433a0   # frame gate: v0 = this frame's target time in seconds, before the 0.997 slack

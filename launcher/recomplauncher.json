@@ -193,7 +193,7 @@
     {
       "id": "fps_limit",
       "label": "Frame rate",
-      "help": "XC3 on Switch 2 runs at 60 fps. 30 saves power on laptops and weak GPUs.",
+      "help": "XC3 on Switch 2 runs at 60 fps. 120 and 144 lift the game's own 60 fps lock for high-refresh monitors (the world still moves in real time); Unlocked draws as fast as the PC can, up to 144. 30 saves power on laptops and weak GPUs. Takes effect on the next start.",
       "in": "controls",
       "choices": [
         {
@@ -206,6 +206,24 @@
           "label": "30 fps",
           "set": {
             "display/fps_limit": "30"
+          }
+        },
+        {
+          "label": "120 fps",
+          "set": {
+            "display/fps_limit": "120"
+          }
+        },
+        {
+          "label": "144 fps",
+          "set": {
+            "display/fps_limit": "144"
+          }
+        },
+        {
+          "label": "Unlocked (up to 144)",
+          "set": {
+            "display/fps_limit": "0"
           }
         }
       ],

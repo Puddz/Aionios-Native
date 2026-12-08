@@ -5,7 +5,7 @@ somewhere to fire. One file per module.
 
 | file | what it carries |
 |---|---|
-| `sites-main.txt` | not shipped yet: XC3's `main` is stripped, and XC2's main hooks point at unrelated XC3 code, so none were carried over. XC3 hooks get their own file once they are found |
+| `sites-main.txt` | one: the frame-rate gate (`0x71014433a0`, a midhook), so `[display] fps_limit` 120, 144 and unlocked can lift XC3's own 60 fps lock (`xc3/src/xc3_boot.cpp`). XC2's main hooks point at unrelated XC3 code, so none were carried over |
 | `sites-sdk.txt` | two, and they matter: the `nn::os` thread manager constructor and the VAMM address-region initialiser read state that the console's boot loader would have set up |
 | `sites-rtld.txt` | one: `rtld+0x1470`, a flag-setting helper |
 

@@ -26,7 +26,7 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Window | `controls.ini` | `[display] window_mode` | `borderless` |
 | Monitor | `controls.ini` | `[display] monitor` | `auto` (the main monitor) |
 | Resolution | `nxrt.ini` | `[am] resolution` | `1920x1080` |
-| Frame rate | `controls.ini` | `[display] fps_limit` | `auto` (60 fps) |
+| Frame rate | `controls.ini` | `[display] fps_limit` | `auto` (60 fps); `30`, `120`, `144`, `0` = unlocked (up to 144) |
 | FPS counter | `controls.ini` | `[fps] show` | `0` (F10 shows it) |
 | V-sync | `nxrt.ini` | `[gfx] present_mode` | `fifo` |
 | Render quality, upscaler | `nxrt.ini` | `[upscale] render_quality`, `[dlss] upscaler` | `native`, `taau` |
