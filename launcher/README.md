@@ -13,9 +13,9 @@
 Both modes run the same engine, `engine/xc3_setup.py`, with the bundled Python. The launcher ships no game files and
 only writes under its own folder (`recompdata` by default, or `RECOMPLAUNCHER_DATA` when RecompLauncher sets it).
 
-- Build: `npm install`, then `npm run tauri build -- --no-bundle` with the MSVC Rust toolchain
-  (`RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-msvc`) inside the Visual Studio developer shell. The exe is
-  `src-tauri/target/release/Aionios.exe`.
+- Build: `pwsh tools\build\build-launcher.ps1` (needs Node, the MSVC Rust toolchain and the Visual Studio build
+  tools). The exe is `src-tauri/target/release/Aionios.exe`. Do not ship an exe from a bare `cargo build`: it is a
+  development build that loads its page from `localhost` and keeps the builder's folders in its panic messages.
 - Package: `pwsh tools\build\make-package.ps1` puts the exe, `recomplauncher.json`, the engine, the runtime and the
   bundled tools into `xc3\build\package\Aionios-Native-v<version>-Windows-x64` and zips it.
 - The icon is drawn by `icon/make_icon.py` (no outside artwork); `npx tauri icon icon/icon.png -o src-tauri/icons`

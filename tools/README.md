@@ -10,6 +10,8 @@ Everything here works on the player's own files and writes nothing derived from 
 | `build-release.ps1` | `xc3_rt.dll` (CMake + clang-cl) and `xc3_boot.exe` (the lift compiled and linked by Zig) into `xc3\build\release` |
 | `guest-symbols.ps1` | the lift's dynsym names as `xc3_boot.names`, so thread dumps show names instead of `f_<VA>` |
 | `make-package.ps1`, `PACKAGE-README.txt` | the portable release (Aionios.exe, the engine, the runtime, the bundled tools) and its zip |
+| `build-launcher.ps1` | builds `Aionios.exe` for a release (page embedded, builder folders stripped) |
+| `check_package_private.py` | refuses a package that carries the builder's user name, profile folder, checkout path or e-mail |
 
 ## run/
 

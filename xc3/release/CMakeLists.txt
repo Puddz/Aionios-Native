@@ -32,6 +32,17 @@ set(FEFW "${XC3_ROOT}/third_party/fefw-recomp")
 # The headers of the pinned third-party libraries live in the runtime's own build tree (FetchContent).
 set(GFX "${FEFW}/build/runtime-gfx")
 
+# A released DLL must not carry the builder's folders: __FILE__ (log and assert messages) and debug info would otherwise
+# hold the checkout's and the build tree's absolute paths. Set before add_subdirectory so the runtime gets it too.
+# Both slash forms, because CMake hands some sources over with '/' and the generated ones with '\'.
+foreach(_dir "${XC3_ROOT}" "${CMAKE_BINARY_DIR}" "$ENV{USERPROFILE}")
+    if(_dir)
+        file(TO_CMAKE_PATH "${_dir}" _fwd)
+        file(TO_NATIVE_PATH "${_dir}" _back)
+        add_compile_options("/clang:-ffile-prefix-map=${_fwd}=." "/clang:-ffile-prefix-map=${_back}=.")
+    endif()
+endforeach()
+
 set(NXRT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(NXRT_BUILD_GFX ON CACHE BOOL "" FORCE)
 set(NXRT_BUILD_GAMES ON CACHE BOOL "" FORCE)
@@ -82,9 +93,10 @@ target_compile_definitions(xc3_rt PRIVATE XC2_RT_DLL=1 XC2_MODULES_7=1 XC2_BUILD
 target_link_libraries(xc3_rt PRIVATE
     nxrt_game_xc3ns2_core nxrt_gfx nxrt
     kernel32 user32 gdi32 winmm imm32 ole32 oleaut32 version uuid advapi32 setupapi shell32 dinput8 psapi)
-# No /DEBUG: a release DLL should not carry a PDB path. /HIGHENTROPYVA:NO keeps the guest ranges at 0x71_0000_0000
-# free, which is what the runtime needs to map the game's address space.
-target_link_options(xc3_rt PRIVATE /HIGHENTROPYVA:NO /DEBUG "/PDB:${CMAKE_CURRENT_BINARY_DIR}/xc3_rt.pdb" "/MAP:${CMAKE_CURRENT_BINARY_DIR}/xc3_rt.map")
+# /PDBALTPATH:%_PDB% records only the PDB's file name in the DLL, not the build folder it was written to.
+# /HIGHENTROPYVA:NO keeps the guest ranges at 0x71_0000_0000 free, which is what the runtime needs to map the game's
+# address space.
+target_link_options(xc3_rt PRIVATE /HIGHENTROPYVA:NO /DEBUG "/PDB:${CMAKE_CURRENT_BINARY_DIR}/xc3_rt.pdb" "/PDBALTPATH:%_PDB%" "/MAP:${CMAKE_CURRENT_BINARY_DIR}/xc3_rt.map")
 # A local diagnostic build (not shipped): keep a PDB so a freeze dump's xc3_rt.dll+0x... frames can be named with llvm-pdbutil.
 # A freeze report alone says which host function a stuck thread is in, which is otherwise guesswork.
 option(NXRT_DLL_SYMBOLS "Link xc3_rt.dll with a PDB for the crash dump's offsets" OFF)

@@ -147,7 +147,7 @@ go to `work\logs-xc3\play-<time>.log`.
 ## 6. Releases
 
 ```powershell
-cd launcher; npm install; npm run tauri build -- --no-bundle; cd ..   # launcher\src-tauri\target\release\Aionios.exe
+pwsh -File tools\build\build-launcher.ps1      # launcher\src-tauri\target\release\Aionios.exe, builder paths stripped
 .\tools\build\build-release.ps1                                        # with the Python and the harness
 .\tools\build\make-package.ps1                                         # -> xc3\build\package\Aionios-Native-v<ver>-Windows-x64.zip
 ```

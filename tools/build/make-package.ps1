@@ -4,7 +4,7 @@
 #   pwsh tools\build\make-package.ps1                       -> xc3\build\package\Aionios-Native-v<ver>-Windows-x64[.zip]
 #
 # Inputs, each built beforehand (docs/BUILD.md):
-#   launcher\src-tauri\target\release\Aionios.exe           npm run tauri build -- --no-bundle   (in launcher\)
+#   launcher\src-tauri\target\release\Aionios.exe           tools\build\build-launcher.ps1
 #   xc3\build\release\dll\xc3_rt.dll + .lib + .map          tools\build\build-release.ps1
 #   xc3\build\release\tools\python                          tools\build\build-release.ps1 (without -SkipPython)
 #   third_party\fefw-recomp\tools\shaders\build\publish\win-x64   tools\build\build-release.ps1 (without -SkipHarness)
@@ -62,7 +62,7 @@ if (-not $SpirvVal) {
               ForEach-Object { Join-Path $_.FullName 'Bin\spirv-val.exe' }
     $SpirvVal = $cands | Where-Object { Test-Path $_ } | Select-Object -First 1
 }
-Need $Launcher 'Aionios.exe (cd launcher; npm run tauri build -- --no-bundle)'
+Need $Launcher 'Aionios.exe (tools\build\build-launcher.ps1)'
 Need (Join-Path $RuntimeDir 'xc3_rt.dll') 'xc3_rt.dll (tools\build\build-release.ps1)'
 Need (Join-Path $RuntimeDir 'xc3_rt.lib') 'xc3_rt.lib (tools\build\build-release.ps1)'
 Need (Join-Path $PythonDir 'python.exe') 'the embeddable Python (tools\build\build-release.ps1 without -SkipPython)'
@@ -155,6 +155,12 @@ No part of this package is derived from the game. The game is built on your PC f
 "@ | Set-Content -LiteralPath (Join-Path $lic 'BUNDLED_TOOLS.txt') -Encoding utf8NoBOM
 
 Write-Host ("package: {0:N0} MB in {1}" -f (Size $dst), $dst)
+
+# ---- nothing of the builder's own ------------------------------------------------------------------------------
+# Compilers record source and build folders in binaries; refuse a package that would publish the builder's user name,
+# profile folder, checkout path or e-mail.
+& (Join-Path $PythonDir 'python.exe') (Join-Path $repo 'tools\build\check_package_private.py') $dst
+if ($LASTEXITCODE -ne 0) { throw 'the package carries private details (see above); rebuild the listed files' }
 
 # ---- zip ------------------------------------------------------------------------------------------------------
 if (-not $NoZip) {

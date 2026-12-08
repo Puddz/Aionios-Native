@@ -115,7 +115,10 @@ if (-not $SkipHarness) {
     }
     if (-not $dn) { throw 'no .NET SDK found: set $env:DOTNET_ROOT or put the SDK on PATH' }
     $t = [Diagnostics.Stopwatch]::StartNew()
-    & $dn publish $proj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -o $pub 2>&1 |
+    # No debug files, and deterministic source paths: otherwise every assembly records the builder's checkout folder.
+    if (Test-Path $pub) { Get-ChildItem $pub -Filter *.pdb -Recurse | Remove-Item -Force }
+    & $dn publish $proj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false `
+        -p:DebugType=none -p:DebugSymbols=false -p:ContinuousIntegrationBuild=true -p:Deterministic=true -o $pub 2>&1 |
         ForEach-Object { if ($_ -match 'error|-> ') { Write-Host "  $_" } }
     if ($LASTEXITCODE -ne 0) { throw 'the shader harness did not publish' }
     $h = Join-Path $pub 'spirv_harness.exe'
