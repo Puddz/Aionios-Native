@@ -32,6 +32,8 @@ import sys
 import time
 import zlib
 
+# The embedded Python in the release (python313._pth) does not put the script's folder on sys.path.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from xbc1_codec import decompress, probe
 
 MAGIC = b"xbc1"
