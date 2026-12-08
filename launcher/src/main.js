@@ -13,7 +13,8 @@ const ui = {
 };
 
 let status = null;
-let running = null;      // 'prepare' | 'play' | null
+let running = null;      // 'prepare' | 'play' | 'dlss' | null
+let upscalerBefore = 'taau';   // what to go back to when the DLSS download fails
 let lastError = '';
 
 function toast(text, bad = false) {
@@ -72,6 +73,9 @@ async function loadSettings() {
     if (v !== undefined && [...sel.options].some((o) => o.value === v)) sel.value = v;
     sel.disabled = !built;
   }
+  const up = document.querySelector('select[data-key="dlss.upscaler"]');
+  upscalerBefore = up.value;
+  $('dlss-note').hidden = up.value !== 'dlss';
   $('settings-hint').textContent = built
     ? 'Settings are saved as you change them and apply the next time the game starts.'
     : 'Settings become available once the game is built.';
@@ -96,6 +100,11 @@ listen('engine-line', ({ payload }) => {
     if (w) { lastError = w[1]; ui.logBox.open = true; }
     const e = /^error:\s*(.*)$/.exec(line);
     if (e) lastError = e[1];
+  } else if (job === 'dlss') {
+    const m = /^progress\s+([0-9.]+)\s*(.*)$/.exec(line);
+    if (m) $('settings-hint').textContent = m[2] + (parseFloat(m[1]) < 1 ? `  ·  ${(parseFloat(m[1]) * 100).toFixed(0)}%` : '');
+    const e = /^error:\s*(.*)$/.exec(line);
+    if (e) lastError = e[1];
   } else if (job === 'play') {
     if (line.startsWith('progress ')) {
       const m = /^progress\s+[0-9.]+\s*(.*)$/.exec(line);
@@ -113,6 +122,14 @@ listen('engine-done', async ({ payload }) => {
       ui.ptext.textContent = lastError ? 'Stopped: ' + lastError : `Stopped (code ${code}). See Details.`;
       ui.logBox.open = true;
       toast(lastError || 'The setup stopped.', true);
+    }
+  } else if (job === 'dlss') {
+    if (code === 0) {
+      toast('NVIDIA DLSS is ready. It applies the next time the game starts.');
+    } else {
+      // Without the DLLs the runtime would fall back on its own; say so now and put the old choice back.
+      await invoke('set_setting', { key: 'dlss.upscaler', value: upscalerBefore === 'dlss' ? 'taau' : upscalerBefore }).catch(() => {});
+      toast('NVIDIA DLSS could not be downloaded' + (lastError ? ': ' + lastError : '.'), true);
     }
   } else if (job === 'play') {
     ui.playState.textContent = code === 0 ? '' : `The game ended with code ${code}. The log is in the Logs folder.`;
@@ -158,6 +175,17 @@ for (const sel of document.querySelectorAll('select[data-key]')) {
   sel.addEventListener('change', async () => {
     try {
       await invoke('set_setting', { key: sel.dataset.key, value: sel.value });
+      if (sel.dataset.key === 'dlss.upscaler') {
+        $('dlss-note').hidden = sel.value !== 'dlss';
+        if (sel.value === 'dlss' && !(status && status.engine && status.engine.dlss)) {
+          lastError = '';
+          $('settings-hint').textContent = 'Downloading NVIDIA DLSS…';
+          await invoke('get_dlss');
+          setBusy('dlss');
+          return;
+        }
+        upscalerBefore = sel.value;
+      }
       toast('Saved.');
     } catch (e) {
       toast(String(e), true);

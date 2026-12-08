@@ -78,6 +78,7 @@
           <label>Upscaler
             <select data-key="dlss.upscaler">
               <option value="taau">Temporal (built in)</option>
+              <option value="dlss">NVIDIA DLSS (RTX cards)</option>
               <option value="bilinear">Bilinear</option>
             </select>
           </label>
@@ -110,6 +111,9 @@
           </label>
         </div>
         <p class="hint" id="settings-hint">Settings are saved as you change them and apply the next time the game starts.</p>
+        <p class="hint" id="dlss-note" hidden>NVIDIA DLSS is not part of this download. Choosing it fetches NVIDIA's DLSS files
+          (about 58 MB) from NVIDIA's official Streamline release; <code>nvngx_dlss.dll</code> is under NVIDIA's own licence
+          (saved next to it as <code>nvngx_dlss.license.txt</code>). Render quality picks the DLSS mode: Native is DLAA.</p>
       </section>
 
       <section class="card" id="folders">

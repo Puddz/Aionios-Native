@@ -238,6 +238,12 @@ fn play(app: AppHandle, st: State<AppState>) -> Result<(), String> {
     spawn_job(&app, &st, "play", "play", Vec::new())
 }
 
+/// Downloads NVIDIA's DLSS DLLs (from NVIDIA's own Streamline release, checksums pinned in the engine).
+#[tauri::command]
+fn get_dlss(app: AppHandle, st: State<AppState>) -> Result<(), String> {
+    spawn_job(&app, &st, "dlss", "dlss", Vec::new())
+}
+
 #[tauri::command]
 fn cancel(st: State<AppState>) {
     if let Some(c) = st.job.lock().unwrap().as_mut() {
@@ -316,6 +322,7 @@ fn main() {
             pick_nup,
             prepare,
             play,
+            get_dlss,
             cancel,
             open_folder,
             get_settings,

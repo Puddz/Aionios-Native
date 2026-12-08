@@ -130,6 +130,13 @@ class Reporter:
             self.last, self.last_t = total, now
             self._emit("progress %.4f %s" % (total, text))
 
+    def raw_progress(self, frac, text):
+        """A progress line for a job outside prepare's stages (the DLSS download): frac is the whole job's."""
+        now = time.time()
+        if frac >= 1.0 or frac - self.last >= 0.01 or now - self.last_t >= 1.0:
+            self.last, self.last_t = frac, now
+            self._emit("progress %.4f %s" % (max(0.0, min(1.0, frac)), text))
+
     def wrong_input(self, input_id, reason):
         self._emit("wrong-input %s %s" % (input_id, reason))
 
@@ -790,6 +797,162 @@ def cmd_shaders(a):
     return EXIT_OK if ok else EXIT_FAIL
 
 
+# ---- NVIDIA DLSS ------------------------------------------------------------------------------------------------
+# XC3's Switch 2 Edition upscales with the console's DLSS (NVN2 nvnCommandBufferEvaluateDlss); the runtime hands those
+# calls to NVIDIA DLSS on the PC through Streamline when [dlss] upscaler = dlss. NVIDIA's DLLs are not part of this
+# project's release (nvngx_dlss.dll is under NVIDIA's own licence): they are read on demand, file by file, out of NVIDIA's
+# official Streamline SDK release, and each one is checked against the checksum below. The runtime looks for them in
+# upscalers\streamline next to xc3_boot.exe.
+DLSS_URL = "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip"
+DLSS_DIR = "bin/x64/"
+DLSS_FILES = {   # the SDK's production (signed) binaries; sl.pcl + NvLowLatencyVk carry the present markers DLSS needs
+    "sl.interposer.dll": "b1d7395aebd7b9722841d64dcf7433680020b6a8e421f851c16d5ba0c2182edf",
+    "sl.common.dll": "38eea3b4209afc455636ea372b5933d65fcc13becec6c84d101dcfc4d8648f75",
+    "sl.dlss.dll": "18871eea87c90345da97d8109faa81ea7d5840e8d99b51b55b0e46cfa177f84e",
+    "sl.pcl.dll": "5698c38e722318681f215c9fe68e45b9bedd51378acc699d8eee26e961e57770",
+    "sl.reflex.dll": "443577e869352436ff7ec8f4d9c90418d3e95368436ce219261e0f4f07a38122",
+    "NvLowLatencyVk.dll": "2a77dc3e1c724b7eea5755be0ae7423752e79a2459fae72181a9f00e3507e5d6",
+    "nvngx_dlss.dll": "d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e",
+    "nvngx_dlss.license.txt": "3027f23ca5a46dd9cb8183fbd522983a86f64d7daac5982912bf9f214671f294",
+}
+
+
+def dlss_dir(L):
+    return L.bin / "upscalers" / "streamline"
+
+
+def sha256_file(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def dlss_ready(L):
+    d = dlss_dir(L)
+    return all((d / n).is_file() for n in DLSS_FILES)
+
+
+class _HttpRange:
+    """A read-only, seekable file over HTTP range requests, so zipfile can take single members out of a large release
+    zip. Reads are served from 8 MB blocks: zipfile asks for a few KB at a time."""
+
+    BLOCK = 8 << 20
+
+    def __init__(self, url):
+        import urllib.request
+        self._req = urllib.request
+        self.url = url
+        self.pos = 0
+        self.buf_start = 0
+        self.buf = b""
+        self.size = int(self._get(0, 0)[1])
+        self.fetched = 0
+
+    def _get(self, start, end):
+        req = self._req.Request(self.url, headers={"Range": "bytes=%d-%d" % (start, end), "User-Agent": "aionios-setup"})
+        with self._req.urlopen(req, timeout=60) as resp:
+            if resp.status != 206:
+                raise OSError("the server does not serve parts of the file (HTTP %d)" % resp.status)
+            total = resp.headers.get("Content-Range", "").rsplit("/", 1)[-1]
+            return resp.read(), total
+
+    def seekable(self):
+        return True
+
+    def tell(self):
+        return self.pos
+
+    def seek(self, off, whence=0):
+        self.pos = off if whence == 0 else self.pos + off if whence == 1 else self.size + off
+        return self.pos
+
+    def read(self, n=-1):
+        if n is None or n < 0:
+            n = self.size - self.pos
+        n = max(0, min(n, self.size - self.pos))
+        out = b""
+        while n > 0:
+            if not (self.buf_start <= self.pos < self.buf_start + len(self.buf)):
+                start = self.pos
+                end = min(self.size, start + max(self.BLOCK, n)) - 1
+                self.buf, _ = self._get(start, end)
+                self.buf_start = start
+                self.fetched += len(self.buf)
+            take = self.buf[self.pos - self.buf_start:self.pos - self.buf_start + n]
+            out += take
+            self.pos += len(take)
+            n -= len(take)
+        return out
+
+
+def ensure_dlss(L, r):
+    """Fetch NVIDIA's DLSS DLLs into upscalers\\streamline (only the missing or damaged ones). True when all are there."""
+    import zipfile
+    d = dlss_dir(L)
+    todo = [n for n, sha in DLSS_FILES.items() if not (d / n).is_file() or sha256_file(d / n) != sha]
+    if not todo:
+        return True
+    d.mkdir(parents=True, exist_ok=True)
+    r.log("dlss: reading %d file(s) from NVIDIA's Streamline SDK release: %s" % (len(todo), DLSS_URL))
+    try:
+        src = _HttpRange(DLSS_URL)
+        with zipfile.ZipFile(src) as z:
+            sizes = {n: z.getinfo(DLSS_DIR + n).file_size for n in todo}
+            total, done = sum(sizes.values()), 0
+            for n in todo:
+                tmp = d / (n + ".part")
+                h = hashlib.sha256()
+                with z.open(DLSS_DIR + n) as fi, open(tmp, "wb") as fo:
+                    for chunk in iter(lambda: fi.read(1 << 20), b""):
+                        fo.write(chunk)
+                        h.update(chunk)
+                        done += len(chunk)
+                        r.raw_progress(done / total, "Downloading NVIDIA DLSS (%d of %d MB)" % (done >> 20, total >> 20))
+                if h.hexdigest() != DLSS_FILES[n]:
+                    tmp.unlink()
+                    raise OSError("%s does not match its checksum" % n)
+                os.replace(tmp, d / n)
+    except (OSError, KeyError, zipfile.BadZipFile) as e:
+        r.log("error: NVIDIA DLSS could not be downloaded: %s" % e)
+        return False
+    (d / "SOURCE.txt").write_text(
+        "NVIDIA Streamline SDK v2.14.16 (MIT, see NVIDIA's release) and NVIDIA DLSS (nvngx_dlss.dll, NVIDIA RTX SDK\n"
+        "licence: nvngx_dlss.license.txt), taken unmodified from %s\n" % DLSS_URL, encoding="utf-8")
+    r.raw_progress(1.0, "NVIDIA DLSS ready")
+    return True
+
+
+def ini_get(path, section, key, default=""):
+    """One value from nxrt.ini (the last occurrence wins, like the runtime)."""
+    val, cur = default, ""
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return default
+    for line in text.splitlines():
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            cur = s[1:-1].strip().lower()
+        elif "=" in s and not s.startswith(("#", ";")) and cur == section:
+            k, v = s.split("=", 1)
+            if k.strip().lower() == key:
+                val = v.split(";")[0].split("#")[0].strip()
+    return val
+
+
+def wants_dlss(L):
+    return (ini_get(L.ini, "dlss", "upscaler").lower() == "dlss"
+            or ini_get(L.ini, "upscale", "mode").lower() in ("dlss", "dlaa"))
+
+
+def cmd_dlss(a):
+    L = Layout(a)
+    r = Reporter(L.logs / "setup.log")
+    return EXIT_OK if ensure_dlss(L, r) else EXIT_FAIL
+
+
 def game_env(L, headless=False):
     env = dict(os.environ)
     env.update(GAME_ENV)
@@ -803,6 +966,10 @@ def cmd_play(a):
         print("error: the game is not built yet: run setup first", flush=True)
         return EXIT_MISSING
     L.logs.mkdir(parents=True, exist_ok=True)
+    # DLSS chosen (in the launcher, or in the F1 page last time) but NVIDIA's DLLs not here yet: fetch them first. On failure
+    # the runtime says so in its log and upscales with the built-in temporal upscaler instead.
+    if wants_dlss(L) and not dlss_ready(L):
+        ensure_dlss(L, Reporter(L.logs / "setup.log"))
     log = L.logs / ("play-%s.log" % time.strftime("%Y%m%d-%H%M%S"))
     argv = [str(L.exe), "--exefs", str(L.exefs), "--link", "host", "--gfx", "headless" if a.headless else "window",
             "--log", str(log)]
@@ -837,6 +1004,7 @@ def cmd_status(a):
         "exe": L.exe.is_file(),
         "shaders": sum(1 for _ in L.spirv.glob("*.spv")) if L.spirv.is_dir() else 0,
         "missing_tools": check_tools(L),
+        "dlss": dlss_ready(L),
     }
     print(json.dumps(out))
     return EXIT_OK
@@ -873,11 +1041,13 @@ def main(argv=None):
     common(p)
     p = sub.add_parser("status")
     common(p)
+    p = sub.add_parser("dlss", help="download NVIDIA's DLSS DLLs (from NVIDIA's own release) into the data folder")
+    common(p)
     sub.add_parser("emit-env")
     # RecompLauncher passes --game={input:game} as one argument; argparse already accepts that form.
     a = ap.parse_args(argv)
     return {"prepare": cmd_prepare, "play": cmd_play, "shaders": cmd_shaders, "status": cmd_status,
-            "emit-env": cmd_emit_env}[a.cmd](a)
+            "dlss": cmd_dlss, "emit-env": cmd_emit_env}[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -24,6 +24,14 @@ translated when you quit, so the next session is smooth.
 
 Your saves are in recompdata\save, the logs in recompdata\logs.
 
+NVIDIA DLSS
+-----------
+XC3's Switch 2 Edition upscales with DLSS, and on an NVIDIA RTX card Aionios Native can use the real thing. Choose
+"NVIDIA DLSS" as the upscaler in the launcher (or in the F1 overlay). NVIDIA's DLSS files are not part of this package:
+they are downloaded once (about 58 MB) from NVIDIA's official Streamline release on GitHub, checked, and kept in
+recompdata\bin\upscalers\streamline. nvngx_dlss.dll is under NVIDIA's own licence (nvngx_dlss.license.txt beside it).
+Render quality picks the DLSS mode; Native is DLAA.
+
 Requirements
 ------------
 Windows 10 or 11 (64-bit), a GPU with Vulkan 1.3 and up-to-date drivers, 16 GB of RAM (24 GB or more is better),

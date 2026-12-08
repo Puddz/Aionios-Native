@@ -9,6 +9,7 @@ python tools\setup\xc3_setup.py prepare --game D:\dumps\xc3.nup --data D:\Aionio
 python tools\setup\xc3_setup.py play    --data D:\Aionios\recompdata
 python tools\setup\xc3_setup.py shaders --data D:\Aionios\recompdata      # what the last run dumped
 python tools\setup\xc3_setup.py status  --data D:\Aionios\recompdata      # one JSON object
+python tools\setup\xc3_setup.py dlss    --data D:\Aionios\recompdata      # fetch NVIDIA's DLSS DLLs (see below)
 python tools\setup\xc3_setup.py emit-env                                  # GAME_ENV, read by tools\run\play.ps1
 ```
 
@@ -35,6 +36,18 @@ runtime DLL rebuilds what changed. Output follows RecompLauncher's protocol: `pr
 
 About 400 of the game's shaders are built at run time and exist in no file. The runtime dumps them while it runs
 (`[nvn] dump_missing`), and `play` translates them after the game exits.
+
+## NVIDIA DLSS
+
+XC3's Switch 2 Edition calls the console's DLSS (NVN2 `nvnCommandBufferEvaluateDlss`, two networks: 1080p and 1440p
+output, preset 5). With `[dlss] upscaler = dlss` the runtime hands those calls to NVIDIA DLSS on the PC through
+Streamline (`runtime/src/gfx/extras/temporal_dlss.cpp`); `[upscale] render_quality` picks the mode (native = DLAA).
+NVIDIA's DLLs are not in the repository or the release. `dlss` reads the eight files it needs (`sl.interposer`,
+`sl.common`, `sl.dlss`, `sl.pcl`, `sl.reflex`, `NvLowLatencyVk`, `nvngx_dlss` and its licence) out of NVIDIA's
+Streamline v2.14.16 release zip with HTTP range requests (58 MB instead of 263 MB), checks each against `DLSS_FILES`,
+and puts them in `<data>\bin\upscalers\streamline`, where the runtime looks. `play` does the same first when DLSS is
+chosen and the files are missing; if the download fails the runtime falls back to its built-in temporal upscaler.
+`sl.pcl` and `NvLowLatencyVk` are not optional: without them Streamline never sees a present and refuses every evaluation.
 
 ## Other files
 
