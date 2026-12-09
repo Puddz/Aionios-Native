@@ -137,7 +137,9 @@ The instrumented DLL writes its counters every ten seconds, because a scripted r
 `tools/tests/render_bench.py` measures the result: it starts an install headless at 2560x1440 with DLSS Balanced and
 a 144 fps cap, loads the newest save and reports the `replay` time of the `hitch: per frame` log line, the render
 thread's CPU time per frame. In Everblight Plain (the save of a bug report, `xc3_setup.py load-report`) on a
-Ryzen 7 7800X3D with an RTX 4090 it read 6.6 ms before v0.1.11 and 4.8 ms with it.
+Ryzen 7 7800X3D with an RTX 4090 it read 6.6 ms before v0.1.11 and 4.8 ms with it. On a Core Ultra 9 285HX with an
+RTX 5070 Ti in an external enclosure it read 8.6 to 9.1 ms with v0.1.11 and 7.0 to 7.2 ms with v0.1.12 (6.3 ms with the two
+settings of [TROUBLESHOOTING.md](TROUBLESHOOTING.md), "The frame rate is wrong").
 
 ### 4.4 shaders
 

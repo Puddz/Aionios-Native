@@ -139,9 +139,13 @@ std::string frame_name(uint64_t addr, std::unordered_map<uint64_t, std::string>&
     std::string n;
     if (si.from_map && !si.symbol.empty()) {
         n = si.symbol;
-        if (std::find(offsets.begin(), offsets.end(), n) != offsets.end()) {
-            char b[24];
-            std::snprintf(b, sizeof b, "+0x%llx", static_cast<unsigned long long>(si.sym_offset));
+        // a substring is enough: a C++ symbol's own name holds commas, which the list cannot carry
+        // "*" names every frame of the module, and adds the offset in the module so a disassembly can be read beside it
+        const bool all = std::find(offsets.begin(), offsets.end(), "*") != offsets.end();
+        if (all || std::any_of(offsets.begin(), offsets.end(), [&](const std::string& o) { return n.find(o) != std::string::npos; })) {
+            char b[48];
+            if (all) std::snprintf(b, sizeof b, "+0x%llx@%llx", static_cast<unsigned long long>(si.sym_offset), static_cast<unsigned long long>(si.offset));
+            else std::snprintf(b, sizeof b, "+0x%llx", static_cast<unsigned long long>(si.sym_offset));
             n += b;
         }
     } else if (si.module != "?" && !si.module.empty()) {

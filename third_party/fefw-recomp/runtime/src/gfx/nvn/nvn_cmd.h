@@ -160,6 +160,7 @@ public:
     uint64_t handle = 0;                  // NVNcommandHandle (0 until EndRecording)
     uint32_t record_count = 0;
     uint32_t draw_count = 0;
+    uint32_t gpu_draw_count = 0;          // DrawIndirect and DrawXfb records: draws whose primitives only the GPU can count
     uint64_t mem_start = 0, mem_end = 0;  // command memory the game believes this list occupies (GPU addresses)
     uint64_t hw_bytes = 0;                // command memory the console would have used for it (the model's estimate)
     CommandBuffer* meter = nullptr;       // the buffer recording it (charged per record), null once recorded and for host-made lists
@@ -178,6 +179,7 @@ public:
         std::memcpy(dst + sizeof h, &payload, sizeof(P));
         if constexpr (p > sizeof(P)) std::memset(dst + sizeof h + sizeof(P), 0, p - sizeof(P));
         ++record_count;
+        if (op == Op::DrawIndirect || op == Op::DrawXfb) ++gpu_draw_count;
     }
     // Appends one record with an optional blob copied after the payload.
     template <class P>
@@ -197,6 +199,7 @@ public:
             if (b > blob_size) std::memset(dst + sizeof h + p + blob_size, 0, b - blob_size);
         }
         ++record_count;
+        if (op == Op::DrawIndirect || op == Op::DrawXfb) ++gpu_draw_count;
     }
     void emit_empty(Op op) { append(op, nullptr, 0, nullptr, 0); }
     void hold(Obj* o) {
@@ -204,7 +207,7 @@ public:
         o->ref();
         held.emplace_back(o);
     }
-    void reset() { bytes.clear(); held.clear(); record_count = draw_count = 0; handle = 0; }
+    void reset() { bytes.clear(); held.clear(); record_count = draw_count = gpu_draw_count = 0; handle = 0; }
 
 private:
     inline void charge_fast(Op op, uint32_t blob_size);
@@ -224,6 +227,7 @@ private:
             if (b > blob_size) std::memset(dst + sizeof h + p + blob_size, 0, b - blob_size);
         }
         ++record_count;
+        if (op == Op::DrawIndirect || op == Op::DrawXfb) ++gpu_draw_count;
     }
 };
 

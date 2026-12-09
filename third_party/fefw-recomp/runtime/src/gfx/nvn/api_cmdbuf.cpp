@@ -518,6 +518,7 @@ void nvnCommandBufferCopyCommands(NVNcommandBuffer* c, int count, const NVNcomma
         cb->rec->bytes.append_bytes(src->bytes.data(), src->bytes.size());
         cb->rec->record_count += src->record_count;
         cb->rec->draw_count += src->draw_count;
+        cb->rec->gpu_draw_count += src->gpu_draw_count;
         for (auto& h : src->held) cb->rec->held.push_back(h);
     }
 }

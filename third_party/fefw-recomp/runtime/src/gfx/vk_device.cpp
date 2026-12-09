@@ -58,7 +58,29 @@ nxrt::GaugeCounter& vk_gauge_memory_bytes() { static nxrt::GaugeCounter g("vk.me
 namespace nxrt::gfx {
 
 namespace {
-
+// view_destroy_generation (nxrt/gfx.h): the three destroy entry points go through a counter. Installed after every volkLoadDevice.
+std::atomic<uint64_t> g_view_destroys{0};
+PFN_vkDestroyImageView g_real_destroy_image_view = nullptr;
+PFN_vkDestroyBufferView g_real_destroy_buffer_view = nullptr;
+PFN_vkDestroySampler g_real_destroy_sampler = nullptr;
+VKAPI_ATTR void VKAPI_CALL counted_destroy_image_view(VkDevice d, VkImageView v, const VkAllocationCallbacks* a) {
+    if (v) g_view_destroys.fetch_add(1, std::memory_order_release);
+    g_real_destroy_image_view(d, v, a);
+}
+VKAPI_ATTR void VKAPI_CALL counted_destroy_buffer_view(VkDevice d, VkBufferView v, const VkAllocationCallbacks* a) {
+    if (v) g_view_destroys.fetch_add(1, std::memory_order_release);
+    g_real_destroy_buffer_view(d, v, a);
+}
+VKAPI_ATTR void VKAPI_CALL counted_destroy_sampler(VkDevice d, VkSampler s, const VkAllocationCallbacks* a) {
+    if (s) g_view_destroys.fetch_add(1, std::memory_order_release);
+    g_real_destroy_sampler(d, s, a);
+}
+void count_view_destroys() {
+    g_view_destroys.fetch_add(1, std::memory_order_release);   // a new device: nothing made for the last one is valid
+    if (vkDestroyImageView != counted_destroy_image_view) { g_real_destroy_image_view = vkDestroyImageView; vkDestroyImageView = counted_destroy_image_view; }
+    if (vkDestroyBufferView != counted_destroy_buffer_view) { g_real_destroy_buffer_view = vkDestroyBufferView; vkDestroyBufferView = counted_destroy_buffer_view; }
+    if (vkDestroySampler != counted_destroy_sampler) { g_real_destroy_sampler = vkDestroySampler; vkDestroySampler = counted_destroy_sampler; }
+}
 constexpr const char* kTag = "gfx";
 constexpr const char* kValidationLayer = "VK_LAYER_KHRONOS_validation";
 
@@ -951,6 +973,7 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
         vkGetDeviceProcAddr = sl_gdpa;
     }
     volkLoadDevice(device_);
+    count_view_destroys();
     vkGetDeviceQueue(device_, queue_family_, 0, &queue_);
     if (fg_queues) extras::ffx_fg_install(*this, fg_queues);
 
@@ -1249,6 +1272,19 @@ VkResult Device::create_buffer(VkDeviceSize size, VkBufferUsageFlags usage, Memo
     ai.usage = VMA_MEMORY_USAGE_AUTO;
     if (use == MemoryUse::Upload) ai.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
     if (use == MemoryUse::Readback) ai.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+    // [gfx] upload_memory = system: upload buffers go to system memory instead of device-local host-visible memory (video
+    // memory mapped through the resizable BAR), so the CPU's writes stay off the PCIe link and the GPU fetches the bytes itself.
+    static const bool upload_system = config_get_str("gfx", "upload_memory", "auto") == "system";
+    if (upload_system && use == MemoryUse::Upload) {
+        const VkPhysicalDeviceMemoryProperties* mp = nullptr;
+        vmaGetMemoryProperties(vma_, &mp);
+        uint32_t bits = 0;
+        for (uint32_t i = 0; mp && i < mp->memoryTypeCount; ++i) {
+            const VkMemoryPropertyFlags f = mp->memoryTypes[i].propertyFlags;
+            if ((f & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) && !(f & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT)) bits |= 1u << i;
+        }
+        if (bits) ai.memoryTypeBits = bits;
+    }
     VmaAllocationInfo info = {};
     Buffer b;
     VkResult r = vmaCreateBuffer(vma_, &bi, &ai, &b.buffer, &b.allocation, &info);
@@ -1511,5 +1547,7 @@ Device::MemoryStats Device::stream_texture_pool_stats() {
     m.bytes = st.allocationBytes;
     return m;
 }
+
+uint64_t view_destroy_generation() { return g_view_destroys.load(std::memory_order_acquire); }
 
 }  // namespace nxrt::gfx

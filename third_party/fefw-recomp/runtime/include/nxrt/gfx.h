@@ -393,4 +393,7 @@ struct ImageDiff {
 };
 ImageDiff compare_rgba(const uint8_t* a, uint32_t aw, uint32_t ah, const uint8_t* b, uint32_t bw, uint32_t bh);
 
+// Counts every image view, buffer view and sampler this process has destroyed. A cache that holds descriptor sets across frames
+// compares it: a handle the driver hands out again must not find a set written for the object that had it before.
+uint64_t view_destroy_generation();
 }  // namespace nxrt::gfx
