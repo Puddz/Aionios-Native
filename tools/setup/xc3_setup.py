@@ -1141,6 +1141,49 @@ def _scrub(text, L):
     return text
 
 
+def machine_lines():
+    """What the machine is, for a report about speed: the logs name the GPU but not the processor, its clock or the power plan."""
+    out = []
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as k:
+            out.append("processor: %s, %d logical, %s MHz nominal" % (winreg.QueryValueEx(k, "ProcessorNameString")[0].strip(), os.cpu_count() or 0,
+                                                                       winreg.QueryValueEx(k, "~MHz")[0]))
+    except (ImportError, OSError):
+        out.append("processor: ? (%d logical)" % (os.cpu_count() or 0))
+    try:
+        import ctypes
+
+        class MS(ctypes.Structure):
+            _fields_ = [("n", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [(x, ctypes.c_ulonglong) for x in "abcdefg"]
+        m = MS()
+        m.n = ctypes.sizeof(MS)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+        out.append("memory: %.0f GB, %.0f GB free" % (m.a / 2**30, m.b / 2**30))
+    except (ImportError, AttributeError, OSError):
+        pass
+    try:
+        p = subprocess.run(["powercfg", "/getactivescheme"], capture_output=True, text=True, timeout=10,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        m = re.search(r"\(([^)]*)\)\s*$", p.stdout.strip())
+        if m:
+            out.append("power plan: " + m.group(1))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    # One thread, a fixed amount of work, best of three: the same number on two machines compares their single-thread speed as this
+    # setup sees it.
+    best = None
+    for _ in range(3):
+        t = time.perf_counter()
+        x = 0
+        for i in range(2000000):
+            x = (x * 31 + i) & 0xFFFFFFFF
+        dt = time.perf_counter() - t
+        best = dt if best is None else min(best, dt)
+    out.append("single-thread check: %.0f ms" % (best * 1000))
+    return out
+
+
 def cmd_report(a):
     import zipfile
     L = Layout(a)
@@ -1179,7 +1222,7 @@ def cmd_report(a):
     state = L.load_state()
     info = ["Aionios Native bug report", "made: " + time.strftime("%Y-%m-%d %H:%M:%S"), "version: %s" % version,
             "game build: %s" % state.get("game", {}).get("key", {}).get("build_id", "?"),
-            "cpu level: %s" % state.get("cpu", "?"), "", "what is inside:"]
+            "cpu level: %s" % state.get("cpu", "?")] + machine_lines() + ["", "what is inside:"]
     info += ["  " + n for _, n in files]
     if a.note:
         info += ["", "note from the player:", a.note]
