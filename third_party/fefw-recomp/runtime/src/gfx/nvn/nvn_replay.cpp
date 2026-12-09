@@ -4006,7 +4006,7 @@ void push_set0(VkPipelineBindPoint bp, const ProgLayout& pl, const VkWriteDescri
     if (nchg == count) {
         ++g_lean_push_full;
         g_lean_push_writes += nchg;
-        if (pl.templates[0] && count == pl.set_binding_idx[0].size() && vkCmdPushDescriptorSetWithTemplateKHR) {
+        if (pl.templates[0] && count == pl.set_binding_idx[0].size() && vkCmdPushDescriptorSetWithTemplateKHR && !nxrt::gfx::cmd_thread_on()) {   // cmd_thread copies the writes; a template's data has no size it knows
             VkDescriptorBufferInfo bufs[32];
             for (uint32_t i = 0; i < count; ++i) bufs[i] = *writes[i].pBufferInfo;
             vkCmdPushDescriptorSetWithTemplateKHR(F->cb, pl.templates[0], pl.layout, 0, bufs);

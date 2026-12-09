@@ -396,4 +396,11 @@ ImageDiff compare_rgba(const uint8_t* a, uint32_t aw, uint32_t ah, const uint8_t
 // Counts every image view, buffer view and sampler this process has destroyed. A cache that holds descriptor sets across frames
 // compares it: a handle the driver hands out again must not find a set written for the object that had it before.
 uint64_t view_destroy_generation();
+// [gfx] cmd_thread (src/gfx/vk_cmd_thread.cpp): the vkCmd* calls of the thread that attached are issued to the driver by a second
+// thread. install: after every volkLoadDevice. attach: the recording thread, once. sync: before the command buffer is handed to code
+// that calls the driver itself (an upscaler); it returns when everything recorded so far has reached the driver. on: installed.
+void cmd_thread_install();
+void cmd_thread_attach();
+void cmd_thread_sync();
+bool cmd_thread_on();
 }  // namespace nxrt::gfx

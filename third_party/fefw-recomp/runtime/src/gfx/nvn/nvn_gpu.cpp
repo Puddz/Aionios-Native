@@ -268,6 +268,7 @@ void render_loop() {
     log_set_thread_name("nvn-render");
     diag_register_thread("nvn-render", nullptr);   // so the freeze watchdog and the stall sampler can see its stack
     nxrt::hitch_set_render_thread();
+    nxrt::gfx::cmd_thread_attach();   // [gfx] cmd_thread: this thread's vkCmd calls go to the driver from a second one
     for (;;) {
         std::function<void()> job;
         {

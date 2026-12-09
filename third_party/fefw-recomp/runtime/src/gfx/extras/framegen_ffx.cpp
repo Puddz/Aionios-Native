@@ -553,7 +553,8 @@ bool ffx_fg_frame(VkCommandBuffer cb, const FfxFgFrame& fr) {
         p.depth = res(fr.depth, FFX_API_SURFACE_FORMAT_R32_FLOAT, fr.render, FFX_API_RESOURCE_USAGE_READ_ONLY | FFX_API_RESOURCE_USAGE_UAV);
         p.motionVectors = res(fr.motion, FFX_API_SURFACE_FORMAT_R16G16_FLOAT, fr.render, FFX_API_RESOURCE_USAGE_READ_ONLY | FFX_API_RESOURCE_USAGE_UAV);
         step("prepare dispatch");
-        r = f.dispatch(&f.fg_ctx, &p.header);
+        nxrt::gfx::cmd_thread_sync();   // FSR records into the command buffer itself
+    r = f.dispatch(&f.fg_ctx, &p.header);
         step("prepare dispatch done");
         if (r != FFX_API_RETURN_OK && !f.logged) {
             f.logged = true;

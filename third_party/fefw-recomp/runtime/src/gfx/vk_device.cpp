@@ -974,6 +974,7 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     }
     volkLoadDevice(device_);
     count_view_destroys();
+    cmd_thread_install();
     vkGetDeviceQueue(device_, queue_family_, 0, &queue_);
     if (fg_queues) extras::ffx_fg_install(*this, fg_queues);
 

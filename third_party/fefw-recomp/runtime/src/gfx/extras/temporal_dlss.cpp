@@ -237,6 +237,7 @@ public:
         auto* slcb = reinterpret_cast<sl::CommandBuffer*>(cb);
         if (s.tag(*frame, vp, tags, 4, slcb) != sl::Result::eOk) return fail("slSetTagForFrame");
         const sl::BaseStructure* inputs[] = {&vp};
+        nxrt::gfx::cmd_thread_sync();   // Streamline records into the command buffer itself
         const sl::Result er = s.evaluate(sl::kFeatureDLSS, *frame, inputs, 1, slcb);
         if (er != sl::Result::eOk) return fail("slEvaluateFeature", static_cast<int>(er));
         return true;

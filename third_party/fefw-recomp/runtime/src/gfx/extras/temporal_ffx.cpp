@@ -458,6 +458,7 @@ public:
                     static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(f.output.image)), f.render.width,
                     f.render.height, f.out.width, f.out.height);
         }
+        nxrt::gfx::cmd_thread_sync();   // FSR records into the command buffer itself
         const ffxReturnCode_t r = dispatch_(active_ ? active_ : &ctx_, &d.header);
         if (r != FFX_API_RETURN_OK) {
             NXLOG_E(kTag, "ffxDispatch failed (%u): FSR 3 off", r);
