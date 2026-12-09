@@ -697,7 +697,7 @@ struct SnapMap {
     }
 };
 SnapMap g_snap_cache;   // (address ^ size << 40) -> the snapshot made this submission
-SnapMap g_snap_blk;     // host address of a 512 KiB pool block (VB/IB) -> its snapshot this submission (ok false: none)
+SnapMap g_snap_blk;     // host address of a 64 KiB pool block (VB/IB) -> its snapshot this submission (ok false: none)
 SnapMap g_snap_ubo_blk; // host address of a 4 KiB pool page (UBO, NS1 vk_usnap-style low bandwidth) -> its snapshot this submission
 struct SnapBlkMru { uint64_t bkey = 0; BufRef val; uint64_t gen = 0; };
 constexpr size_t kSnapVbMruSlots = 32;
@@ -706,7 +706,14 @@ SnapBlkMru g_snap_mru[kSnapVbMruSlots];
 SnapBlkMru g_snap_ubo_mru[kSnapUboMruSlots];
 int64_t g_st_snap_fill = 0, g_st_snap_bind = 0, g_st_snap_gpuwr = 0, g_st_snap_over = 0, g_st_snap_static = 0, g_st_snap_blocks = 0, g_st_snap_ubo_blocks = 0;
 constexpr uint32_t kSnapRecent = 16;                   // presents: a page the CPU wrote this recently is dynamic
-constexpr uint64_t kSnapBlock = 512ull << 10;          // 512 KiB blocks for dynamic VB/IB (matches kSnapMax so fits_blk is always true)
+// 64 KiB blocks for dynamic VB/IB. They were 512 KiB: XC3 NS2's field then copied 3.9 MiB of blocks a frame for the few ranges
+// inside them that draws read, and 6 MiB more through the exact-size path below for bindings that cross a block boundary or
+// sit in a block with GPU writes in flight - ~60 KiB windows that slide along one buffer, each copied whole (124 a frame).
+// A binding that does not fit one block now takes a span of whole blocks (g_snap_spans), which later bindings inside it share.
+constexpr uint64_t kSnapBlock = 64ull << 10;
+constexpr unsigned kSnapBlockShift = 16;
+struct SnapSpan { const Mirror* m; uint64_t lo, hi; BufRef ref; };      // pool offsets [lo, hi) copied this submission
+std::vector<SnapSpan> g_snap_spans;
 constexpr uint64_t kSnapBlockUbo = 4ull << 10;         // 4 KiB page blocks for UBOs (NS1 vk_usnap-style minimal WC copy bandwidth)
 bool gpu_wr_done(const Mirror& m, uint64_t first, uint64_t last) {   // no page of [first, last] has a GPU write still in flight
     const uint64_t done = completed_serial();
@@ -750,7 +757,31 @@ bool arm_in_budget() {
     return false;
 }
 
+// Bumped whenever a mirror page may have become valid or wanted again, or the set of mirrors changed: note_gpu_write's memo of
+// ranges already noted for the submission being recorded holds only while this stands still.
+std::atomic<uint64_t> g_gw_memo_gen{1};
+// Pages asked for (want bits set) since a memo entry was made: a memo hit clears them again inside its range, as the walk would.
+// Render thread only. A full list ends every memo.
+struct GwWanted { const Mirror* m; uint64_t first, last; };
+constexpr size_t kGwWantedMax = 256;
+GwWanted g_gw_wanted[kGwWantedMax];
+size_t g_gw_wanted_n = 0;
+int g_gw_memo_live = 0;      // memo entries made for the current submission and generation (may be stale: then the list is just not used)
+inline void gw_memo_wanted(const Mirror* m, uint64_t first, uint64_t last) {
+    for (size_t i = g_gw_wanted_n, k = 0; i > 0 && k < 4; --i, ++k) {       // the same uniform pages are bound draw after draw
+        const GwWanted& w = g_gw_wanted[i - 1];
+        if (w.m == m && w.first <= first && last <= w.last) return;
+    }
+    if (g_gw_wanted_n == kGwWantedMax) {
+        g_gw_memo_gen.fetch_add(1, std::memory_order_relaxed);
+        g_gw_wanted_n = 0;
+        g_gw_memo_live = 0;
+        return;
+    }
+    g_gw_wanted[g_gw_wanted_n++] = {m, first, last};
+}
 bool arm_timed(mem::ww::Region* r, uint64_t first, uint64_t count) {
+    g_gw_memo_gen.fetch_add(1, std::memory_order_relaxed);
     const auto t0 = std::chrono::steady_clock::now();
     const bool ok = mem::ww::arm(r, first, count);
     g_arm_spent_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count();
@@ -902,6 +933,7 @@ Mirror* mirror_for(PoolGpu* pg, MemoryPool* mp) {
     m->cap_id = ++g_cap_next_id;
     pg->mirror = m.release();
     g_mirrors.push_back(pg->mirror);
+    g_gw_memo_gen.fetch_add(1, std::memory_order_relaxed);
     return pg->mirror;
 }
 
@@ -1837,6 +1869,7 @@ BufRef resolve_read(uint64_t gpu_address, uint64_t size, int use) {
         return out;
     }
     g_use_host[use % 3]++;
+    if (g_gw_memo_live) gw_memo_wanted(m, first, last);
     bit_set_range(m->want, first, last);
     m->any_want = true;
     ++g_sub_host_binds;
@@ -1851,7 +1884,7 @@ BufRef resolve_read(uint64_t gpu_address, uint64_t size, int use) {
         if (fits_blk) {
             const uint64_t bgen = blk_map.gen;
             mru_slot = is_ubo ? &g_snap_ubo_mru[(bkey >> 12) & (kSnapUboMruSlots - 1)]
-                              : &g_snap_mru[(bkey >> 19) & (kSnapVbMruSlots - 1)];
+                              : &g_snap_mru[(bkey >> kSnapBlockShift) & (kSnapVbMruSlots - 1)];
             if (mru_slot->gen == bgen && mru_slot->bkey == bkey) {
                 if (mru_slot->val.ok) {
                     g_st_snap_bind++;
@@ -1878,7 +1911,7 @@ BufRef resolve_read(uint64_t gpu_address, uint64_t size, int use) {
         for (uint64_t p = first; p <= last && !dynamic; ++p)
             dynamic = m->hot_until[static_cast<size_t>(p)] > now || (m->cpu_wr_at[static_cast<size_t>(p)] && now - m->cpu_wr_at[static_cast<size_t>(p)] <= kSnapRecent);
         if (!dynamic) { g_st_snap_static++; return out; }
-        // 4 KiB page for UBOs, 512 KiB block for dynamic VB/IB (larger VBs fall through to exact-size snapshot below)
+        // 4 KiB page for UBOs, 64 KiB block for dynamic VB/IB (a binding that does not fit one takes a span of blocks, or its exact size, below)
         if (fits_blk && !blk_map.find(bkey)) {
             const uint64_t blen = std::min<uint64_t>(blk_sz, m->pg->size - blk);
             const uint64_t bf = blk / kPageBytes, bl = std::min<uint64_t>((blk + blen - 1) / kPageBytes, m->npages - 1);
@@ -1900,6 +1933,31 @@ BufRef resolve_read(uint64_t gpu_address, uint64_t size, int use) {
                 g_st_snap_bind++;
                 const uint64_t d = poff - blk;
                 return BufRef{stored.buffer, stored.offset + d, stored.avail - d, true, true};
+            }
+        }
+        if (!is_ubo) {     // whole blocks around the range: one copy serves every binding inside it
+            for (size_t i = g_snap_spans.size(), k = 0; i > 0 && k < 64; --i, ++k) {
+                const SnapSpan& sp = g_snap_spans[i - 1];
+                if (sp.m == m && sp.lo <= poff && poff + size <= sp.hi) {
+                    g_st_snap_bind++;
+                    const uint64_t d = poff - sp.lo;
+                    return BufRef{sp.ref.buffer, sp.ref.offset + d, sp.ref.avail - d, true, true};
+                }
+            }
+            const uint64_t slo = poff & ~(kSnapBlock - 1);
+            const uint64_t shi = std::min<uint64_t>((poff + size + kSnapBlock - 1) & ~(kSnapBlock - 1), m->pg->size);
+            const uint64_t sf = slo / kPageBytes, sl = std::min<uint64_t>((shi - 1) / kPageBytes, m->npages - 1);
+            const uint64_t slen = shi - slo;
+            if (shi >= poff + size && gpu_wr_done(*m, sf, sl) && g_snap_used + slen <= kSnapBudget) {
+                UploadAlloc su = g_cur_frame->upload(slen, 256);
+                if (su) {
+                    std::memcpy(su.ptr, m->pg->base + slo, static_cast<size_t>(slen));
+                    g_snap_used += slen;
+                    g_st_snap_bind++;
+                    g_snap_spans.push_back({m, slo, shi, BufRef{su.buffer, su.offset, slen, true, true}});
+                    const uint64_t d = poff - slo;
+                    return BufRef{su.buffer, su.offset + d, slen - d, true, true};
+                }
             }
         }
         if (!gpu_wr_done(*m, first, last)) { g_st_snap_gpuwr++; return out; }
@@ -2035,45 +2093,79 @@ bool note_gpu_write(uint64_t gpu_address, uint64_t size, int use) {
     const uint64_t first = off / kPageBytes, last = std::min<uint64_t>((off + size - 1) / kPageBytes, m.npages - 1);
     g_wr_calls[use % 6]++;
     g_wr_pages[use % 6] += static_cast<int64_t>(last - first + 1);
-    // word by word (page by page this was ~3.5 % of the render thread: draws note their storage buffers, MiBs each; notes/rt.md)
-    const bool stale = mem::ww::any_valid(m.ww, first, last - first + 1);
-    if (stale && !mirror_capture_on()) {
-        // Pages repeatedly invalidated by GPU writes (e.g. per-frame skinning / dynamic storage outputs) cool off via the same
-        // hot-page hold as CPU-written rings, instead of re-arming, barrier-flushing and copying hundreds of KiB every frame forever.
-        const uint32_t now = presents_now();
-        for (uint64_t p = first; p <= last;) {
-            const uint64_t block = std::min<uint64_t>(64, last + 1 - p);
-            if (!mem::ww::any_valid(m.ww, p, block)) { p += block; continue; }
-            for (uint64_t q = p; q < p + block; ++q) {
-                if (!page_valid(m, q)) continue;
-                const size_t i = static_cast<size_t>(q);
-                if (m.copied_at[i] == 0) continue;
-                const bool soon = hot_used_on() && now - m.copied_at[i] <= kHotWindow;
-                if (bit_get(m.used, q) && !soon) {
-                    m.score[i] = 0;
-                    m.backoff[i] = 0;
-                    continue;
+    const uint64_t ser = current_serial();
+    // The walk over pages [a, b]: what a GPU write does to them.
+    auto walk = [&](uint64_t a, uint64_t b) -> bool {
+        // word by word (page by page this was ~3.5 % of the render thread: draws note their storage buffers, MiBs each; notes/rt.md)
+        const bool stale = mem::ww::any_valid(m.ww, a, b - a + 1);
+        if (stale && !mirror_capture_on()) {
+            // Pages repeatedly invalidated by GPU writes (e.g. per-frame skinning / dynamic storage outputs) cool off via the same
+            // hot-page hold as CPU-written rings, instead of re-arming, barrier-flushing and copying hundreds of KiB every frame forever.
+            const uint32_t now = presents_now();
+            for (uint64_t p = a; p <= b;) {
+                const uint64_t block = std::min<uint64_t>(64, b + 1 - p);
+                if (!mem::ww::any_valid(m.ww, p, block)) { p += block; continue; }
+                for (uint64_t q = p; q < p + block; ++q) {
+                    if (!page_valid(m, q)) continue;
+                    const size_t i = static_cast<size_t>(q);
+                    if (m.copied_at[i] == 0) continue;
+                    const bool soon = hot_used_on() && now - m.copied_at[i] <= kHotWindow;
+                    if (bit_get(m.used, q) && !soon) {
+                        m.score[i] = 0;
+                        m.backoff[i] = 0;
+                        continue;
+                    }
+                    if (++m.score[i] >= kHotHits) {
+                        if (m.hot_until[i] <= now) g_st_hot.fetch_add(1, std::memory_order_relaxed);
+                        m.hot_until[i] = now + (kHotHold << m.backoff[i]);
+                        if (m.backoff[i] < kHotMaxShift) ++m.backoff[i];
+                        m.score[i] = 0;
+                    }
                 }
-                if (++m.score[i] >= kHotHits) {
-                    if (m.hot_until[i] <= now) g_st_hot.fetch_add(1, std::memory_order_relaxed);
-                    m.hot_until[i] = now + (kHotHold << m.backoff[i]);
-                    if (m.backoff[i] < kHotMaxShift) ++m.backoff[i];
-                    m.score[i] = 0;
-                }
+                p += block;
             }
-            p += block;
         }
+        mem::ww::invalidate(m.ww, a, b - a + 1);
+        for (uint64_t p = a; p <= b; ++p) m.gpu_wr[static_cast<size_t>(p)] = ser;
+        for (uint64_t p = a; p <= b;) {
+            const uint64_t lo = p & 63, hi = std::min<uint64_t>(64, lo + (b + 1 - p));
+            const uint64_t mask = (hi - lo == 64) ? ~uint64_t{0} : (((uint64_t{1} << (hi - lo)) - 1) << lo);
+            m.want[static_cast<size_t>(p >> 6)] &= ~mask;
+            p += hi - lo;
+        }
+        return stale;
+    };
+    // Pages already walked for the submission being recorded, with no page armed since (g_gw_memo_gen), are invalid, stamped with this
+    // serial and - once the pages asked for since (g_gw_wanted) are dropped again - not wanted: walking them again changes nothing.
+    // XC3 NS2's field binds written storage ranges that each run to the end of an ~100 MiB pool (25 000 pages) to about a hundred
+    // draws a frame, every one from another start; the walks were 8 % of the render thread. Only the pages outside the covered
+    // interval are walked now.
+    struct GwCover { Mirror* m = nullptr; uint64_t serial = 0, gen = 0, first = 0, last = 0; };
+    static GwCover cover[4];
+    const uint64_t gen = g_gw_memo_gen.load(std::memory_order_relaxed);
+    GwCover& c = cover[(reinterpret_cast<uintptr_t>(&m) >> 6) & 3];
+    if (ser && !mirror_capture_on() && c.m == &m && c.serial == ser && c.gen == gen && first <= c.last + 1 && c.first <= last + 1) {
+        bool stale = false;
+        if (first < c.first) stale |= walk(first, c.first - 1);
+        if (last > c.last) stale |= walk(c.last + 1, last);
+        const uint64_t lo = std::max(first, c.first), hi = std::min(last, c.last);
+        for (size_t i = 0; i < g_gw_wanted_n; ++i) {
+            const GwWanted& w = g_gw_wanted[i];
+            if (w.m != &m || w.last < lo || w.first > hi) continue;
+            for (uint64_t q = std::max(w.first, lo), e = std::min(w.last, hi); q <= e; ++q) bit_put(m.want, q, false);
+        }
+        c.first = std::min(c.first, first);
+        c.last = std::max(c.last, last);
+        if (g_gw_memo_live == 1) g_gw_wanted_n = 0;      // the only interval that could need them has dealt with them
+        return stale;
     }
-    mem::ww::invalidate(m.ww, first, last - first + 1);
-    {
-        const uint64_t ser = current_serial();
-        for (uint64_t p = first; p <= last; ++p) m.gpu_wr[static_cast<size_t>(p)] = ser;
-    }
-    for (uint64_t p = first; p <= last;) {
-        const uint64_t lo = p & 63, hi = std::min<uint64_t>(64, lo + (last + 1 - p));
-        const uint64_t mask = (hi - lo == 64) ? ~uint64_t{0} : (((uint64_t{1} << (hi - lo)) - 1) << lo);
-        m.want[static_cast<size_t>(p >> 6)] &= ~mask;
-        p += hi - lo;
+    const bool stale = walk(first, last);
+    if (ser && !mirror_capture_on()) {
+        c = {&m, ser, gen, first, last};
+        int live = 0;
+        for (const GwCover& e : cover) live += (e.m && e.serial == ser && e.gen == gen) ? 1 : 0;
+        if (live == 1) g_gw_wanted_n = 0;       // the first of this submission and generation: nothing older matters
+        g_gw_memo_live = live;
     }
     return stale;
 }
@@ -2083,6 +2175,7 @@ void mirror_end_submit() {
     if (g_sub_host_binds) { g_st_host_binds.fetch_add(g_sub_host_binds, std::memory_order_relaxed); g_sub_host_binds = 0; }
     g_cur_frame = nullptr;
     g_snap_cache.clear();
+    g_snap_spans.clear();
     g_snap_blk.clear();
     g_snap_ubo_blk.clear();
 }
@@ -2103,6 +2196,7 @@ void mirror_begin_submit(Frame& f, bool on) {
     g_cur_frame = &f;
     g_snap_used = 0;
     g_snap_cache.clear();
+    g_snap_spans.clear();
     g_snap_blk.clear();
     g_snap_ubo_blk.clear();
     if (mirror_capture_on()) { mirror_capture_begin(f); return; }
@@ -2110,7 +2204,7 @@ void mirror_begin_submit(Frame& f, bool on) {
         static uint32_t last = 0;
         if (now - last >= 1200 && cpu_snapshot_on()) {
             last = now;
-            NXLOG_I(kTag, "mirror_cpu_snapshot (512KiB-VB+4KiB-UBO): vb_blocks %lld, ubo_blocks %lld, fills %lld runs, binds %lld, static %lld, kept_gpu %lld, over_budget %lld, staging_overflows %llu",
+            NXLOG_I(kTag, "mirror_cpu_snapshot (64KiB-VB+4KiB-UBO): vb_blocks %lld, ubo_blocks %lld, fills %lld runs, binds %lld, static %lld, kept_gpu %lld, over_budget %lld, staging_overflows %llu",
                     (long long)g_st_snap_blocks, (long long)g_st_snap_ubo_blocks, (long long)g_st_snap_fill, (long long)g_st_snap_bind, (long long)g_st_snap_static, (long long)g_st_snap_gpuwr, (long long)g_st_snap_over,
                     static_cast<unsigned long long>(staging_overflow_count()));
         }
@@ -2218,6 +2312,7 @@ void mirror_destroy(PoolGpu* p) {
     out_unregister(m);
     std::unique_lock<std::mutex> cap_lk(g_cap_mu);
     g_mirrors.erase(std::remove(g_mirrors.begin(), g_mirrors.end(), m), g_mirrors.end());
+    g_gw_memo_gen.fetch_add(1, std::memory_order_relaxed);
     if (m->ww) mem::ww::region_destroy(m->ww);
     m->ww = nullptr;
     cap_lk.unlock();

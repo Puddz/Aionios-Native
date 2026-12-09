@@ -1149,6 +1149,26 @@ static bool run_shader_prepare(bool interactive, bool force, const std::string& 
 // xc3_rt.dll). Both are compiled with the same XC2_BUILD_STAMP, so the stub can compare them exactly and refuse.
 extern "C" __declspec(dllexport) const char* xc3_rt_build_stamp() { return XC2_BUILD_STAMP; }
 
+#ifdef XC3_PGO_GENERATE
+// The instrumented build (-DXC3_PGO=generate, xc3/release/CMakeLists.txt): a scripted run ends by being killed, so the
+// profile is written every ten seconds instead of at exit. LLVM_PROFILE_FILE says where; the last complete write counts.
+#include <chrono>
+#include <thread>
+extern "C" int __llvm_profile_write_file(void);
+namespace {
+struct PgoWriter {
+    PgoWriter() {
+        std::thread([] {
+            for (;;) {
+                std::this_thread::sleep_for(std::chrono::seconds(10));
+                __llvm_profile_write_file();
+            }
+        }).detach();
+    }
+} g_pgo_writer;
+}   // namespace
+#endif
+
 extern "C" __declspec(dllexport) int xc3_rt_main(int argc, char **argv) {
 #else
 int main(int argc, char **argv) {

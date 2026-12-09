@@ -214,6 +214,10 @@ public:
     bool note_device_lost(VkResult r, const char* where);
     std::string query_device_fault() const;
     void cmd_checkpoint(VkCommandBuffer cb, const char* tag) const;
+    // The same in two steps, for a caller that marks with the same few tags thousands of times a frame: checkpoint_tag gives the
+    // pointer the driver is handed (it stays valid for the device's life; null when checkpoints are off), cmd_checkpoint_tag records it.
+    const char* checkpoint_tag(const char* tag) const;
+    void cmd_checkpoint_tag(VkCommandBuffer cb, const char* stable) const;
     std::string query_checkpoints() const;
 
     void set_name(VkObjectType type, uint64_t handle, const char* name);     // VK_EXT_debug_utils, no-op without it

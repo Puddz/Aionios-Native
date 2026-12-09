@@ -1331,11 +1331,18 @@ bool ensure_pass(bool depth_ro = false, bool writes = false, bool depth_general 
     (void)last;
     gstamp("pass setup");
     if (device().features().device_diagnostic_checkpoints) {
-        char cp[96];
-        std::snprintf(cp, sizeof cp, "pass %ux%u c%u:%u d:%u", extent.width, extent.height,
-                      S.ncolor, S.ncolor ? static_cast<unsigned>(P.color_fmt[0]) : 0u,
-                      have_depth ? static_cast<unsigned>(P.depth_fmt) : 0u);
-        device().cmd_checkpoint(F->cb, cp);
+        // A frame begins some 400 passes of a dozen kinds: the tag of a kind is formatted and looked up once, not per pass
+        // (snprintf and the device's tag table, under its lock, were 2 % of the render thread).
+        struct CpTag { uint32_t w = 0, h = 0, nc = 0, cf = 0, df = 0; const char* tag = nullptr; };
+        static CpTag tags[64];
+        const uint32_t cf = S.ncolor ? static_cast<uint32_t>(P.color_fmt[0]) : 0u, df = have_depth ? static_cast<uint32_t>(P.depth_fmt) : 0u;
+        CpTag& ct = tags[(extent.width * 31u + extent.height * 131u + S.ncolor * 7u + cf * 13u + df * 17u) & 63u];
+        if (!ct.tag || ct.w != extent.width || ct.h != extent.height || ct.nc != S.ncolor || ct.cf != cf || ct.df != df) {
+            char cp[96];
+            std::snprintf(cp, sizeof cp, "pass %ux%u c%u:%u d:%u", extent.width, extent.height, S.ncolor, cf, df);
+            ct = {extent.width, extent.height, S.ncolor, cf, df, device().checkpoint_tag(cp)};
+        }
+        device().cmd_checkpoint_tag(F->cb, ct.tag);
     }
     vkCmdBeginRendering(F->cb, &ri);
     P.open = true;

@@ -109,7 +109,37 @@ scene forces its hand-back about 35 s later. `xc3/release` refuses to configure 
 `-DNXRT_ALLOW_NO_VORBIS=ON` only for a deliberately silent test build. FFmpeg (the hardware film decoders) is found
 through `NXRT_FFMPEG_DIR`; without it the build warns and decodes films on the CPU.
 
-### 4.3 shaders
+### 4.3 profile-guided build
+
+`xc3_rt.dll` is linked with ThinLTO and, when `xc3/release/pgo/xc3_rt.profdata` is there and the compiler can read it,
+optimised with that profile (`XC3_PGO=auto`, the default; the configure step prints `xc3 PGO: ...`). The profile is a
+table of how often this project's own functions and branches ran in the field. It holds nothing of the game. The
+render thread replays about 2,100 draws a frame through code with no single hot spot, and the profile is worth about
+0.4 ms of its 5.3 ms a frame.
+
+A profile made from older sources still works: a function that changed since is compiled without one. Make a new one
+after a larger change to `runtime/src/gfx/nvn`, or after moving to a newer LLVM major version (an older LLVM cannot
+read a newer profile; `xc3_rt.profdata.llvm` holds the version that wrote it):
+
+```powershell
+cmake xc3\build\release\dll -DXC3_PGO=generate          # an instrumented DLL, about three times slower
+.\tools\build\build-release.ps1 -SkipExe -SkipHarness -SkipPython
+# copy xc3_rt.dll into an install (runtime\ and recompdata\bin\), then a run in the field:
+python tools\tests\render_bench.py --install <install folder> --seconds 150 --after 100 --env LLVM_PROFILE_FILE=<folder>\xc3.profraw
+llvm-profdata merge --sparse -o xc3\release\pgo\xc3_rt.profdata <folder>\xc3.profraw
+cmake xc3\build\release\dll -DXC3_PGO=auto
+.\tools\build\build-release.ps1 -SkipExe -SkipHarness -SkipPython
+```
+
+The instrumented DLL writes its counters every ten seconds, because a scripted run is ended, not closed.
+`-DXC3_PGO=off` and `-DXC3_LTO=OFF` build without either.
+
+`tools/tests/render_bench.py` measures the result: it starts an install headless at 2560x1440 with DLSS Balanced and
+a 144 fps cap, loads the newest save and reports the `replay` time of the `hitch: per frame` log line, the render
+thread's CPU time per frame. In Everblight Plain (the save of a bug report, `xc3_setup.py load-report`) on a
+Ryzen 7 7800X3D with an RTX 4090 it read 6.6 ms before v0.1.11 and 4.8 ms with it.
+
+### 4.4 shaders
 
 The translated cache is SPIR-V keyed by shader hash, built from the game's own archives: `bf3.ard` and the four DLC
 archives in add-on `010074F013263009`. The developer profile reads it from `xc3\build\boot\shader_cache\spirv`.

@@ -1440,8 +1440,8 @@ std::string Device::query_device_fault() const {
     return impl_->fault_text;
 }
 
-void Device::cmd_checkpoint(VkCommandBuffer cb, const char* tag) const {
-    if (!impl_ || !features_.device_diagnostic_checkpoints || !vkCmdSetCheckpointNV || !cb || !tag || !*tag || device_lost()) return;
+const char* Device::checkpoint_tag(const char* tag) const {
+    if (!impl_ || !features_.device_diagnostic_checkpoints || !vkCmdSetCheckpointNV || !tag || !*tag) return nullptr;
     const char* stable = nullptr;
     {
         std::lock_guard<std::mutex> lk(impl_->cp_mu);
@@ -1458,7 +1458,17 @@ void Device::cmd_checkpoint(VkCommandBuffer cb, const char* tag) const {
             stable = "<checkpoint-cap>";
         }
     }
+    return stable;
+}
+
+void Device::cmd_checkpoint_tag(VkCommandBuffer cb, const char* stable) const {
+    if (!stable || !cb || device_lost()) return;
     vkCmdSetCheckpointNV(cb, stable);
+}
+
+void Device::cmd_checkpoint(VkCommandBuffer cb, const char* tag) const {
+    if (!cb || device_lost()) return;
+    if (const char* stable = checkpoint_tag(tag)) vkCmdSetCheckpointNV(cb, stable);
 }
 
 std::string Device::query_checkpoints() const {

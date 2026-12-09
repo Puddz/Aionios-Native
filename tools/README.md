@@ -63,3 +63,10 @@ settings files back. Example:
 ```powershell
 python tools/tests/settings_smoke.py --install <install folder> --set fps_limit=30 --expect "frame cap 30"
 ```
+
+`tests/render_bench.py` measures the render thread's CPU time per frame in the field with the same machinery, and can
+write pictures of fixed frames to compare two builds (`docs/BUILD.md`, "profile-guided build"):
+
+```powershell
+python tools/tests/render_bench.py --install <install folder> --runs 3 --target 5.0
+```

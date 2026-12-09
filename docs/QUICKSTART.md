@@ -65,7 +65,7 @@ refuses to produce a DLL without libvorbis.
 
 ## 5. Shaders, then play
 
-Build the shader cache from `bf3.ard` and the DLC archives ([BUILD.md, section 4.3](BUILD.md#43-shaders)), then:
+Build the shader cache from `bf3.ard` and the DLC archives ([BUILD.md, section 4.4](BUILD.md#44-shaders)), then:
 
 ```powershell
 .\tools\run\play.ps1 -Profile xc3dev

@@ -43,6 +43,63 @@ foreach(_dir "${XC3_ROOT}" "${CMAKE_BINARY_DIR}" "$ENV{USERPROFILE}")
     endif()
 endforeach()
 
+# Link-time optimisation (ThinLTO through lld-link). The replay of the game's command lists is thousands of calls a frame into
+# small helpers that live in other translation units (texture and pool lookups); only the linker can inline those. Measured at
+# the bench place of tools/tests/render_bench.py: 0.2 ms less on the render thread per frame. -DXC3_LTO=OFF for a faster link.
+option(XC3_LTO "Build xc3_rt.dll with link-time optimisation" ON)
+if(XC3_LTO)
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+endif()
+# Profile-guided optimisation (docs/BUILD.md "Profile-guided build"). The replay is branchy code with no single hot spot;
+# with the profile of a run in the field the compiler lays it out for the branches that are taken: 0.4 ms less per frame.
+#   -DXC3_PGO=auto       (default) use xc3/release/pgo/xc3_rt.profdata when this compiler can read it, else build without
+#   -DXC3_PGO=use        the same, but fail when the profile cannot be used
+#   -DXC3_PGO=generate   an instrumented DLL; a run of it writes the .profraw that LLVM_PROFILE_FILE names
+#   -DXC3_PGO=off        no profile
+# The profile holds execution counts of this project's own functions, nothing of the game. A profile written by a newer
+# LLVM cannot be read by an older one: pgo/xc3_rt.profdata.llvm holds the major version of the one that wrote it.
+set(XC3_PGO "auto" CACHE STRING "Profile-guided optimisation of xc3_rt.dll: auto, use, generate or off")
+set(XC3_PGO_PROFILE "${CMAKE_CURRENT_SOURCE_DIR}/pgo/xc3_rt.profdata" CACHE FILEPATH "The merged profile XC3_PGO=use reads")
+set(_pgo_use OFF)
+if(XC3_PGO STREQUAL "use" OR XC3_PGO STREQUAL "auto")
+    set(_pgo_why "")
+    if(NOT EXISTS "${XC3_PGO_PROFILE}")
+        set(_pgo_why "there is no profile at ${XC3_PGO_PROFILE}")
+    elseif(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+        set(_pgo_why "the compiler is not Clang")
+    elseif(EXISTS "${XC3_PGO_PROFILE}.llvm")
+        file(STRINGS "${XC3_PGO_PROFILE}.llvm" _pgo_llvm LIMIT_COUNT 1)
+        if(CMAKE_CXX_COMPILER_VERSION VERSION_LESS "${_pgo_llvm}")
+            set(_pgo_why "the profile was written by LLVM ${_pgo_llvm}, this is ${CMAKE_CXX_COMPILER_VERSION}")
+        endif()
+    endif()
+    if(NOT _pgo_why)
+        set(_pgo_use ON)
+    elseif(XC3_PGO STREQUAL "use")
+        message(FATAL_ERROR "XC3_PGO=use, but ${_pgo_why}")
+    else()
+        message(STATUS "xc3 PGO: off (${_pgo_why})")
+    endif()
+endif()
+# A profile names a static function "<source file>;<function>". With the full path that is the builder's folder, in a
+# file that is checked in, and a checkout elsewhere would not find its functions. The file's own name is enough.
+if(XC3_PGO STREQUAL "generate" OR _pgo_use)
+    add_compile_options(/clang:-mllvm /clang:-static-func-full-module-prefix=false)
+endif()
+if(XC3_PGO STREQUAL "generate")
+    execute_process(COMMAND "${CMAKE_CXX_COMPILER}" /clang:-print-resource-dir OUTPUT_VARIABLE _clang_res OUTPUT_STRIP_TRAILING_WHITESPACE)
+    add_compile_options(/clang:-fprofile-generate)
+    add_compile_definitions(XC3_PGO_GENERATE)      # xc3_boot.cpp then writes the profile every ten seconds
+    link_directories("${_clang_res}/lib/windows")
+    link_libraries(clang_rt.profile-x86_64.lib)
+    message(STATUS "xc3 PGO: instrumented build")
+elseif(_pgo_use)
+    file(TO_CMAKE_PATH "${XC3_PGO_PROFILE}" _pgo_fwd)
+    # A function changed since the profile was made is compiled without one; that is not worth a warning per function.
+    add_compile_options("/clang:-fprofile-use=${_pgo_fwd}" -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date -Wno-backend-plugin)
+    message(STATUS "xc3 PGO: optimising with ${XC3_PGO_PROFILE}")
+endif()
+
 set(NXRT_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(NXRT_BUILD_GFX ON CACHE BOOL "" FORCE)
 set(NXRT_BUILD_GAMES ON CACHE BOOL "" FORCE)
