@@ -340,6 +340,19 @@ $('import-save').addEventListener('click', async () => {
     toast(String(e), true);
   }
 });
+$('bug-report').addEventListener('click', async () => {
+  const b = $('bug-report');
+  b.disabled = true;
+  try {
+    const line = await invoke('bug_report', { note: $('report-note').value });
+    toast('Report made: ' + line);
+    $('report-note').value = '';
+  } catch (e) {
+    toast(String(e), true);
+  } finally {
+    b.disabled = false;
+  }
+});
 for (const b of document.querySelectorAll('[data-open]')) {
   b.addEventListener('click', () => invoke('open_folder', { which: b.dataset.open }).catch((e) => toast(String(e), true)));
 }

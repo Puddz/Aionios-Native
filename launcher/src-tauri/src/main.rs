@@ -411,8 +411,49 @@ async fn import_save(app: AppHandle, st: State<'_, AppState>) -> Result<String, 
     saves::import(&st.paths.data, &src)
 }
 
+/// Runs the engine's `report`: one zip with the saves, the settings, the last logs, crash reports and F8 marks.
+fn make_report(p: &Paths, note: &str) -> Result<String, String> {
+    if !p.python().is_file() || !p.engine().is_file() {
+        return Err("this folder is not a complete Aionios Native release".into());
+    }
+    let mut extra = Vec::new();
+    if !note.is_empty() {
+        extra.push("--note".to_string());
+        extra.push(note.to_string());
+    }
+    let mut c = p.engine_cmd("report", &extra);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let out = c.stdin(Stdio::null()).output().map_err(|e| format!("could not start the setup engine: {e}"))?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    match text.lines().rev().find_map(|l| l.strip_prefix("report: ")) {
+        Some(l) => Ok(l.to_string()),
+        None => Err(format!("no report was made: {}", String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or("the engine said nothing"))),
+    }
+}
+
+/// Makes the report and shows it in Explorer. Works while the game runs (the files are read, nothing is changed).
+#[tauri::command]
+async fn bug_report(st: State<'_, AppState>, note: String) -> Result<String, String> {
+    let line = make_report(&st.paths, note.trim())?;
+    let zip = line.split(" (").next().unwrap_or(&line).to_string();
+    let _ = Command::new("explorer").arg(format!("/select,{zip}")).spawn();
+    Ok(line)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--bug-report") {
+        attach_parent_console();
+        let data = args.iter().position(|a| a == "--data").and_then(|i| args.get(i + 1)).map(PathBuf::from);
+        match make_report(&Paths::new(data), "") {
+            Ok(l) => { println!("report: {l}"); std::process::exit(0) }
+            Err(e) => { println!("error: {e}"); std::process::exit(1) }
+        }
+    }
     if args.iter().any(|a| a == "--prepare" || a == "--play" || a == "--shaders") {
         run_cli(&args);
     }
@@ -438,6 +479,7 @@ fn main() {
             set_setting,
             dynamic_choices,
             import_save,
+            bug_report,
             list_mods,
             set_mod_enabled
         ])

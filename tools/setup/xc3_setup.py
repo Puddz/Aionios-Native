@@ -1025,6 +1025,128 @@ def cmd_status(a):
     return EXIT_OK
 
 
+# ---- bug reports ----------------------------------------------------------------------------------------------------
+# A recompiled game cannot be frozen and thawed like an emulated one (its threads live in host stacks and its graphics
+# objects in the driver), so what travels instead is everything needed to stand in the same place again: the saves, the
+# settings, the last runs' logs, crash and freeze reports, and what F8 marked in the game (a screenshot and every
+# thread's state). `report` packs that into one zip; `load-report` puts a zip's saves and settings into a data folder.
+
+REPORT_TEXT = (".log", ".txt", ".ini", ".json")
+
+
+def _scrub(text, L):
+    """The install folder and the Windows profile name say who made the report; neither helps find a bug."""
+    subs = [(str(L.data), "<data>"), (str(L.app), "<app>")]
+    home = os.environ.get("USERPROFILE") or ""
+    if home:
+        subs.append((home, "<home>"))
+    user = os.environ.get("USERNAME") or ""
+    for old, new in subs:
+        for form in {old, old.replace("\\", "/"), old.replace("\\", "\\\\")}:
+            if len(form) > 3:
+                text = re.sub(re.escape(form), lambda m: new, text, flags=re.I)
+    if len(user) > 2:
+        text = re.sub(r"(?i)(\\\\?|/)Users(\\\\?|/)" + re.escape(user), r"\1Users\2<user>", text)
+    return text
+
+
+def cmd_report(a):
+    import zipfile
+    L = Layout(a)
+    out_dir = L.data / "reports"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    out = Path(a.out) if a.out else out_dir / ("Aionios-report-%s.zip" % stamp)
+    files = []                                      # (path on disk, name in the zip)
+    if L.logs.is_dir():
+        for f in sorted(L.logs.glob("play-*.log"))[-3:]:
+            files.append((f, "logs/" + f.name))
+        if (L.logs / "setup.log").is_file():
+            files.append((L.logs / "setup.log", "logs/setup.log"))
+    for d in (L.data, L.bin):                       # crash, freeze and device-lost reports the runtime wrote
+        for f in sorted(d.glob("xc3_boot_*.txt")):
+            files.append((f, "reports/" + f.name))
+    for name in ("nxrt.ini", "controls.ini"):
+        if (L.data / name).is_file():
+            files.append((L.data / name, "settings/" + name))
+    if L.save.is_dir():
+        for f in sorted(L.save.rglob("*")):
+            rel = f.relative_to(L.save)
+            if f.is_file() and not rel.parts[0].startswith("backup-"):
+                files.append((f, "save/" + rel.as_posix()))
+    marks = out_dir / "marks"
+    if marks.is_dir():
+        for f in sorted(marks.iterdir())[-24:]:     # the last dozen F8 marks (a picture and a text each)
+            if f.is_file():
+                files.append((f, "marks/" + f.name))
+    version = "?"
+    try:
+        version = (L.app / "version.txt").read_text(encoding="ascii").strip() or "?"
+    except (OSError, ValueError):
+        pass
+    state = L.load_state()
+    info = ["Aionios Native bug report", "made: " + time.strftime("%Y-%m-%d %H:%M:%S"), "version: %s" % version,
+            "game build: %s" % state.get("game", {}).get("key", {}).get("build_id", "?"),
+            "cpu level: %s" % state.get("cpu", "?"), "", "what is inside:"]
+    info += ["  " + n for _, n in files]
+    if a.note:
+        info += ["", "note from the player:", a.note]
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        z.writestr("report.txt", "\n".join(info) + "\n")
+        for f, name in files:
+            try:
+                if f.suffix.lower() in REPORT_TEXT:
+                    z.writestr(name, _scrub(f.read_text(encoding="utf-8", errors="replace"), L))
+                else:
+                    z.write(f, name)
+            except OSError as e:
+                z.writestr(name + ".missing.txt", "could not be read: %s\n" % e.__class__.__name__)
+    print("report: %s (%d files, %.1f MB)" % (out, len(files), out.stat().st_size / 1e6), flush=True)
+    return EXIT_OK
+
+
+def cmd_load_report(a):
+    """Puts a report's saves and settings into this data folder; what was there goes to reports/before-<time>."""
+    import zipfile
+    L = Layout(a)
+    if not zipfile.is_zipfile(a.zip):
+        print("error: not a zip file: %s" % a.zip, flush=True)
+        return EXIT_INPUT
+    keep = L.data / "reports" / ("before-%s" % time.strftime("%Y%m%d-%H%M%S"))
+    keep.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(a.zip) as z:
+        names = [n for n in z.namelist() if not n.endswith("/")]
+        if "report.txt" not in names:
+            print("error: not an Aionios Native bug report (no report.txt)", flush=True)
+            return EXIT_INPUT
+        if L.save.is_dir():
+            shutil.move(str(L.save), str(keep / "save"))
+        n_save = n_set = 0
+        for n in names:
+            parts = Path(n).parts
+            if ".." in parts or Path(n).is_absolute():
+                continue
+            if parts[0] == "save":
+                dst = L.save.joinpath(*parts[1:])
+                n_save += 1
+            elif parts[0] == "settings" and len(parts) == 2 and parts[1] in ("nxrt.ini", "controls.ini") and not a.keep_settings:
+                dst = L.data / parts[1]
+                if dst.is_file():
+                    shutil.copy2(dst, keep / parts[1])
+                n_set += 1
+            else:
+                continue
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            data = z.read(n)
+            if parts[0] == "settings":              # the report's <data>/<app> placeholders become this install's folders
+                data = data.decode("utf-8", "replace").replace("<data>", str(L.data)).replace("<app>", str(L.app)).encode("utf-8")
+            dst.write_bytes(data)
+        print(z.read("report.txt").decode("utf-8", "replace"), flush=True)
+    print("loaded: %d save file(s), %d settings file(s); what was here is in %s" % (n_save, n_set, keep), flush=True)
+    return EXIT_OK
+
+
+
 def cmd_emit_env(a):
     for k in sorted(GAME_ENV):
         print("%s=%s" % (k, GAME_ENV[k]))
@@ -1058,11 +1180,19 @@ def main(argv=None):
     common(p)
     p = sub.add_parser("dlss", help="download NVIDIA's DLSS DLLs (from NVIDIA's own release) into the data folder")
     common(p)
+    p = sub.add_parser("report", help="pack saves, settings, logs and F8 marks into one zip for a bug report")
+    common(p)
+    p.add_argument("--out", help="the zip to write (default: <data>/reports/Aionios-report-<time>.zip)")
+    p.add_argument("--note", default="", help="what went wrong, in the player's words")
+    p = sub.add_parser("load-report", help="put a bug report's saves and settings into this data folder")
+    common(p)
+    p.add_argument("zip")
+    p.add_argument("--keep-settings", action="store_true", help="take the saves only")
     sub.add_parser("emit-env")
     # RecompLauncher passes --game={input:game} as one argument; argparse already accepts that form.
     a = ap.parse_args(argv)
     return {"prepare": cmd_prepare, "play": cmd_play, "shaders": cmd_shaders, "status": cmd_status,
-            "dlss": cmd_dlss, "emit-env": cmd_emit_env}[a.cmd](a)
+            "dlss": cmd_dlss, "emit-env": cmd_emit_env, "report": cmd_report, "load-report": cmd_load_report}[a.cmd](a)
 
 
 if __name__ == "__main__":

@@ -404,6 +404,25 @@ nxrt::gfx::Renderer *g_renderer = nullptr;   // for the F12 screenshot hotkey
 //   gamepad   platform::gamepad_poll (SDL's cached pad state, refreshed here with SDL_UpdateGamepads)
 // XC2_PRESS presses stay on top of it, so a scripted run and a human can drive one process. XC2_NO_INPUT=1 turns the
 // live part off (a scripted run that must not see the keyboard).
+// F8 (or MARK@<seconds> in XC2_PRESS, for runs without a keyboard; any thread): the next presented frame and every thread's state go into
+// reports/marks, and the log gets a line to find the moment by.
+void bug_mark() {
+    CreateDirectoryA("reports", nullptr);
+    CreateDirectoryA("reports/marks", nullptr);
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    char base[96];
+    std::snprintf(base, sizeof base, "reports/marks/mark-%04u%02u%02u-%02u%02u%02u", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+    const std::string png = std::string(base) + ".png", txt = std::string(base) + ".txt";
+    if (g_renderer) g_renderer->request_screenshot(png.c_str());
+    if (FILE* f = std::fopen(txt.c_str(), "wb")) {
+        const std::string dump = nxrt::diag_thread_dump();
+        std::fwrite(dump.data(), 1, dump.size(), f);
+        std::fclose(f);
+    }
+    NXLOG_I("input", "F8: BUG MARK %s (screenshot and thread states)", base);
+}
+
 void route_record(const nxrt::hid::InputSnapshot &s);   // XC2_ROUTE_OUT (see "replay routes" below)
 
 class LiveInput final : public nxrt::hid::ManualInputSource {
@@ -654,6 +673,14 @@ void LiveInput::live(nxrt::hid::InputSnapshot &out) {
             CreateDirectoryA("shots_manual", nullptr);
             g_renderer->request_screenshot(path);
             if (--f12_left == 0) NXLOG_I("input", "F12: %u screenshots written", shots);
+        }
+        // F8: mark a bug. The next presented frame and every thread's state go into reports/marks (the launcher's "Make a bug
+        // report" packs them with the saves, the settings and the logs), and the log gets a line to find the moment by.
+        {
+            static bool f8_was_down = false;
+            const bool f8 = down(VK_F8) || tapped(VK_F8);
+            if (f8 && !f8_was_down) bug_mark();
+            f8_was_down = f8;
         }
         // F9 or Ctrl+F11: trace the next presented frame (plain F11 is fullscreen toggle in play mode).
         const bool trace_key = (down(VK_F9) || tapped(VK_F9)) || (down(VK_CONTROL) && (down(VK_F11) || tapped(VK_F11)));
@@ -1336,6 +1363,11 @@ int main(int argc, char **argv) {
                 std::string item = spec.substr(i, j - i);
                 i = j + 1;
                 if (item.empty()) continue;
+                if (item.rfind("MARK@", 0) == 0) {   // a bug mark at that second, as F8 makes
+                    const double at_s = std::atof(item.c_str() + 5);
+                    std::thread([at_s] { std::this_thread::sleep_for(std::chrono::duration<double>(at_s)); bug_mark(); }).detach();
+                    continue;
+                }
                 const size_t at = item.find_first_of("@#");
                 if (at == std::string::npos) continue;
                 const std::string name = item.substr(0, at);

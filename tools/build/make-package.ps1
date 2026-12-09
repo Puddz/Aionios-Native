@@ -86,6 +86,7 @@ Copy-Item $Launcher (Join-Path $dst 'Aionios.exe')
 if ($LASTEXITCODE -ne 0) { throw 'launcher\recomplauncher.json is out of date: run tools\build\build-launcher.ps1' }
 Copy-Item (Join-Path $repo 'launcher\recomplauncher.json') $dst
 Copy-Item (Join-Path $repo 'tools\build\PACKAGE-README.txt') (Join-Path $dst 'README.txt')
+Set-Content -Path (Join-Path $dst 'version.txt') -Value $version -Encoding ascii   # read by the engine's bug report
 
 # ---- engine ----------------------------------------------------------------------------------------------------
 $eng = Join-Path $dst 'engine'
