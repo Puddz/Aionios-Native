@@ -1524,16 +1524,24 @@ int main(int argc, char **argv) {
     // culling frustum take their aspect from (0x710143c230, the graphics device's width getter) are raised to the
     // display's ratio, so the 3D scene is drawn horizontally squeezed, and the presented frame is stretched to the
     // window (keep_aspect off), which undoes the squeeze: more of the world at the sides, nothing distorted. Markers
-    // stay on what they mark. The HUD is laid out for 16:9 and is stretched with the picture.
+    // stay on what they mark. The HUD is laid out for 16:9: [xc3] hud says whether it keeps that shape or is stretched.
     {
         const std::string asp = nxrt::config_get_str("xc3", "aspect", "16:9");
         double ratio = 16.0 / 9.0;
         if (asp == "21:9") ratio = 64.0 / 27.0;        // 2560x1080, 3440x1440 (43:18) is within 1 %
         else if (asp == "32:9") ratio = 32.0 / 9.0;
         static double s_k = 1.0;
+        static bool s_hud_fit = false;
         s_k = ratio / (16.0 / 9.0);
         if (s_k > 1.01) {
             NXLOG_I("xc3", "ultrawide %s: the 3D view is %.4f wide, presented stretched", asp.c_str(), ratio);
+            // [xc3] hud = fit (default): the HUD is drawn narrower by the same factor, so the stretch leaves it at its 16:9 shape in
+            // the middle of the screen. stretch: it fills the screen, distorted.
+            if (nxrt::config_get_str("xc3", "hud", "fit") != "stretch") {
+                s_hud_fit = true;
+                nxrt::gfx::tuning().ui_squeeze.store(static_cast<float>(s_k));
+                NXLOG_I("xc3", "ultrawide: the HUD keeps its 16:9 shape (drawn %.4f narrower before the stretch)", s_k);
+            }
             nxrt::hook_add_mid(g_main_base + 0xfcd1a8, [](Ctx* c, uint64_t, void*) -> int {
                 static bool stretched = false;
                 if (!stretched) { stretched = true; nxrt::nvn::set_keep_aspect(false); }
@@ -1546,6 +1554,9 @@ int main(int argc, char **argv) {
             nxrt::hook_add_entry(g_main_base + 0x143c230, [](Ctx* c, uint64_t, void*) -> int {
                 const uint64_t dev = *reinterpret_cast<const uint64_t*>(g_main_base + 0x1b40b20);
                 if (!dev) return 0;
+                // The HUD's world-to-screen conversion (markers, name plates; its call returns to 0x7101476200) keeps the real width when
+                // the HUD is narrowed: its 16:9 answer, narrowed with the rest of the HUD, lands on the squeezed 3D point.
+                if (s_hud_fit && c->x[30] == g_main_base + 0x1476200) return 0;
                 const uint64_t fn = *reinterpret_cast<const uint64_t*>(*reinterpret_cast<const uint64_t*>(dev) + 0xb0);
                 const uint64_t lr = c->x[30], sp = c->x[31];
                 c->x[0] = dev;

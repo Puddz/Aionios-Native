@@ -23,6 +23,9 @@ void prewarm_hwdec_async();
 struct Tuning {
     std::atomic<int> anisotropy{0};        // 0 = what the game's samplers ask for; 2, 4, 8, 16 = at least this much on every filtering sampler
     std::atomic<float> lod_bias{0.0f};     // added to the LOD bias of every sampler (negative = sharper)
+    // > 1: the game module presents an anamorphic picture (a wider view squeezed into the 16:9 window texture and stretched at present).
+    // The UI drawn into the window texture is then narrowed by this factor about the centre, so the stretch leaves it undistorted.
+    std::atomic<float> ui_squeeze{1.0f};
     std::atomic<float> upscale_lod_bias{0.0f};   // automatic negative mip bias from temporal upscaler (material samplers only, issue #79)
     std::atomic<float> render_scale{0.0f};  // the NVN back end's resolution scale from the game's play settings ([display] render_scale); 0 = not set
     std::atomic<bool> game_handles_render_quality{false};   // true when the game module implements [upscale] render_quality in-engine; NVN stays 1.0x

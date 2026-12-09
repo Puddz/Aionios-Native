@@ -31,6 +31,8 @@ void hudless_note_scene_drawn();
 bool hudless_scene_drawn_this_frame();
 bool hudless_pillarbox_cleared();
 void hudless_mark_pillarbox_cleared();
+bool hudless_ui_started();        // gfx::tuning().ui_squeeze: the frame's UI draws have begun
+void hudless_mark_ui_started();
 void hudless_capture(Frame& f, Texture* t);
 bool hudless_failed_this_frame();     // a capture of this frame failed (no copy, and no later draw of the frame is tried)
 uint64_t hudless_capture_count();     // copies made so far

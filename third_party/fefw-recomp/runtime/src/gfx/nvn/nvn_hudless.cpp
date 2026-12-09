@@ -23,6 +23,7 @@ struct State {
     bool frame_failed = false;         // a capture failed this frame: no other draw of it is copied
     bool failed = false;               // the copy image could not be made: no more captures for want_always
     bool scene_drawn = false;          // true once the 3D scene upscaler wrote the window target this frame
+    bool ui_started = false;           // a blended draw into the window texture was seen this frame (the UI has begun)
     bool pillarbox_cleared = false;    // true once left/right ultrawide strips were cleared this frame
     uint64_t captures = 0;
 };
@@ -108,6 +109,8 @@ void hudless_note_scene_drawn() { st().scene_drawn = true; }
 bool hudless_scene_drawn_this_frame() { return st().scene_drawn; }
 bool hudless_pillarbox_cleared() { return st().pillarbox_cleared; }
 void hudless_mark_pillarbox_cleared() { st().pillarbox_cleared = true; }
+bool hudless_ui_started() { return st().ui_started; }
+void hudless_mark_ui_started() { st().ui_started = true; }
 
 void hudless_capture(Frame& f, Texture* t) {
     State& s = st();
@@ -157,6 +160,7 @@ void hudless_end_present(Window* w, bool again) {
     if (!again) {
         s.scene_drawn = false;
         s.pillarbox_cleared = false;
+        s.ui_started = false;
     }
     s.captured = nullptr;
     s.want_frame = false;

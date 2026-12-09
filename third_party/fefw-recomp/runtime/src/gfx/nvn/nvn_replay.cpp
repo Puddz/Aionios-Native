@@ -1379,6 +1379,45 @@ bool want_ultrawide_center_ui() {
     return !is_ultrawide_fullscreen_fill();
 }
 
+// gfx::tuning().ui_squeeze: this draw belongs to the UI of an anamorphic picture. The scene reaches the window texture unblended; the UI
+// starts with the frame's first blended draw into it.
+struct CurDraw { uint32_t mode = 0, first = 0, count = 0; bool indexed = false; };
+CurDraw g_cur_draw;   // the draw being set up (ui_squeeze_now looks at its corners)
+float ui_squeeze_now() {
+    const float k = gfx::tuning().ui_squeeze.load(std::memory_order_relaxed);
+    if (k <= 1.01f || P.ncolor != 1 || !hudless_is_window_texture(P.color[0].tex)) return 1.0f;
+    if ((S.color.blend_enable_mask & 1u) != 0) hudless_mark_ui_started();
+    if (!hudless_ui_started()) return 1.0f;
+    // A piece that spans the whole width (a fade, a tint, a backdrop) keeps the whole width: narrowed, it would leave the sides of the
+    // picture untouched. The UI draws one quad at a time whose corners go through a 2D transform at the head of the vertex stage's
+    // uniform block 0 (x' = m0 x + m1 y + m3), so the width it covers can be read here.
+    if ((g_cur_draw.count == 4 || g_cur_draw.count == 6) && S.attr_count) {
+        const VertexAttribInfo& at = S.attr[0];
+        const GState::Bind& ub = S.ubo[kVertex][0];
+        if ((at.format == 0x16 || at.format == 0x22) && at.stream >= 0 && at.stream < 16 && ub.addr && ub.size >= 32) {
+            const VertexStreamInfo& si = S.stream[at.stream];
+            const GState::Bind& vb = S.vtx[at.stream];
+            const uint8_t* base = vb.addr ? static_cast<const uint8_t*>(host_ptr(vb.addr)) : nullptr;
+            const uint8_t* mp = static_cast<const uint8_t*>(host_ptr(ub.addr));
+            if (base && mp && !si.divisor && si.stride >= at.relative_offset + 8) {
+                float m[4];
+                std::memcpy(m, mp, sizeof m);
+                float lo = 1e9f, hi = -1e9f;
+                for (uint32_t j = 0; j < 4; ++j) {
+                    float v[2];
+                    std::memcpy(v, base + uint64_t(g_cur_draw.first + j) * static_cast<uint64_t>(si.stride) + at.relative_offset, sizeof v);
+                    const float x = m[0] * v[0] + m[1] * v[1] + m[3];
+                    lo = std::min(lo, x);
+                    hi = std::max(hi, x);
+                }
+                if (lo <= -0.98f && hi >= 0.98f) return 1.0f;   // NaN corners fall through to the narrowed case
+            }
+        }
+    }
+    return k;
+}
+float g_vp_squeeze = 1.0f;
+
 void set_viewports_and_scissors() {
     VkCommandBuffer cb = F->cb;
     VkViewport vp[16];
@@ -1392,6 +1431,8 @@ void set_viewports_and_scissors() {
     const bool is_uw_window = ((is_wide || is_tall) && P.ncolor == 1 && hudless_is_window_texture(P.color[0].tex));
     const bool center_ui = is_uw_window && !is_ultrawide_fullscreen_fill();
     g_vp_centered = center_ui;
+    const float squeeze = ui_squeeze_now();
+    g_vp_squeeze = squeeze;
     const float uw_base_w = static_cast<float>(gvi.base_w);
     const float uw_base_h = static_cast<float>(gvi.base_h);
     const float uw_ui_w = is_wide ? (uw_base_h * (16.0f / 9.0f)) : uw_base_w;
@@ -1486,6 +1527,10 @@ void set_viewports_and_scissors() {
                 }
             }
         }
+        if (squeeze > 1.0f) {
+            x = static_cast<float>(P.extent.width) * (1.0f - 1.0f / squeeze) * 0.5f + x / squeeze;
+            w /= squeeze;
+        }
         // Upper-left origin: window y is the image row from the top and NDC +y is the top edge of the rectangle (negative height).
         // Lower-left origin (the GL convention): window y 0 is memory row 0 and NDC -y is the first row, so no flip.
         const bool lower_left = S.window_origin == NVN_WINDOW_ORIGIN_MODE_LOWER_LEFT;
@@ -1501,6 +1546,13 @@ void set_viewports_and_scissors() {
                            : VkViewport{x, y + h, w, -h, S.dr[i][0], S.dr[i][1] == 0.0f && S.dr[i][0] == 0.0f ? 1.0f : S.dr[i][1]};
         if (i < S.nsc) {
             sc[i] = scissor_rect(S.sc[i]);
+            if (squeeze > 1.0f) {
+                const float pad = static_cast<float>(P.extent.width) * (1.0f - 1.0f / squeeze) * 0.5f;
+                const int32_t x0 = static_cast<int32_t>(std::floor(pad + static_cast<float>(sc[i].offset.x) / squeeze));
+                const int32_t x1 = static_cast<int32_t>(std::ceil(pad + static_cast<float>(sc[i].offset.x + static_cast<int32_t>(sc[i].extent.width)) / squeeze));
+                sc[i].offset.x = std::max<int32_t>(0, x0);
+                sc[i].extent.width = static_cast<uint32_t>(std::max<int32_t>(0, std::min<int32_t>(x1, static_cast<int32_t>(P.extent.width)) - sc[i].offset.x));
+            }
             if (center_ui) {
                 const int32_t pad_x_px = std::max<int32_t>(0, static_cast<int32_t>(std::lround(uw_pad_x)));
                 const int32_t pad_y_px = std::max<int32_t>(0, static_cast<int32_t>(std::lround(uw_pad_y)));
@@ -5422,6 +5474,7 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
     }
     rs_mark(kRsPipe);
     if (want_ultrawide_center_ui() != g_vp_centered) g_dirty |= kDynVp;
+    if (ui_squeeze_now() != g_vp_squeeze) g_dirty |= kDynVp;
     set_dynamic_state(g_dirty, topo, indexed, index_type);
     rs_mark(kRsDyn);
     if (ubo_fast) {
@@ -6021,6 +6074,7 @@ void snapshot_instances(uint32_t first_instance, uint32_t instances) {
 }
 
 void do_draw_arrays(const P_DrawArrays& p) {
+    g_cur_draw = {p.mode, p.first, p.count, false};
     count_primitives(p.mode, p.count, p.instance_count);
     VkPrimitiveTopology topo;
     if (!begin_draw(static_cast<int>(p.mode), false, 0, &topo)) { counters().draws_skipped.fetch_add(1); return; }
@@ -6178,6 +6232,7 @@ static int trace_attr_components(const uint8_t* p, int fmt, double out[4], const
 }
 
 void do_draw_elements(const P_DrawElements& p) {
+    g_cur_draw = {p.mode, static_cast<uint32_t>(std::max<int32_t>(0, p.base_vertex)), p.count, true};
     count_primitives(p.mode, p.count, p.instance_count);
     VkPrimitiveTopology topo;
     if (!begin_draw(static_cast<int>(p.mode), true, static_cast<int>(p.type), &topo)) { counters().draws_skipped.fetch_add(1); return; }

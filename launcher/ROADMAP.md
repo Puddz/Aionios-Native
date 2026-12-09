@@ -117,8 +117,14 @@ Each of these needed XC3's own code looked at. What was found, in the order they
    (`0x710143c230`), and the frame is presented stretched to the window, which undoes the squeeze. Tested in the
    field with the launcher setting at 21:9 and 32:9: the view widens to 2.37 and 3.56, buildings appear at both
    sides with nothing culled at the edges, the City Camp marker stays on the rest spot, and the default run
-   installs no hook. Limit: the HUD is laid out for 16:9 and is stretched with the picture (its canvas could be
-   widened, but XC3 then keeps its elements and markers in the left 16:9 part).
+   installs no hook. The HUD keeps its 16:9 shape (`[xc3] hud = fit`, the default;
+   `stretch` fills the width): the draws into the window texture from the frame's first blended one are the UI, and
+   their viewport and scissor are narrowed about the centre by the same factor the picture is stretched by. A
+   piece whose quad spans the whole width (read from the 2D transform at the head of its vertex uniform block:
+   fades, tints, backdrops) keeps the whole width. Markers stay on what they mark because the HUD's
+   world-to-screen conversion (the width getter's call returning to `0x7101476200`) keeps the 16:9 width. Tested
+   headless at 21:9 and 32:9: title screen, field (the City Camp marker measured on its spot) and the main menu.
+   Limits: a marker outside the middle 16:9 part is not drawn, and 2D backdrops are stretched.
 6. ✅ **Mods.** A Mods card in the launcher lists the folders in `<data>/mods`, with a switch for each (written to
    `[mods] disabled`, which the runtime's mod loader already reads) and what each holds: game files, cheats, or code
    patches, which the setup cannot apply yet and are marked so. Tested with a test mod: on, the log says

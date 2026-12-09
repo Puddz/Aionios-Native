@@ -75,11 +75,19 @@
     },
     {
       "id": "aspect", "label": "Ultrawide", "group": "Display", "in": "main", "key": "xc3/aspect", "default": "16:9",
-      "help": "For 21:9 and 32:9 monitors: the game shows more of the world at the sides instead of bars. The HUD is made for 16:9 and is stretched to the width. Takes effect on the next start.",
+      "help": "For 21:9 and 32:9 monitors: the game shows more of the world at the sides instead of bars. The HUD keeps its 16:9 shape in the middle of the screen (see Ultrawide HUD). Takes effect on the next start.",
       "choices": [
         { "value": "16:9", "label": "Off (16:9)" },
         { "value": "21:9", "label": "21:9" },
         { "value": "32:9", "label": "32:9" }
+      ]
+    },
+    {
+      "id": "hud", "label": "Ultrawide HUD", "group": "Display", "in": "main", "key": "xc3/hud", "default": "fit",
+      "help": "With Ultrawide on: Centred keeps the HUD and menus at their 16:9 shape in the middle of the screen; fades and backdrops still cover the whole width. Stretched fills the width and distorts them. Takes effect on the next start.",
+      "choices": [
+        { "value": "fit", "label": "Centred (16:9 shape)" },
+        { "value": "stretch", "label": "Stretched" }
       ]
     },
     {
