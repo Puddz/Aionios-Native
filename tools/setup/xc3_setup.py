@@ -1167,7 +1167,8 @@ def cmd_report(a):
                 files.append((f, "save/" + rel.as_posix()))
     marks = out_dir / "marks"
     if marks.is_dir():
-        for f in sorted(marks.iterdir())[-24:]:     # the last dozen F8 marks (a picture and a text each)
+        # the last dozen F8 marks (a picture and a text each); the raw HDR picture (.pfm, 44 MB a mark) stays out
+        for f in sorted(x for x in marks.iterdir() if x.suffix.lower() in (".png", ".txt"))[-36:]:
             if f.is_file():
                 files.append((f, "marks/" + f.name))
     version = "?"

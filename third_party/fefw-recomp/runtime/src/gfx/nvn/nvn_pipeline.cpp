@@ -55,6 +55,7 @@ std::unordered_map<const ShaderInfo*, VkShaderModule> g_modules;
 std::mutex g_module_id_mu;
 std::unordered_map<VkShaderModule, SubgroupShader> g_module_subgroups;
 std::unordered_map<VkShaderModule, uint64_t> g_module_ids;   // every module create_module made: the hash of its words (module_content_id)
+std::atomic<uint64_t> g_whole_deferred{0};                   // whole pipelines sent to a worker instead, their draws skipped meanwhile
 std::atomic<uint64_t> g_built_at_draw{0};                    // whole pipelines built by the render thread at a draw
 std::atomic<bool> g_cache_dirty{false};
 std::atomic<uint32_t> g_new_since_save{0};      // pipelines and parts created since the cache file was last written
@@ -1309,12 +1310,27 @@ VkPipeline graphics_pipeline(const GraphicsKey& key, const ProgLayout& layout) {
         bucket.push_back({key, VK_NULL_HANDLE, VK_NULL_HANDLE, up});
         return VK_NULL_HANDLE;
     }
+    // Not linkable from parts (no fragment shader, tessellation): compiling it here stops the frame for as long as the driver takes (100-700 ms
+    // each in the field). While frames are flowing it is built on a worker and the draw is skipped until it is in, as for parts not compiled
+    // yet. Transform feedback stays here: what it writes is read by later draws. [nvn] whole_async = false: the old behaviour.
+    static const bool whole_async = config_get_bool("nvn", "whole_async", true);
+    if (whole_async && !up && !key.xfb && gpl_frames_flowing()) {
+        if (std::shared_ptr<PipeUpgrade> w = prewarm_build_async(key, layout)) {
+            g_whole_deferred.fetch_add(1, std::memory_order_relaxed);
+            bucket.push_back({key, VK_NULL_HANDLE, VK_NULL_HANDLE, w});
+            return VK_NULL_HANDLE;
+        }
+    }
     NXFT("pipe.create");
+    const auto bt0 = std::chrono::steady_clock::now();
     pipe = build_graphics_pipeline(key, layout);
     if (pipe) {
         ++g_pipeline_count;
         g_built_at_draw.fetch_add(1, std::memory_order_relaxed);
     }
+    NXLOG_I("nvn.pipe", "built at the draw in %.1f ms: vs %s fs %s gs %s%s%s%s", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - bt0).count(),
+            key.stage[0] ? key.stage[0]->hash.c_str() : "-", key.stage[1] ? key.stage[1]->hash.c_str() : "-", key.stage[2] ? key.stage[2]->hash.c_str() : "-",
+            key.xfb ? ", transform feedback" : "", (key.patch_control_points || key.tess[0] || key.tess[1]) ? ", tessellated" : "", later ? ", key-file build taken over" : "");
     bucket.push_back({key, pipe, VK_NULL_HANDLE, up});   // up: the key file's build, when one is under way, replaces this one (same pipeline)
     return pipe;
 }

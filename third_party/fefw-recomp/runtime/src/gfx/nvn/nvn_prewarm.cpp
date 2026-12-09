@@ -80,6 +80,7 @@ std::unordered_multimap<uint64_t, size_t> g_by_any;          // any stage's hash
 std::unordered_set<uint64_t> g_digests;                      // recorded keys
 std::deque<std::shared_ptr<Job>> g_queue;                    // a job can sit in it twice (moved ahead): the second visit skips it
 std::unordered_map<uint64_t, std::vector<std::shared_ptr<Job>>> g_jobs;   // by digest; a job leaves when a draw takes it or takes it over
+std::deque<std::function<void()>> g_async;                   // whole pipelines a skipped draw waits for: ahead of the key file's
 std::vector<std::thread> g_workers;
 std::thread g_saver;
 PrewarmStats g_stats;
@@ -203,8 +204,15 @@ void worker_main() {
         std::shared_ptr<Job> j;
         {
             std::unique_lock<std::mutex> lk(g_mu);
-            g_cv.wait(lk, [] { return g_stop || !g_queue.empty(); });
+            g_cv.wait(lk, [] { return g_stop || !g_queue.empty() || !g_async.empty(); });
             if (g_stop) return;
+            if (!g_async.empty()) {
+                std::function<void()> fn = std::move(g_async.front());
+                g_async.pop_front();
+                lk.unlock();
+                { NXFT("prewarm.async"); fn(); }
+                continue;
+            }
             j = std::move(g_queue.front());
             g_queue.pop_front();
             if (j->state != 0) continue;       // built already (it was moved ahead) or a draw took it over
@@ -352,6 +360,26 @@ void prewarm_record(const GraphicsKey& key) {
     g_rec_jobs.push_back(nullptr);                              // built or linked at its draw this session
     ++g_stats.recorded;
     append_record(r);
+}
+
+std::shared_ptr<PipeUpgrade> prewarm_build_async(const GraphicsKey& key, const ProgLayout& layout) {
+    prewarm_init();
+    std::shared_ptr<PipeUpgrade> up;
+    {
+        std::lock_guard<std::mutex> lk(g_mu);
+        if (g_stop || g_workers.empty()) return nullptr;
+        up = std::make_shared<PipeUpgrade>();
+        g_async.push_back([key, pl = &layout, up] {
+            const auto t0 = std::chrono::steady_clock::now();
+            up->pipe = build_graphics_pipeline(key, *pl);
+            NXLOG_I("nvn.pipe", "built in the background in %.1f ms for a skipped draw: vs %s fs %s gs %s%s%s", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
+                    key.stage[0] ? key.stage[0]->hash.c_str() : "-", key.stage[1] ? key.stage[1]->hash.c_str() : "-", key.stage[2] ? key.stage[2]->hash.c_str() : "-",
+                    (key.patch_control_points || key.tess[0] || key.tess[1]) ? ", tessellated" : "", up->pipe ? "" : " (FAILED)");
+            up->state.store(1, std::memory_order_release);
+        });
+    }
+    g_cv.notify_all();
+    return up;
 }
 
 size_t prewarm_program(const ShaderInfo* const stages[6]) {

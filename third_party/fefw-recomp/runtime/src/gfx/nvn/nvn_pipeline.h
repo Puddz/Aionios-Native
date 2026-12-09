@@ -161,6 +161,10 @@ size_t prewarm_program(const ShaderInfo* const stages[6]);                // a p
 // True with *out: the pipeline was built ahead. False: build it here, except that when a background build of it is under way and can_link()
 // says the draw can link it from parts now, *later gets the whole pipeline that will replace the linked one (link with no upgrade of its own).
 bool prewarm_take(const GraphicsKey& key, VkPipeline* out, const std::function<bool()>& can_link, std::shared_ptr<PipeUpgrade>* later);
+// A whole pipeline built on a prewarm worker for a draw that cannot be linked from parts (no fragment shader, tessellation): the draw is
+// skipped until ->state is 1 and ->pipe is in (gpl_take_upgrade). Null: no workers, build it at the draw.
+std::shared_ptr<PipeUpgrade> prewarm_build_async(const GraphicsKey& key, const ProgLayout& layout);
+bool gpl_frames_flowing();                                                // a frame was presented in the last 1.5 s (the game is not loading)
 void prewarm_shutdown();                                                  // stops the workers (before the device is torn down)
 void prewarm_hot_disable();                                               // [nvn] spv_hot: the key file's pipelines were made from words that changed
 struct PrewarmStats {

@@ -751,6 +751,9 @@ bool frames_flowing() {
     // and cascade into dozens of synchronous fragment-part compiles on the render thread.
     return seen != 0 && now - seen < 1500000000ll;
 }
+}  // namespace
+bool gpl_frames_flowing() { return frames_flowing(); }
+namespace {
 bool part_done_locked(const std::string& key) {
     auto it = g_libs.find(key);
     return it != g_libs.end() && it->second.state == 2;
