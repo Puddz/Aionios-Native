@@ -465,12 +465,28 @@ def stage_extract(L, r, nup, program, addons):
         done[0] += n
         r.progress(done[0] / total, "Unpacking the game (%.1f of %.1f GB)" % (done[0] / 1e9, total / 1e9))
 
+    # One file at a time on purpose: with 4 or 8 writers the same 32 GB took longer (the drive is the limit).
     for e, dst in todo:
         nup.extract(e, dst, tick)
 
 
+def content_hash(paths, root=None):
+    """A short hash over files' names and bytes. Unlike tree_hash it does not change when a release is unpacked again
+    over the old one, only when a file's content does."""
+    h = hashlib.sha1()
+    for p in sorted(Path(x) for x in paths):
+        try:
+            data = p.read_bytes()
+        except OSError:
+            data = b"-"
+        h.update((p.relative_to(root).as_posix() if root else p.name).encode("utf-8"))
+        h.update(b"\0%d\0" % len(data))
+        h.update(data)
+    return h.hexdigest()[:16]
+
+
 def nxrecomp_signature(L):
-    """What the lift depends on besides the game: the lifter's own sources and the hook site lists."""
+    """The lifter's own sources (the hook site lists count per module, in stage_lift)."""
     probe = subprocess.run([str(L.python), "-c", "import nxrecomp, os; print(os.path.dirname(nxrecomp.__file__))"],
                            capture_output=True, text=True, env=py_env(L))
     files = []
@@ -478,30 +494,79 @@ def nxrecomp_signature(L):
         root = Path(probe.stdout.strip())
         files += list(root.rglob("*.py"))
         files += list((root.parent / "games" / "xc3ns2").glob("*.py"))
-    files += list(L.sites.glob("sites-*.txt"))
-    return tree_hash(files)
+    return content_hash(files)
+
+
+OBJ_MANIFEST = "sources.json"      # in cache/build/obj: which source bytes each object was compiled from
+
+
+def source_hashes(L):
+    """{'main/c_0001': hash} for every translated source. A module's funcs.h is all declarations; what else it holds
+    (a macro) goes into each of the module's hashes."""
+    out = {}
+    for d in sorted(x for x in L.lift.iterdir() if x.is_dir()) if L.lift.is_dir() else []:
+        extra = b""
+        fh = d / "funcs.h"
+        if fh.is_file():
+            extra = b"\n".join(l for l in fh.read_bytes().splitlines() if not (l.startswith(b"void f_") and l.endswith(b");")))
+        for s in sorted(d.glob("*.cpp")):
+            h = hashlib.blake2b(digest_size=12)
+            h.update(extra)
+            h.update(s.read_bytes())
+            out["%s/%s" % (d.name, s.stem)] = h.hexdigest()
+    return out
+
+
+def compile_key(L, cpu):
+    return {"cpu": cpu, "zig": file_sig(L.zig), "flags": hashlib.sha1(" ".join(ZIG_FLAGS).encode()).hexdigest()[:16],
+            "include": content_hash(L.include.rglob("*.h"), L.include)}
+
+
+def seed_obj_manifest(L, r, state):
+    """A build made before objects were tracked by content: its objects are current when the old stamps say so. Write
+    down what they were compiled from, so the next change recompiles only what it touched."""
+    man = L.obj / OBJ_MANIFEST
+    cpu = state.get("cpu")
+    if man.is_file() or not cpu or not L.obj.is_dir():
+        return
+    if state.get("compile") != {"cpu": cpu, "zig": file_sig(L.zig), "lift": state.get("lift")}:
+        return
+    for s in L.lift.glob("*/*.cpp"):
+        o = L.obj / s.parent.name / (s.stem + ".o")
+        if not (o.is_file() and o.stat().st_mtime >= s.stat().st_mtime):
+            return
+    man.write_text(json.dumps({"key": compile_key(L, cpu), "files": source_hashes(L)}), encoding="utf-8")
+    r.log("compile: the objects of the earlier build are kept (%s written)" % OBJ_MANIFEST)
 
 
 def stage_lift(L, r, state, jobs):
-    want = {"tool": nxrecomp_signature(L), "exefs": tree_hash(L.exefs / m for m in MODULES)}
-    if state.get("lift") != want:
-        shutil.rmtree(L.lift, ignore_errors=True)
-        shutil.rmtree(L.obj, ignore_errors=True)
+    """Each module is translated again when the lifter, its own hook site list or its own code changed. The objects
+    stay: stage_compile recompiles only the sources whose bytes changed."""
+    seed_obj_manifest(L, r, state)
+    tool = nxrecomp_signature(L)
+    had = state.get("lift_mods") or {}
+    now = {}
     L.lift.mkdir(parents=True, exist_ok=True)
     for i, m in enumerate(MODULES):
         out = L.lift / m
-        if (out / ("module_%s.cpp" % m)).is_file():
+        s = L.sites / ("sites-%s.txt" % m)
+        now[m] = {"tool": tool, "sites": content_hash([s]) if s.is_file() else "", "exefs": file_sig(L.exefs / m)}
+        if had.get(m) == now[m] and (out / ("module_%s.cpp" % m)).is_file():
             continue
         r.progress(i / len(MODULES), "Translating the game code (%s)" % m)
         cmd = [L.python, "-m", "nxrecomp", "lift", L.exefs / m, out, "--game", "xc3ns2", "--name", m,
                "--base", BASES[m], "--jobs", str(jobs)]
-        s = L.sites / ("sites-%s.txt" % m)
         if s.is_file():
             cmd += ["--sites", s]
         shutil.rmtree(out, ignore_errors=True)
+        had.pop(m, None)
+        state["lift_mods"] = dict(had)
+        L.save_state(state)                     # a stop half way leaves this module marked as not translated
         if run(cmd, r, env=py_env(L)) != 0:
             raise RuntimeError("translating %s failed (see logs/setup.log)" % m)
-    state["lift"] = want
+        had[m] = now[m]
+    state["lift_mods"] = now
+    state["lift"] = {"tool": tool, "exefs": tree_hash(L.exefs / m for m in MODULES)}
 
 
 def zig_cpu(L):
@@ -517,19 +582,38 @@ def zig_cpu(L):
 
 
 def stage_compile(L, r, state, jobs):
+    """Compiles the sources whose bytes are not the ones their object was made from (cache/build/obj/sources.json).
+    A changed hook site or a lifter fix touches a few files of 721; the rest keep their objects."""
     cpu = state.get("cpu") or zig_cpu(L)
-    want = {"cpu": cpu, "zig": file_sig(L.zig), "lift": state.get("lift")}
-    if state.get("compile") != want:
-        shutil.rmtree(L.obj, ignore_errors=True)
+    key = compile_key(L, cpu)
     flags = ["-target", "x86_64-windows-gnu", "-mcpu=" + ZIG_CPU[cpu]] + ZIG_FLAGS
     srcs = sorted(L.lift.glob("*/*.cpp"))
     if not srcs:
         raise RuntimeError("nothing was translated")
+    L.obj.mkdir(parents=True, exist_ok=True)
+    man_path = L.obj / OBJ_MANIFEST
+    try:
+        man = json.loads(man_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        man = {}
+    made = dict(man.get("files") or {}) if man.get("key") == key else {}
+    cur = source_hashes(L)
     todo = []
     for s in srcs:
+        rel = "%s/%s" % (s.parent.name, s.stem)
         o = L.obj / s.parent.name / (s.stem + ".o")
-        if not (o.is_file() and o.stat().st_mtime >= s.stat().st_mtime):
+        if not (o.is_file() and o.stat().st_size > 0 and made.get(rel) == cur[rel]):
+            made.pop(rel, None)
             todo.append((s, o))
+    for o in L.obj.rglob("*.o"):                # an object whose source is gone must not be linked
+        if "%s/%s" % (o.parent.name, o.stem) not in cur:
+            o.unlink()
+    made = {k: v for k, v in made.items() if k in cur}
+
+    def save_manifest():
+        man_path.write_text(json.dumps({"key": key, "files": made}), encoding="utf-8")
+
+    save_manifest()
     # Biggest first, so one large shard does not finish alone at the end.
     todo.sort(key=lambda t: t[0].stat().st_size, reverse=True)
     r.log("compile: %d of %d file(s), %d at a time, cpu %s" % (len(todo), len(srcs), jobs, cpu))
@@ -556,8 +640,15 @@ def stage_compile(L, r, state, jobs):
                 r.log("  %s/%s: %s" % (s.parent.name, s.name, err.strip()))
                 for x in futs:
                     x.cancel()
+                save_manifest()
                 raise RuntimeError("compiling %s/%s failed" % (s.parent.name, s.name))
-    state["compile"] = want
+            rel = "%s/%s" % (s.parent.name, s.stem)
+            made[rel] = cur[rel]
+            if done % 50 == 0:
+                save_manifest()                 # a stop half way keeps what is done
+    save_manifest()
+    h = hashlib.sha1(json.dumps(sorted(made.items())).encode()).hexdigest()[:16]
+    state["compile"] = {"key": key, "objects": h}
     state["cpu"] = cpu
 
 
