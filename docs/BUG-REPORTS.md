@@ -1,10 +1,11 @@
 # Bug reports
 
-Aionios Native has no save states. An emulator can freeze a whole console because the console is data it owns. Here the
-game runs as native code: each of its threads lives in a Windows thread's stack, and its graphics objects live in the
-GPU driver. Neither can be written to a file and brought back.
+Aionios Native has no save states yet. They are possible in a recompiled game when every thread can be continued from
+its registers alone; this port's translator turns each game function into a C function that calls the next one, so a
+thread's place is also held in the Windows stack, and the runtime keeps its graphics objects in the driver. Both would
+have to be made restorable first.
 
-What travels instead is everything needed to stand in the same place again and see the same thing.
+What travels until then is everything needed to stand in the same place again and see the same thing.
 
 ## Making one
 
