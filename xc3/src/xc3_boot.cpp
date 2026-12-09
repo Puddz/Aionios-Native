@@ -1473,6 +1473,18 @@ int main(int argc, char **argv) {
         const double pi = nxrt::config_get_double("nvn", "present_interval_hz", 60.0);
         g_fast_frames = pi <= 0 || pi > 60.5;
     }
+    // [nvn] mirror_capture (off by default): every GPU access to a memory pool goes through its device-local copy. XC3 skins on the GPU:
+    // one pass of vertex shaders writes the skinned vertices into a 100 MiB storage buffer and the depth, shadow and G-buffer passes read
+    // them back, about 345 bindings a frame, each "from this offset to the end of the buffer". Without the capture those bindings are the
+    // pool in host memory, so the card writes and reads them over PCIe: on an RTX 5070 Ti in an external enclosure (PCIe 3.0 x4) that is
+    // 1.4 GB/s on the link and half of the GPU time of a field frame (10 ms, 95 fps; with the capture 4.8 ms, 133 fps). The capture only
+    // takes such a binding when its limit and the chunk size hold 100 MiB, and what the vertex shaders write must stay in the copy
+    // (written back, it was 2.4 GB/s and 25 fps), so those three follow the capture unless the ini or the environment sets them.
+    if (nxrt::config_get_bool("nvn", "mirror_capture", false) || nxrt::config_get_str("nvn", "mirror_capture", "0") == "auto") {
+        if (!nxrt::config_has("nvn", "mirror_max_bind_mb")) nxrt::config_set("nvn", "mirror_max_bind_mb", "256");
+        if (!nxrt::config_has("nvn", "pool_import_granule_mb")) nxrt::config_set("nvn", "pool_import_granule_mb", "128");
+        if (!nxrt::config_has("nvn", "mirror_gfx_storage_writeback")) nxrt::config_set("nvn", "mirror_gfx_storage_writeback", "0");
+    }
     // XC3's control.nacp (SupportedLanguageFlag 0x70DE) has no American English, so default to British English.
     nxrt::config_set("system", "language", "BritishEnglish");
     _putenv_s("NXRT_TITLE_SUPPORTED_LANGUAGES", "Japanese,BritishEnglish,French,German,Italian,Spanish,Korean,SimplifiedChinese,TraditionalChinese");

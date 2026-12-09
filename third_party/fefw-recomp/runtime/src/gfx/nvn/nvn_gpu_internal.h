@@ -42,6 +42,14 @@ struct Counters {
     std::atomic<uint64_t> pools_imported{0}, unresolved_addresses{0}, unsupported_ops{0}, submit_replay_ns{0}, gpu_busy_ns{0};
 };
 Counters& counters();
+// [nvn] replay_stats: bytes that cross to the graphics card or come back from it (render thread only, so plain counters).
+struct LinkStats {
+    uint64_t upload_bytes = 0, upload_allocs = 0;      // Frame::upload: uniform blocks, snapshots, texture staging
+    uint64_t wm_bytes = 0, wm_calls = 0;               // vkCmdUpdateBuffer into pool memory
+    uint64_t ssbo_host_binds = 0, ssbo_host_bytes = 0; // storage buffers bound to pool memory in host memory (the range, not what is read)
+    uint64_t rep_calls = 0;                            // counter reports copied into pool memory
+};
+extern LinkStats g_link;
 Counters* counters_if();   // null before the GPU is up
 // An operation the back end does not implement was skipped: logged the first time per name, counted for the report.
 void note_unsupported(const char* what);
@@ -157,6 +165,7 @@ bool mirror_enabled();
 enum ReadUse { kReadVertex = 0, kReadIndex = 1, kReadUniform = 2, kReadVertexInst = 3 };
 enum WriteUse { kWriteStorage = 0, kWriteXfb = 1, kWriteImageCopy = 2, kWriteUpdate = 3, kWriteFill = 4, kWriteCopy = 5 };
 BufRef resolve_read(uint64_t gpu_address, uint64_t size, int use);
+
 // The device-local copy of [gpu_address, +size) for the compute shadows (nvn_replay.cpp): its chunk and offset (buf null: no copy for it, or the
 // range spans two chunks), and whether the copy holds the pool's bytes right now. Call it before note_gpu_write invalidates the range.
 struct MirrorSpan { VkBuffer buf = VK_NULL_HANDLE; VkDeviceSize offset = 0; bool valid = false; VkDeviceSize avail = 0; };   // avail: bytes to the chunk's end

@@ -487,20 +487,42 @@ Slot& acquire_slot() {
                     t += d;
                 }
             } else {   // [prof] gpu_passes without the frame trace: one summary line every 60 submissions
-                static std::map<std::string, double> sum;
+                // Largest first, a few entries a line: one line of every label was cut off by the log's line length, and
+                // the labels that sort last ("tail", the wide passes) were the ones missing.
+                struct Acc { double ms = 0.0; uint64_t n = 0, draws = 0; };
+                static std::map<std::string, Acc> sum;
                 static uint64_t frames = 0;
                 for (uint32_t i = 1; i < n && i < s.gp_labels.size(); i++) {
                     const double d = ts[i] >= ts[i - 1] ? static_cast<double>(ts[i] - ts[i - 1]) * period / 1e6 : 0.0;
-                    sum[s.gp_labels[i].first] += d;
+                    Acc& a = sum[s.gp_labels[i].first];
+                    a.ms += d;
+                    a.n++;
+                    a.draws += s.gp_labels[i].second;
                 }
-                if (++frames >= 60) {
+                static const uint64_t every = static_cast<uint64_t>(std::max<int64_t>(60, config_get_int("prof", "gpu_passes_every", 600)));
+                if (++frames >= every) {
+                    std::vector<std::pair<std::string, Acc>> v(sum.begin(), sum.end());
+                    std::sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second.ms > b.second.ms; });
+                    double total = 0.0;
+                    uint64_t spans = 0;
+                    for (const auto& kv : v) { total += kv.second.ms; spans += kv.second.n; }
+                    const double f = static_cast<double>(frames);
+                    NXLOG_I("gpu", "gpu pass ms avg over %llu submissions: total %.2f in %.0f spans, %zu labels (label ms spans draws)",
+                            static_cast<unsigned long long>(frames), total / f, static_cast<double>(spans) / f, v.size());
                     std::string line;
-                    for (const auto& kv : sum) {
-                        char b[96];
-                        snprintf(b, sizeof b, "%s %.2f | ", kv.first.c_str(), kv.second / static_cast<double>(frames));
+                    size_t shown = 0;
+                    for (const auto& kv : v) {
+                        if (kv.second.ms / f < 0.01 || shown >= 48) break;
+                        char b[128];
+                        snprintf(b, sizeof b, "%s %.2f %.1f %.0f | ", kv.first.c_str(), kv.second.ms / f, static_cast<double>(kv.second.n) / f,
+                                 static_cast<double>(kv.second.draws) / f);
                         line += b;
+                        if (++shown % 6 == 0) {
+                            NXLOG_I("gpu", "gpu pass: %s", line.c_str());
+                            line.clear();
+                        }
                     }
-                    NXLOG_I("gpu", "gpu pass ms avg over %llu submissions: %s", static_cast<unsigned long long>(frames), line.c_str());
+                    if (!line.empty()) NXLOG_I("gpu", "gpu pass: %s", line.c_str());
                     sum.clear();
                     frames = 0;
                 }
@@ -557,7 +579,11 @@ VkCommandBuffer Frame::prologue() {
 std::atomic<uint64_t> g_staging_overflows{0};
 uint64_t staging_overflow_count() { return g_staging_overflows.load(std::memory_order_relaxed); }
 
+LinkStats g_link;
+
 UploadAlloc Frame::upload(VkDeviceSize size, VkDeviceSize align) {
+    g_link.upload_bytes += size;
+    g_link.upload_allocs++;
     Slot& s = *static_cast<Slot*>(slot);
     if (align == 0) align = 16;
     VkDeviceSize off = (s.upload_off + align - 1) & ~(align - 1);

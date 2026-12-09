@@ -119,6 +119,35 @@ On a card in a normal x16 slot leave `upload_memory` alone. To see where the tim
 `[prof] sample_hz = 1000`, `sample_threads = nvn-render` and `sample_offsets = *`, and read the folded stacks the run
 writes (`[prof] sample_out`).
 
+**The graphics card is the limit, and it is in an external enclosure or on a x4 link.** The render thread is short
+(`replay` well under the frame time) and the frame rate is still low. Run `nvidia-smi dmon -s puct` while the game stands
+in the field: a card that shows 85 % or more in the `sm` column while it draws a third of its rated power, with over
+1000 MB/s in `rxpci`, is waiting for the link and not drawing. XC3 skins its characters on the graphics card: one pass of
+vertex shaders writes the skinned vertices into a 100 MiB buffer and the depth, shadow and G-buffer passes read them
+back, about 345 bindings a frame. That buffer is the game's memory, so by default the card writes and reads it in system
+memory, over the link. Set
+
+```ini
+[nvn]
+mirror_capture = true
+```
+
+(version 0.1.15 or later) and every access of the card to the game's memory pools goes through a copy in video memory.
+Measured on an RTX 5070 Ti at PCIe 3.0 x4 (Thunderbolt enclosure), Core Ultra 9 285HX, 2560x1440 DLSS Balanced, the field
+frame of `tools/tests/render_bench.py`:
+
+| | GPU time a frame | frame rate (headless) | card | link, to the card / from it |
+|---|---|---|---|---|
+| default | 10.0 ms | 88 to 101 fps | 105 W, 90 % | 1400 / 550 MB/s |
+| `mirror_capture = true` | 4.8 ms | 123 to 132 fps | 115 W, 64 % | 630 / 160 MB/s |
+
+In a window with frame generation the same spot went from 79 to 107 game fps to 138. The shadow pass went from 1.4 to
+0.06 ms and the two G-buffer passes from 2.9 to 0.5 ms; `[prof] gpu_passes = true` prints that table. It costs about
+700 MiB more video memory (1260 MiB of pool copies against 550) and 0.3 ms of render-thread time, and it is off by default
+because it has not been measured on a card in a x16 slot. `xc3_boot.cpp` sets three more keys with it
+(`mirror_max_bind_mb = 256`, `pool_import_granule_mb = 128`, `mirror_gfx_storage_writeback = 0`): without the first two
+the 100 MiB bindings still read system memory, and with the write-back on the frame rate fell to 25 fps.
+
 ## Graphics look wrong
 - **The whole screen is one flat colour, or an object is missing**: usually a shader that did not translate. Search
   the log for `no translated shader`. Two compute shaders cannot be translated yet (`UNKNOWN_59f`, see

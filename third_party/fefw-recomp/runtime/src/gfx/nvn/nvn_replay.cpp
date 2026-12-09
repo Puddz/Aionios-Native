@@ -879,6 +879,18 @@ void rs_report() {
             s.set_writes * pf, s.res_tex * pf, s.res_img * pf, s.res_memo * pf, s.binds * pf,
             s.binds ? 100.0 * static_cast<double>(s.binds_same) / static_cast<double>(s.binds) : 0.0, s.miss_first * pf, s.miss_uboofs * pf,
             s.miss_ubo * pf, s.miss_tex * pf, s.miss_other * pf, static_cast<unsigned long long>(g_chk_n), static_cast<unsigned long long>(g_chk_bad));
+    {   // what crosses to the card: on a narrow link (an external enclosure) the card waits for these bytes
+        static LinkStats last;
+        const LinkStats c = g_link;
+        NXLOG_I("nvn.rstats", "link per frame: uploads %.0f KiB in %.0f allocations | written into pool memory by the card %.0f KiB in %.0f calls | "
+                "storage buffers bound to host memory %.0f (ranges %.0f MiB; with [nvn] mirror_capture see the mirror_capture line) | textures uploaded %.0f KiB",
+                static_cast<double>(c.upload_bytes - last.upload_bytes) * pf / 1024.0, static_cast<double>(c.upload_allocs - last.upload_allocs) * pf,
+                static_cast<double>(c.wm_bytes - last.wm_bytes) * pf / 1024.0, static_cast<double>(c.wm_calls - last.wm_calls) * pf,
+                static_cast<double>(c.ssbo_host_binds - last.ssbo_host_binds) * pf, static_cast<double>(c.ssbo_host_bytes - last.ssbo_host_bytes) * pf / (1024.0 * 1024.0),
+                static_cast<double>(counters().texture_upload_bytes.load(std::memory_order_relaxed) - last.rep_calls) * pf / 1024.0);
+        last = c;
+        last.rep_calls = counters().texture_upload_bytes.load(std::memory_order_relaxed);
+    }
     // [nvn] push_uniforms: what the set 0 pushes cost (writes pushed a frame, and how many of them changed the set)
     NXLOG_I("nvn.rstats", "set 0 pushes/frame: full %.0f delta %.0f none %.0f, writes %.0f (lean_draws %s, push_uniforms %s, ubo_only_rebind %s)",
             static_cast<double>(g_lean_push_full) * pf, static_cast<double>(g_lean_push_delta) * pf, static_cast<double>(g_lean_push_none) * pf,
@@ -3394,6 +3406,7 @@ VkDescriptorSet build_set(const ProgLayout& pl, uint32_t set, PushSet0* out_push
                             br = resolve_buffer(bind.addr, bind.size);
                         }
                         bi = {br.buffer, br.offset, std::min<VkDeviceSize>(bind.size ? bind.size : br.avail, br.avail)};
+
                         if (!g_shadowing && br.ok && out_lazy() && out_overlaps(bind.addr, bi.range)) {   // a draw over a held compute result: the copy
                             const BufRef hb = held_or_pool(bind.addr, bi.range, kOutStorageXfb, false);
                             if (hb.buffer != br.buffer) {
@@ -3418,6 +3431,10 @@ VkDescriptorSet build_set(const ProgLayout& pl, uint32_t set, PushSet0* out_push
                         if (read_only_gfx && !ro_logged) {
                             ro_logged = true;
                             NXLOG_I("nvn", "gfx_ssbo_readonly: first read-only storage buffer bind (binding %u, stage %d)", b.binding, int(d.nvn_stage));
+                        }
+                        if (br.ok) {   // [nvn] replay_stats: this draw reads (or writes) the pool in host memory through the binding
+                            g_link.ssbo_host_binds++;
+                            g_link.ssbo_host_bytes += bi.range;
                         }
                         if (!br.ok && read_only_gfx && bind.size > 0 && br.buffer && br.buffer != dummy_buffer()) {
                             // Cross-chunk read-only graphics SSBO fallback: assemble into a temporary GPU buffer in the prologue
@@ -7591,6 +7608,8 @@ void do_write_memory(uint64_t gpu_addr, const void* data, uint32_t size) {
     }
     tsr_cache_clear();
     BufRef b = resolve_buffer(gpu_addr, size);
+    g_link.wm_bytes += size;
+    g_link.wm_calls++;
     if (b.ok) {
         gpu_wrote(gpu_addr, size, kWriteUpdate);
         vkCmdUpdateBuffer(F->cb, b.buffer, b.offset, size, data);
