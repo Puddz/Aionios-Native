@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "extras/framegen.h"
 #include "extras/temporal.h"
@@ -241,6 +242,30 @@ public:
         return true;
     }
 
+    // An input no mode takes: NGX refuses the frame (0xbad00005) while Streamline's evaluate still answers ok, so the last good picture
+    // stays up. XC3's dynamic resolution fell to 1114x627 under a 1440p output whose modes start at 1280x720. Answers the smallest input
+    // some mode takes that is not below `in`.
+    VkExtent2D min_input(VkExtent2D out, VkExtent2D in) override {
+        if (dlaa_) return {0, 0};
+        if (out.width != ranges_out_.width || out.height != ranges_out_.height) {
+            ranges_out_ = out;
+            ranges_.clear();
+            for (sl::DLSSMode m : {sl::DLSSMode::eMaxQuality, sl::DLSSMode::eBalanced, sl::DLSSMode::eMaxPerformance, sl::DLSSMode::eUltraPerformance}) {
+                Range r;
+                if (!range_for(sl_state(), m, out, &r) || !r.min_w || !r.min_h) continue;
+                ranges_.push_back(r);
+                NXLOG_I(kTag, "%s: mode %s takes %ux%u .. %ux%u for a %ux%u output", name(), mode_name(m), r.min_w, r.min_h, r.max_w, r.max_h, out.width,
+                        out.height);
+            }
+        }
+        VkExtent2D best{0, 0};
+        for (const Range& r : ranges_) {
+            if (in_range(r, in)) return {0, 0};
+            if (r.min_w >= in.width && r.min_h >= in.height && (!best.width || r.min_w < best.width)) best = {r.min_w, r.min_h};
+        }
+        return best;
+    }
+
 private:
     struct Range {
         uint32_t min_w = 0, min_h = 0, max_w = 0, max_h = 0;
@@ -293,6 +318,8 @@ private:
     sl::DLSSMode last_mode_ = sl::DLSSMode::eCount;
     uint32_t preset_epoch_ = 0;
     VkExtent2D last_out_ = {};
+    VkExtent2D ranges_out_ = {};
+    std::vector<Range> ranges_;
     Range range_;
 };
 

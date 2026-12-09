@@ -47,6 +47,9 @@ public:
     virtual const char* name() const = 0;
     // Records the upscale into cb (outside any render pass). False: nothing recorded (the caller falls back to the game's own picture).
     virtual bool evaluate(VkCommandBuffer cb, const TemporalFrame& f) = 0;
+    // {0, 0} when the back end takes an `in` large input for an `out` large output; else the smallest input it does take that is not
+    // below `in` (the caller enlarges the picture to it first).
+    virtual VkExtent2D min_input(VkExtent2D /*out*/, VkExtent2D /*in*/) { return {0, 0}; }
 };
 
 // ---- what the replay calls (nvn_replay.cpp) --------------------------------------------------------------------------------------

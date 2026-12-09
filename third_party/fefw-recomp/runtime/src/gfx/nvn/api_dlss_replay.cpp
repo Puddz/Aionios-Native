@@ -215,6 +215,7 @@ struct NetGpu {
     bool dead = false;   // the back end shut down: the images are gone
     History hist;
     Img sdk[4];          // the SDK upscalers' colour, depth, motion (input size) and output (output size)
+    Img sdk_up[3];       // colour, depth, motion enlarged to the upscaler's smallest input, when the game's picture is below it
     bool sdk_valid = false;   // the SDK upscaler's own history holds this network's last frame
     VkExtent2D sdk_in = {}, sdk_out = {};
     Img dump;            // [dlss] dump_every: the input region as rgba16f
@@ -254,10 +255,13 @@ void destroy_images(NetGpu& n) {
         if (i.img) device().destroy_image(i.img);
     for (Img& i : n.sdk)
         if (i.img) device().destroy_image(i.img);
+    for (Img& i : n.sdk_up)
+        if (i.img) device().destroy_image(i.img);
     if (n.dump.img) device().destroy_image(n.dump.img);
     n.dump = Img();
     n.hist = History();
     for (Img& i : n.sdk) i = Img();
+    for (Img& i : n.sdk_up) i = Img();
 }
 
 // DlssNet::free_gpu (any thread): the images go once the GPU is done with them.
@@ -617,17 +621,49 @@ bool run_sdk(Frame& f, Upscaler u, NetGpu& n, const DlssEval& e, const extras::T
         o.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
         return o;
     };
+    // The game's dynamic resolution can go below the smallest input the upscaler takes for this output (XC3 in a fight: 1114x627 for a
+    // 1440p output, DLSS's floor 1280x720; every such frame was refused and the last good picture stayed up). Enlarge the three inputs to
+    // that floor first: colour filtered, depth and motion as they are (motion is in UV units, so it holds at any size).
+    VkExtent2D use = in;
+    const Img* src = n.sdk;
+    const VkExtent2D floor_in = be->min_input(out, in);
+    if (floor_in.width && floor_in.height && (in.width < floor_in.width || in.height < floor_in.height)) {
+        // exactly the size asked for where the picture is smaller (a mode can take one size only: Ultra Performance, 853x480 at 1440p)
+        const VkExtent2D up{std::min(out.width, std::max(floor_in.width, in.width)), std::min(out.height, std::max(floor_in.height, in.height))};
+        static constexpr const char* kUpName[3] = {"dlss sdk colour (enlarged)", "dlss sdk depth (enlarged)", "dlss sdk motion (enlarged)"};
+        bool ok = true;
+        for (int i = 0; i < 3 && ok; ++i) ok = ensure(n, n.sdk_up[i], up, n.sdk[i].img.format, kUpName[i]);
+        if (ok) {
+            for (Img& i : n.sdk_up) to_general(f, i);
+            for (int i = 0; i < 3; ++i) {
+                VkImageBlit b = {};
+                b.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+                b.srcOffsets[1] = {static_cast<int32_t>(in.width), static_cast<int32_t>(in.height), 1};
+                b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+                b.dstOffsets[1] = {static_cast<int32_t>(up.width), static_cast<int32_t>(up.height), 1};
+                vkCmdBlitImage(f.cb, n.sdk[i].img.image, VK_IMAGE_LAYOUT_GENERAL, n.sdk_up[i].img.image, VK_IMAGE_LAYOUT_GENERAL, 1, &b,
+                               i == 0 ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
+            }
+            gpu::memory_barrier(f.cb);
+            static std::atomic<int> told{0};
+            if (told.fetch_add(1) < 4)
+                NXLOG_I(kTag, "network %u: input %ux%u is below the upscaler's smallest %ux%u: enlarged to %ux%u first", e.net->id, in.width, in.height,
+                        floor_in.width, floor_in.height, up.width, up.height);
+            use = up;
+            src = n.sdk_up;
+        }
+    }
     extras::TemporalFrame tf;
-    tf.color = as_input(n.sdk[0]);
-    tf.depth = as_input(n.sdk[1]);
-    tf.motion = as_input(n.sdk[2]);
+    tf.color = as_input(src[0]);
+    tf.depth = as_input(src[1]);
+    tf.motion = as_input(src[2]);
     tf.output = as_input(n.sdk[3]);
-    tf.render = in;
+    tf.render = use;
     tf.out = out;
-    tf.jitter_px[0] = jitter[0];
-    tf.jitter_px[1] = jitter[1];
-    tf.mv_scale[0] = static_cast<float>(in.width);
-    tf.mv_scale[1] = static_cast<float>(in.height);
+    tf.jitter_px[0] = jitter[0] * static_cast<float>(use.width) / static_cast<float>(in.width);   // in pixels of the input handed over
+    tf.jitter_px[1] = jitter[1] * static_cast<float>(use.height) / static_cast<float>(in.height);
+    tf.mv_scale[0] = static_cast<float>(use.width);
+    tf.mv_scale[1] = static_cast<float>(use.height);
     tf.reset = reset;
     tf.frame_ms = frame_ms;
     tf.sharpness = settings().sharpness;
