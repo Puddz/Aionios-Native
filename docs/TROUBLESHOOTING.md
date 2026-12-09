@@ -101,13 +101,17 @@ for anything else.
 draws is bound by memory speed more than by clock speed: on a Core Ultra 9 285HX the same field frame took 8.6 to
 9.1 ms of render-thread time against 4.8 ms on a Ryzen 7 7800X3D, with the clock at 5.2 GHz. Moved to the slower
 efficiency cores it lost only 18 %, where a plain compute loop lost 74 %, and a read of memory outside the 36 MB cache
-took 140 ns on that machine. Three things help, each measured there with `tools/tests/render_bench.py`:
+took 140 ns on that machine. Four things help, each measured there with `tools/tests/render_bench.py`:
 
 | setting in `nxrt.ini` | when | gain |
 |---|---|---|
 | `[gfx] upload_memory = system` | the graphics card is in an external enclosure or on a x4 link (GPU-Z shows the link; `auto` puts upload buffers in video memory, and every write then crosses that link) | 0.7 ms |
 | `[sched] render_place = apart` | a processor with performance and efficiency cores | 0.2 ms |
+| `[nvn] push_uniforms = true` | a processor with less cache than the frame needs (no gain on a Ryzen 7 7800X3D; the pipelines are built once more after the change) | 0.3 ms |
 | version 0.1.12 or later | always | 1.5 ms |
+| version 0.1.13 or later | always | 0.3 ms |
+
+With all of them that machine reads 5.8 ms.
 
 On a card in a normal x16 slot leave `upload_memory` alone. To see where the time goes on another machine, set
 `[prof] sample_hz = 1000`, `sample_threads = nvn-render` and `sample_offsets = *`, and read the folded stacks the run

@@ -5218,6 +5218,17 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
     const ProgLayout* pl = g_pl;
     if (!pl) return false;
     MemoScope memo(*pl);
+    if (g_dirty & kDesc) {
+        // What the shader says about each binding lives in the stage modules' reflection tables, two cache lines a binding and a few
+        // hundred programs a frame: asked for together here, they arrive while the draw's first steps run instead of one after another
+        // in the loops that read them (a processor with a small cache waited on each).
+        const BindingDesc* bd = pl->bindings.data();
+        for (size_t i = 0, nbd = pl->bindings.size(); i < nbd; ++i) {
+            const char* rb = reinterpret_cast<const char*>(bd[i].shader->refl.bindings.data() + bd[i].index);
+            _mm_prefetch(rb, _MM_HINT_T0);
+            _mm_prefetch(rb + sizeof(DescriptorBinding) - 1, _MM_HINT_T0);
+        }
+    }
     if (pl->has_set[kPoolSet] && pool_state_moved(S.tpool.get(), S.spool.get())) { g_dirty |= kDesc; ++g_bind_gen; }   // registrations or layout moves since
     // Only uniform buffers changed: set 0 is pushed again below and the sets this program bound in this command buffer stay (the textures
     // and storage buffers they hold are what the draw would resolve again). Anything else since then (a bind, a new pass or command
@@ -7809,7 +7820,11 @@ void run_list(const CmdList& list, int depth) {
                 for (int st = 0; st < 6; ++st) {
                     if (p.stages & (1u << st)) {
                         const ShaderInfo* ns = p.program ? p.program->stage[st] : nullptr;
-                        if (S.stage[st] != ns) { same = false; S.stage[st] = ns; }
+                        if (S.stage[st] != ns) {
+                            same = false;
+                            S.stage[st] = ns;
+                            if (ns) _mm_prefetch(reinterpret_cast<const char*>(ns->refl.bindings.data()), _MM_HINT_T0);   // the draw reads them a few commands on
+                        }
                     }
                 }
                 if (g_trace && (p.stages & (1u << kCompute))) {
@@ -7904,7 +7919,12 @@ void run_list(const CmdList& list, int depth) {
                     uint64_t* dst = S.tex[p.stage];
                     for (uint32_t i = 0; i < p.count; ++i) {
                         const uint32_t k = p.first + i;
-                        if (k < 64 && dst[k] != h[i]) { same = false; dst[k] = h[i]; }
+                        if (k < 64 && dst[k] != h[i]) {
+                            same = false;
+                            dst[k] = h[i];
+                            const uint32_t tid = handle_texture_id(h[i]);   // the pool entry the draw resolves a few commands on
+                            if (tid < g_tpool_snap.entries.size()) _mm_prefetch(reinterpret_cast<const char*>(&g_tpool_snap.entries[tid]), _MM_HINT_T0);
+                        }
                     }
                 }
                 if (same) { ++g_rs.binds_same; if (sb_on) break; }
