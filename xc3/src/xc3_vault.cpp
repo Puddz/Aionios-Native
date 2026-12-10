@@ -340,6 +340,12 @@ void xc3_vault_install(uint64_t main_base) {
     nxrt::hook_add_entry(g_base + 0x603590, [](Ctx* c, uint64_t, void*) -> int {
         NXLOG_I(kTag, "open top menu: ctx 0x%llx, from terminal %u (lr main+0x%llx)", static_cast<unsigned long long>(c->x[0]), static_cast<unsigned>(c->x[2] & 1),
                 static_cast<unsigned long long>(c->x[30] - g_base));
+        // Test aid: end the run when a mission's result has been written and the menu comes back.
+        if (c->x[30] - g_base == 0x29eed8 && std::getenv("XC3_VAULT_TEST_QUIT_AFTER_RESULT")) {
+            progress_save_if_changed();
+            g_leaving = true;
+            nxrt::platform::request_quit();
+        }
         return 0;
     });
     // Leaving the Vault restores the main game the session started from. The standalone has none: it saves and closes.

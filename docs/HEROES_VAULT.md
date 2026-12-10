@@ -143,7 +143,7 @@ On the test install, without a window, driven by scripted input (2026-12-10):
 
 Test aids, environment only: `XC3_VAULT_TEST_POINTS=<n>` (at least this many Build Points),
 `XC3_VAULT_TEST_CLEARED=<n>` (the first n stages count as cleared), `XC3_VAULT_TEST_STAGE=<n>` (load that stage
-at start instead of the menu). They change the standalone's save like play would.
+at start instead of the menu), `XC3_VAULT_TEST_QUIT_AFTER_RESULT=1` (close when a mission's result is written). They change the standalone's save like play would.
 
 ## Limits
 
