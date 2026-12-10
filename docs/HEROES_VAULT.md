@@ -27,16 +27,18 @@ The launcher sets the switch for that run only. It writes no setting, so **Play*
 
 ## Saves
 
-The standalone's save folder is the normal one with `-vault` added: `save` becomes `save-vault`, beside it. The
-normal folder is not opened. `save-vault/vault_progress.bin` holds:
+The standalone's save folder is the normal one with `-vault` added: `save` becomes `save-vault`, beside it,
+wherever the normal one is (`[fs] save_dir`, or the folder under `%APPDATA%` when that is not set). The normal
+folder is not opened. `save-vault/vault_progress.bin` holds:
 
 - the Vault's own progress block (0x340 bytes: ranks, high scores, clears, Build Points, Build Crafter levels);
 - the game's one-bit flags (0x2000 bytes), which is where "this tutorial has been shown" lives;
-- how many heroes of the list the player has been told about.
+- which heroes of the list the player has been told about.
 
 It is written when something in it changes (checked about once a second) and on Return, to a temporary file that
-then replaces the old one. Deleting the file starts a new Vault. The file is not a main-game save and cannot be
-loaded as one.
+then replaces the old one only when it was written whole. Deleting the file starts a new Vault. A file the
+standalone cannot read is renamed to `vault_progress.bin.bad`, not overwritten. The file is not a main-game save
+and cannot be loaded as one.
 
 ## Stage unlocks
 
@@ -56,7 +58,8 @@ quest is done. The standalone has no quests, so it answers "done": those stages 
 
 **The list to edit is `kHeroes` in `xc3/src/xc3_vault.cpp`:** one line per hero with the game's character number,
 the Build Points needed, and the name shown in the notice. Reorder the lines or change the numbers, then rebuild
-`xc3_rt.dll`. Nothing else refers to the order.
+`xc3_rt.dll`. Nothing else refers to the order, and the list need not be sorted by cost: a hero is open when the
+total reaches that hero's own number, and the notice names the cheapest hero still locked as the next one.
 
 | # | Hero | Build Points | Joins in the main game |
 |---|---|---|---|

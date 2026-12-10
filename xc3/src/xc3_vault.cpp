@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,7 @@
 #include "nxrt/log.h"
 #include "nxrt/memory.h"
 #include "nxrt/platform.h"
+#include "nxrt/services.h"
 
 namespace {
 constexpr const char* kTag = "vault";
@@ -124,34 +126,49 @@ bool hero_open(uint32_t pc) {
 // Build Crafter levels) and the game's one-bit flags, which is where "this tutorial has been shown" lives.
 constexpr uint64_t kFlagsOff = 0x1700, kFlagsSize = 0x2000;   // one-bit flags in the game data
 uint64_t g_gamedata = 0;
-uint32_t g_announced = 0;          // how many heroes of the list the player has been told about
-std::string progress_path() { return g_dir + "/vault_progress.bin"; }
+uint64_t g_announced = 0;          // the heroes the player has been told about: bit = character number
+std::vector<uint8_t> g_file_flags; // the flags as read from the file, until the game data is known
+std::filesystem::path progress_path() { return std::filesystem::u8path(g_dir) / "vault_progress.bin"; }
+constexpr char kMagic[] = "XC3VLT04";
+constexpr size_t kStateSize = kBlockSize + kFlagsSize + 8;
 
 void state_read(std::vector<uint8_t>& out) {
-    out.resize(kBlockSize + kFlagsSize + 4);
-    std::memcpy(out.data() + kBlockSize + kFlagsSize, &g_announced, 4);
+    out.resize(kStateSize);
     std::memcpy(out.data(), ptr(g_component + kBlockOff), kBlockSize);
     if (g_gamedata) std::memcpy(out.data() + kBlockSize, ptr(g_gamedata + kFlagsOff), kFlagsSize);
+    else if (g_file_flags.size() == kFlagsSize) std::memcpy(out.data() + kBlockSize, g_file_flags.data(), kFlagsSize);
     else std::memset(out.data() + kBlockSize, 0, kFlagsSize);
+    std::memcpy(out.data() + kBlockSize + kFlagsSize, &g_announced, 8);
 }
 
 void progress_load() {
     if (!g_component) return;
-    std::vector<uint8_t> b(kBlockSize + kFlagsSize + 4);
+    std::vector<uint8_t> b(kStateSize);
     char head[8] = {};
     bool ok = false;
-    if (std::FILE* f = std::fopen(progress_path().c_str(), "rb")) {
-        ok = std::fread(head, 1, 8, f) == 8 && !std::memcmp(head, "XC3VLT03", 8) && std::fread(b.data(), 1, b.size(), f) == b.size();
-        std::fclose(f);
-        if (!ok) NXLOG_W(kTag, "%s is not a Vault progress file of this version: ignored", progress_path().c_str());
+    const std::filesystem::path file = progress_path();
+    std::error_code ec;
+    if (std::filesystem::exists(file, ec)) {
+        std::ifstream f(file, std::ios::binary);
+        f.read(head, 8);
+        f.read(reinterpret_cast<char*>(b.data()), static_cast<std::streamsize>(b.size()));
+        ok = f.good() && !std::memcmp(head, kMagic, 8);
+        f.close();
+        if (!ok) {   // keep what cannot be read: the new Vault must not overwrite it
+            std::filesystem::path bad = file;
+            bad += ".bad";
+            std::filesystem::rename(file, bad, ec);
+            NXLOG_W(kTag, "vault_progress.bin is not a Vault progress file of this version: kept as vault_progress.bin.bad, a new Vault starts");
+        }
     } else {
-        NXLOG_I(kTag, "no saved progress at %s: a new Vault", progress_path().c_str());
+        NXLOG_I(kTag, "no saved progress in %s: a new Vault", g_dir.c_str());
     }
     if (ok) {
         std::memcpy(ptr(g_component + kBlockOff), b.data(), kBlockSize);
-        if (g_gamedata) std::memcpy(ptr(g_gamedata + kFlagsOff), b.data() + kBlockSize, kFlagsSize);
-        std::memcpy(&g_announced, b.data() + kBlockSize + kFlagsSize, 4);
-        NXLOG_I(kTag, "progress loaded from %s", progress_path().c_str());
+        g_file_flags.assign(b.begin() + kBlockSize, b.begin() + kBlockSize + kFlagsSize);
+        if (g_gamedata) std::memcpy(ptr(g_gamedata + kFlagsOff), g_file_flags.data(), kFlagsSize);
+        std::memcpy(&g_announced, b.data() + kBlockSize + kFlagsSize, 8);
+        NXLOG_I(kTag, "progress loaded from %s", g_dir.c_str());
     }
     // Test aids (environment only): start with this many Build Points / with the first N stages cleared.
     if (const char* e = std::getenv("XC3_VAULT_TEST_POINTS")) {
@@ -170,55 +187,68 @@ void progress_load() {
     if (!ok) g_saved.clear();   // a new Vault is written on the first check
 }
 
+// Writes the file when its content would differ: to a temporary file first, which replaces the old one only when it is whole.
 void progress_save_if_changed() {
     if (!g_component) return;
     std::vector<uint8_t> now;
     state_read(now);
     if (now == g_saved) return;
-    g_saved = now;
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::u8path(g_dir), ec);
-    const std::string tmp = progress_path() + ".tmp";
-    std::FILE* f = std::fopen(tmp.c_str(), "wb");
-    if (!f) { NXLOG_W(kTag, "cannot write %s", tmp.c_str()); return; }
-    std::fwrite("XC3VLT03", 1, 8, f);
-    std::fwrite(g_saved.data(), 1, g_saved.size(), f);
-    std::fclose(f);
-    std::filesystem::rename(std::filesystem::u8path(tmp), std::filesystem::u8path(progress_path()), ec);
-    NXLOG_I(kTag, "progress saved: %u Build Points, %d stages cleared%s%s", build_points(), stages_cleared(), ec ? ", " : "", ec ? ec.message().c_str() : "");
+    const std::filesystem::path file = progress_path();
+    std::filesystem::path tmp = file;
+    tmp += ".tmp";
+    bool ok = false;
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        f.write(kMagic, 8);
+        f.write(reinterpret_cast<const char*>(now.data()), static_cast<std::streamsize>(now.size()));
+        f.flush();
+        ok = f.good();
+    }
+    if (ok) {
+        std::filesystem::rename(tmp, file, ec);
+        ok = !ec;
+    }
+    static bool s_warned = false;
+    if (!ok) {   // tried again at the next check
+        if (!s_warned) NXLOG_W(kTag, "the progress could not be written to %s%s%s", g_dir.c_str(), ec ? ": " : "", ec ? ec.message().c_str() : "");
+        s_warned = true;
+        return;
+    }
+    s_warned = false;
+    g_saved = std::move(now);
+    NXLOG_I(kTag, "progress saved: %u Build Points, %d stages cleared", build_points(), stages_cleared());
 }
 
 // Hero notices, in the game's own message window (the one that asks "Sortie as this Hero?"). The window's parameters:
 // +0x00 its type, +0x08 the message, +0x38 the buttons (0x30 each), +0x1c4 two numbers the game's own callers set to 8 and 2,
 // +0x1b8 the number of buttons. A text is 0x30 bytes and f91a60 fills one from a plain string.
-constexpr size_t kHeroCount = sizeof kHeroes / sizeof kHeroes[0];
-uint32_t heroes_unlocked() {
-    const uint32_t pts = build_points();
-    uint32_t n = 0;
-    for (const HeroUnlock& h : kHeroes) n += pts >= h.points;
-    return n;
-}
-
 std::string with_commas(uint32_t v) {
     std::string s = std::to_string(v);
     for (int i = static_cast<int>(s.size()) - 3; i > 0; i -= 3) s.insert(static_cast<size_t>(i), ",");
     return s;
 }
 
-// The text of the notice: the heroes that became available since the last one, and what comes next.
-std::string notice_text(uint32_t from, uint32_t to) {
-    std::string t;
-    if (to > from) {
-        t += to - from == 1 ? "New Hero unlocked: " : "New Heroes unlocked: ";
-        for (uint32_t i = from; i < to; ++i) { if (i > from) t += ", "; t += kHeroes[i].name; }
-        t += "\n";
-    }
-    uint32_t next = 0;
+// The text of the notice: the heroes that became available since the last one, and the locked hero that costs least. Marks the
+// heroes it names as announced. The list may be in any order.
+std::string notice_text() {
     const uint32_t pts = build_points();
-    while (next < kHeroCount && pts >= kHeroes[next].points) ++next;   // the list need not be sorted by cost
-    if (next < kHeroCount)
-        t += std::string("Next Hero: ") + kHeroes[next].name + " at " + with_commas(kHeroes[next].points) + " Build Points (" +
-             with_commas(kHeroes[next].points - pts) + " to go)";
+    std::string names;
+    int fresh = 0;
+    const HeroUnlock* next = nullptr;
+    for (const HeroUnlock& h : kHeroes) {
+        const uint64_t bit = 1ull << (h.pc & 63);
+        if (pts >= h.points) {
+            if (!(g_announced & bit)) { names += fresh++ ? ", " : ""; names += h.name; g_announced |= bit; }
+        } else if (!next || h.points < next->points) {
+            next = &h;
+        }
+    }
+    std::string t;
+    if (fresh) t = std::string(fresh == 1 ? "New Hero unlocked: " : "New Heroes unlocked: ") + names + "\n";
+    if (next)
+        t += std::string("Next Hero: ") + next->name + " at " + with_commas(next->points) + " Build Points (" + with_commas(next->points - pts) + " to go)";
     else
         t += "Every Hero is unlocked.";
     return t;
@@ -251,14 +281,13 @@ void notice_show(Ctx* c, const std::string& text) {
 
 // Before the game starts: the standalone keeps everything it writes in a folder of its own.
 void xc3_vault_config() {
-    const std::string mode = nxrt::config_get_str("xc3", "vault", "");
-    g_on = !(mode.empty() || mode == "0" || mode == "off" || mode == "false");
+    g_on = nxrt::config_get_bool("xc3", "vault", false);
     if (!g_on) return;
-    std::string save = nxrt::config_get_str("fs", "save_dir", "");
-    if (save.empty()) save = "save";
+    std::string save = nxrt::services::save_dir();   // the folder the normal game would use, whatever names it
     while (!save.empty() && (save.back() == '/' || save.back() == '\\')) save.pop_back();
     g_dir = save + "-vault";
     nxrt::config_set("fs", "save_dir", g_dir.c_str());
+    _putenv_s("NXRT_FS_SAVE_DIR", g_dir.c_str());    // the environment wins over the settings file: both must name it
     NXLOG_I(kTag, "standalone Heroes' Vault: save folder %s", g_dir.c_str());
 }
 
@@ -281,13 +310,16 @@ void xc3_vault_install(uint64_t main_base) {
         NXLOG_I(kTag, "start mission: component 0x%llx, mission %u (lr main+0x%llx)", static_cast<unsigned long long>(c->x[0]), c->x[1] ? rd<uint32_t>(c->x[1]) : 0,
                 static_cast<unsigned long long>(lr));
         if (!g_component) {
-            const uint64_t x0 = c->x[0], x1 = c->x[1];
-            g_component = x0;
+            const Ctx keep = *c;
+            g_component = c->x[0];
             static uint64_t slot;
             slot = g_app + 0x208;
             g_gamedata = call(c, 0xf93300, reinterpret_cast<uint64_t>(&slot));
             progress_load();
-            c->x[0] = x0; c->x[1] = x1;
+            *c = keep;
+        } else if (g_component != c->x[0]) {
+            NXLOG_W(kTag, "the Vault's component moved: 0x%llx -> 0x%llx", static_cast<unsigned long long>(g_component), static_cast<unsigned long long>(c->x[0]));
+            g_component = c->x[0];
         }
         if (lr == 0xe3d5cc) {
             if (const char* e = std::getenv("XC3_VAULT_TEST_STAGE")) {   // test aid: load this stage directly
@@ -337,20 +369,19 @@ void xc3_vault_install(uint64_t main_base) {
     });
     // The top menu's own frame: a moment after it opens, tell the player which heroes are new and what comes next.
     nxrt::hook_add_entry(g_base + 0x9b51c0, [](Ctx* c, uint64_t, void*) -> int {
-        if (g_menu_frames < 0 || ++g_menu_frames != 45 || !s_notices) return 0;
-        const uint64_t keep[9] = {c->x[0], c->x[1], c->x[2], c->x[3], c->x[4], c->x[5], c->x[6], c->x[7], c->x[8]};
-        const uint32_t now = heroes_unlocked();
-        notice_show(c, notice_text(g_announced < now ? g_announced : now, now));
-        g_announced = now;
-        for (int i = 0; i < 9; ++i) c->x[i] = keep[i];
+        if (g_menu_frames < 0 || ++g_menu_frames != 45) return 0;
+        if (!s_notices) { notice_text(); g_menu_frames = -1; return 0; }   // still counted as told
+        const Ctx keep = *c;                      // the menu's own function runs after this with its registers as they were
+        notice_show(c, notice_text());
+        *c = keep;
         g_menu_frames = -1;
         return 0;
     });
     // The top menu works out here which of the three modes are locked; the mission list asks the same question per stage.
     nxrt::hook_add_entry(g_base + 0x9b5240, [](Ctx* c, uint64_t, void*) -> int {
-        const uint64_t x0 = c->x[0];
+        const Ctx keep = *c;
         stages_take_over(c);
-        c->x[0] = x0;
+        *c = keep;
         return 0;
     });
     nxrt::hook_add_entry(g_base + 0x362870, [](Ctx* c, uint64_t, void*) -> int {
