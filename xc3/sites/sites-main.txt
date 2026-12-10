@@ -6,6 +6,8 @@
 # xc3_boot.cpp sets it there from [fps] game_rate (60 = the retail rate, nothing is changed).
 
 midhook 71014433a0   # frame gate: v0 = this frame's target time in seconds, before the 0.997 slack
+# The same hook keeps the game's own frame rate (u32 at 0x7101b089a0, 30 or 60, read through 0x710143d4e0) equal to
+# the frame rate reached while the gate is lifted, so per-frame animation keeps its speed ([xc3] rate_sync).
 
 # The 3D camera's field of view. The game camera keeps its vertical field of view in degrees at +0xb4; 0x7100016xxx
 # copies it (or a blend of it with a second camera) into the render camera's +0x1f8, which the projection

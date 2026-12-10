@@ -89,6 +89,8 @@ the DLL and a release ships it for this reason.
 
 ## The frame rate is wrong
 
+**Animations run fast above 60 fps (the objective marker pulses twice as fast at 120).** Fixed in v0.1.17. The game keeps its own frame rate, 30 or 60, in one variable (`main+0x1b089a0`), and screen layouts and other per-frame animation step by 30 divided by it each frame; the world itself moves by the clock. With the 60 fps lock lifted that variable stayed at 60, so the objective marker's pulse took 0.48 s at 120 fps where it takes 0.97 s at 60, and the title screen's glow 0.5 s for 1.0 s. The variable now follows the frame rate actually reached (never under 60, measured over a fifth of a second), which gives 0.94 to 0.97 s for both at limits of 120 and 144, also when the game runs under its limit. `[xc3] rate_sync = false` in `nxrt.ini` puts the old behaviour back. Measured by saving every frame of two seconds headless (`NXRT_NVN_SHOT_FRAMES=6000:6239:1`) and timing when the marker's picture repeats. Not checked: battle effects, cutscenes and menus.
+
 **Well under 60 everywhere.** `[gfx] log_fps = 1` shows the frame time; `[nvn] replay_stats = 60` shows whether the
 cost is on the CPU side (replay) or the GPU side.
 

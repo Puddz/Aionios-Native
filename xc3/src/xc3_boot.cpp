@@ -1552,6 +1552,49 @@ int main(int argc, char **argv) {
             NXLOG_I("xc3", "frame gate: the game's own wait %.2f ms, used %.2f ms (limiter %.1f fps)", own * 1e3, t * 1e3, fps);
         }
         c->v[0].f[0] = t;
+        // The game's own frame rate (main+0x1b089a0, 30 or 60, set once at start by 0x7100013260 and read through
+        // 0x710143d4e0 in about 110 places). The world moves by the clock, but the screen layouts and other per-frame
+        // animation step by 30 / this value a frame: with the gate lifted to 120 the objective marker's pulse took 58
+        // frames (0.48 s) where it takes 58 frames (0.97 s) at 60, and the title screen's glow 60 frames (0.5 s for 1.0 s).
+        // While the gate is lifted the value follows the frame rate actually reached, never under 60: every comparison
+        // in the game is "== 30" or ">= 60", so 61..144 takes the 60 fps paths. [xc3] rate_sync = false leaves it at 60.
+        static const bool sync = nxrt::config_get_bool("xc3", "rate_sync", true);
+        if (sync && t > 0 && t < own) {
+            // This hook runs once per turn of the game's wait loop, several times a frame: the count of presented
+            // frames says when a new one has begun.
+            // Frames over time in windows of a fifth of a second (an average of frame times would lean towards the
+            // slow frames and run the animation fast).
+            static uint64_t win_ns = 0, win_frames = 0;
+            static double avg = 0;   // seconds per frame in the last window
+            const uint64_t frames = nxrt::diag_frame_count();
+            if (frames != win_frames) {
+                const uint64_t now = nxrt::FrameLimiter::now_ns();
+                if (win_ns == 0 || frames < win_frames) {
+                    win_ns = now;
+                    win_frames = frames;
+                } else if (now - win_ns >= 200000000ull) {
+                    const double dt = static_cast<double>(now - win_ns) * 1e-9 / static_cast<double>(frames - win_frames);
+                    if (dt < 0.1) avg = dt;   // a stall (loading, a shader compile) is not the frame rate
+                    win_ns = now;
+                    win_frames = frames;
+                }
+            }
+            const int cap = static_cast<int>(1.0f / t + 0.5f);
+            int want = avg > 0 ? static_cast<int>(1.0 / avg + 0.5) : cap;
+            want = want < 60 ? 60 : want > cap ? cap : want;
+            uint32_t* rate = reinterpret_cast<uint32_t*>(static_cast<uintptr_t>(g_main_base + 0x1b089a0));
+            const int have = static_cast<int>(*rate);
+            if (have >= 60 && have <= 1000 && (want - have >= 2 || have - want >= 2 || (want == cap && have != cap))) {
+                static bool said = false;
+                if (!said) {
+                    said = true;
+                    NXLOG_I("xc3", "rate sync: the game's own frame rate %d now follows the frame rate reached (60 to %d), so per-frame animation keeps its speed", have, cap);
+                }
+                *rate = static_cast<uint32_t>(want);
+                static const bool trace = std::getenv("XC3_RATE_SYNC_LOG") != nullptr;   // every change, for tests
+                if (trace) NXLOG_I("xc3", "rate sync: %d -> %d (frame time %.2f ms)", have, want, avg * 1e3);
+            }
+        }
         return 0;
     });
 
