@@ -6,6 +6,7 @@
 //!   Aionios.exe                               the window: pick your .nup, build, change settings, play
 //!   Aionios.exe --prepare --game=<.nup>       headless build, RecompLauncher's `prepare` step (progress lines)
 //!   Aionios.exe --play                        start the game without the window (RecompLauncher's `start`)
+//!   Aionios.exe --play --vault                the same for the standalone Heroes' Vault
 //!   Aionios.exe --shaders                     translate the shaders the last run met for the first time
 //!   any of them: --data <folder>              default: $RECOMPLAUNCHER_DATA, else <this folder>/recompdata
 //!
@@ -299,8 +300,10 @@ fn prepare(app: AppHandle, st: State<AppState>, game: Option<String>, force: boo
 }
 
 #[tauri::command]
-fn play(app: AppHandle, st: State<AppState>) -> Result<(), String> {
-    spawn_job(&app, &st, "play", "play", Vec::new())?;
+fn play(app: AppHandle, st: State<AppState>, vault: Option<bool>) -> Result<(), String> {
+    // vault: the standalone Heroes' Vault. The engine sets the runtime's switch for this run only; no file changes.
+    let extra = if vault.unwrap_or(false) { vec!["--vault".to_string()] } else { Vec::new() };
+    spawn_job(&app, &st, "play", "play", extra)?;
     if settings::table().launcher_flag(&st.paths.data, "minimize_on_play") {
         if let Some(w) = app.get_webview_window("main") {
             let _ = w.minimize();

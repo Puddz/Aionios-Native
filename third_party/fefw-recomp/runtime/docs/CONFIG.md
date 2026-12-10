@@ -373,6 +373,7 @@ Rules:
 | `xc3` | `rate_sync` | `true` | `NXRT_XC3_RATE_SYNC` | `xc3/src/xc3_boot.cpp` | With the frame limit above 60: the game's own frame-rate value follows the frame rate reached (60 up to the limit), so screen layouts and other per-frame animation keep their speed. `false`: it stays at 60 and they run faster with the frame rate. Read once. |
 | `xc3` | `vault` | `false` | `NXRT_XC3_VAULT` | `xc3/src/xc3_vault.cpp` | `true`: start the standalone Heroes' Vault instead of the game. No main-game save is read or written: the save folder becomes `[fs] save_dir` with `-vault` added, and the Vault's own progress is kept there in `vault_progress.bin`. Stages and heroes unlock from play inside the standalone (see `docs/HEROES_VAULT.md`). Read once. |
 | `xc3` | `vault_menu_first` | `true` | `NXRT_XC3_VAULT_MENU_FIRST` | `xc3/src/xc3_vault.cpp` | With `vault`: open the Vault's top menu at start. `false`: start the first mission directly, as the game's own leftover start mode does (a diagnostic). Read once. |
+| `xc3` | `vault_notices` | `true` | `NXRT_XC3_VAULT_NOTICES` | `xc3/src/xc3_vault.cpp` | With `vault`: each time the Vault's top menu opens, the game's own message window names the heroes unlocked since the last time and the next hero with the Build Points still missing. `false`: no window. Read once. |
 
 ### Audio notes
 

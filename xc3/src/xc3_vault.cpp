@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// xc3_vault: the standalone Heroes' Vault ([xc3] vault). Experiment stage: see docs once it works.
+// xc3_vault: the standalone Heroes' Vault ([xc3] vault): the Vault's own menu with no main game, its own save folder, and stages
+// and heroes that unlock from play inside it. docs/HEROES_VAULT.md describes it and says which lists to edit.
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -26,6 +27,8 @@ bool g_on = false;
 std::string g_dir;                       // the standalone's own save folder
 std::vector<uint8_t> g_saved;            // the progress block as last written
 bool g_mission_started = false;
+int g_menu_frames = -1;               // frames since the top menu opened; -1 once its notice has been shown
+bool s_notices = true;
 bool g_leaving = false;
 
 template <typename T> T rd(uint64_t a) { T v{}; std::memcpy(&v, reinterpret_cast<const void*>(static_cast<uintptr_t>(a)), sizeof v); return v; }
@@ -39,6 +42,11 @@ uint64_t call(Ctx* c, uint64_t fn, uint64_t a0 = 0, uint64_t a1 = 0, uint64_t a2
     nxrt::dispatch_call(c, g_base + fn);
     c->x[30] = lr; c->x[31] = sp;
     return c->x[0];
+}
+
+uint64_t call8(Ctx* c, uint64_t fn, uint64_t x8, uint64_t a0 = 0, uint64_t a1 = 0, uint64_t a2 = 0) {
+    c->x[8] = x8;
+    return call(c, fn, a0, a1, a2);
 }
 
 // Stage progression. In the main game every stage has a condition on the story or on a quest (BTL_BladeOps_Stage, UnlockCondition);
@@ -116,10 +124,12 @@ bool hero_open(uint32_t pc) {
 // Build Crafter levels) and the game's one-bit flags, which is where "this tutorial has been shown" lives.
 constexpr uint64_t kFlagsOff = 0x1700, kFlagsSize = 0x2000;   // one-bit flags in the game data
 uint64_t g_gamedata = 0;
+uint32_t g_announced = 0;          // how many heroes of the list the player has been told about
 std::string progress_path() { return g_dir + "/vault_progress.bin"; }
 
 void state_read(std::vector<uint8_t>& out) {
-    out.resize(kBlockSize + kFlagsSize);
+    out.resize(kBlockSize + kFlagsSize + 4);
+    std::memcpy(out.data() + kBlockSize + kFlagsSize, &g_announced, 4);
     std::memcpy(out.data(), ptr(g_component + kBlockOff), kBlockSize);
     if (g_gamedata) std::memcpy(out.data() + kBlockSize, ptr(g_gamedata + kFlagsOff), kFlagsSize);
     else std::memset(out.data() + kBlockSize, 0, kFlagsSize);
@@ -127,11 +137,11 @@ void state_read(std::vector<uint8_t>& out) {
 
 void progress_load() {
     if (!g_component) return;
-    std::vector<uint8_t> b(kBlockSize + kFlagsSize);
+    std::vector<uint8_t> b(kBlockSize + kFlagsSize + 4);
     char head[8] = {};
     bool ok = false;
     if (std::FILE* f = std::fopen(progress_path().c_str(), "rb")) {
-        ok = std::fread(head, 1, 8, f) == 8 && !std::memcmp(head, "XC3VLT02", 8) && std::fread(b.data(), 1, b.size(), f) == b.size();
+        ok = std::fread(head, 1, 8, f) == 8 && !std::memcmp(head, "XC3VLT03", 8) && std::fread(b.data(), 1, b.size(), f) == b.size();
         std::fclose(f);
         if (!ok) NXLOG_W(kTag, "%s is not a Vault progress file of this version: ignored", progress_path().c_str());
     } else {
@@ -140,6 +150,7 @@ void progress_load() {
     if (ok) {
         std::memcpy(ptr(g_component + kBlockOff), b.data(), kBlockSize);
         if (g_gamedata) std::memcpy(ptr(g_gamedata + kFlagsOff), b.data() + kBlockSize, kFlagsSize);
+        std::memcpy(&g_announced, b.data() + kBlockSize + kFlagsSize, 4);
         NXLOG_I(kTag, "progress loaded from %s", progress_path().c_str());
     }
     // Test aids (environment only): start with this many Build Points / with the first N stages cleared.
@@ -170,11 +181,71 @@ void progress_save_if_changed() {
     const std::string tmp = progress_path() + ".tmp";
     std::FILE* f = std::fopen(tmp.c_str(), "wb");
     if (!f) { NXLOG_W(kTag, "cannot write %s", tmp.c_str()); return; }
-    std::fwrite("XC3VLT02", 1, 8, f);
+    std::fwrite("XC3VLT03", 1, 8, f);
     std::fwrite(g_saved.data(), 1, g_saved.size(), f);
     std::fclose(f);
     std::filesystem::rename(std::filesystem::u8path(tmp), std::filesystem::u8path(progress_path()), ec);
     NXLOG_I(kTag, "progress saved: %u Build Points, %d stages cleared%s%s", build_points(), stages_cleared(), ec ? ", " : "", ec ? ec.message().c_str() : "");
+}
+
+// Hero notices, in the game's own message window (the one that asks "Sortie as this Hero?"). The window's parameters:
+// +0x00 its type, +0x08 the message, +0x38 the buttons (0x30 each), +0x1c4 two numbers the game's own callers set to 8 and 2,
+// +0x1b8 the number of buttons. A text is 0x30 bytes and f91a60 fills one from a plain string.
+constexpr size_t kHeroCount = sizeof kHeroes / sizeof kHeroes[0];
+uint32_t heroes_unlocked() {
+    const uint32_t pts = build_points();
+    uint32_t n = 0;
+    for (const HeroUnlock& h : kHeroes) n += pts >= h.points;
+    return n;
+}
+
+std::string with_commas(uint32_t v) {
+    std::string s = std::to_string(v);
+    for (int i = static_cast<int>(s.size()) - 3; i > 0; i -= 3) s.insert(static_cast<size_t>(i), ",");
+    return s;
+}
+
+// The text of the notice: the heroes that became available since the last one, and what comes next.
+std::string notice_text(uint32_t from, uint32_t to) {
+    std::string t;
+    if (to > from) {
+        t += to - from == 1 ? "New Hero unlocked: " : "New Heroes unlocked: ";
+        for (uint32_t i = from; i < to; ++i) { if (i > from) t += ", "; t += kHeroes[i].name; }
+        t += "\n";
+    }
+    uint32_t next = 0;
+    const uint32_t pts = build_points();
+    while (next < kHeroCount && pts >= kHeroes[next].points) ++next;   // the list need not be sorted by cost
+    if (next < kHeroCount)
+        t += std::string("Next Hero: ") + kHeroes[next].name + " at " + with_commas(kHeroes[next].points) + " Build Points (" +
+             with_commas(kHeroes[next].points - pts) + " to go)";
+    else
+        t += "Every Hero is unlocked.";
+    return t;
+}
+
+uint64_t g_dialog = 0;     // the window's handle (the game's object), made once
+void notice_show(Ctx* c, const std::string& text) {
+    static uint8_t params[0x210];
+    static uint64_t slot[2];
+    static std::string kept;
+    const uint64_t ctx = g_app + 0x208;
+    if (!g_dialog) {
+        call8(c, 0x5a92a0, reinterpret_cast<uint64_t>(&g_dialog), ctx, 4);
+        if (!g_dialog) { NXLOG_W(kTag, "no message window handle: the notice is not shown"); return; }
+    }
+    call(c, 0x5a9390, g_dialog);
+    kept = text;
+    std::memset(params, 0, sizeof params);
+    const uint64_t p = reinterpret_cast<uint64_t>(params);
+    wr<uint64_t>(p, g_base + 0x1a2c720);
+    call(c, 0xf91a60, p + 8, reinterpret_cast<uint64_t>(kept.c_str()));
+    call(c, 0xf91a60, p + 0x38, reinterpret_cast<uint64_t>("OK"));
+    wr<uint64_t>(p + 0x1b8, 1);
+    wr<uint64_t>(p + 0x1c4, 8ull | (2ull << 32));
+    slot[0] = g_dialog;
+    call(c, 0x5d4380, ctx, p, reinterpret_cast<uint64_t>(slot));
+    NXLOG_I(kTag, "notice: %s", text.c_str());
 }
 }  // namespace
 
@@ -195,6 +266,7 @@ void xc3_vault_install(uint64_t main_base) {
     if (!g_on) return;
     g_base = main_base;
     static const bool s_menu_first = nxrt::config_get_bool("xc3", "vault_menu_first", true);
+    s_notices = nxrt::config_get_bool("xc3", "vault_notices", true);
     // The app object creates the game here (x0 = app). Its start mode (app+0x670) is 0 in the retail game: the title screen. 9 is a
     // start sequence that skips the title and the save files and asks for Vault mission 1.
     nxrt::hook_add_entry(g_base + 0x1280, [](Ctx* c, uint64_t, void*) -> int {
@@ -216,6 +288,13 @@ void xc3_vault_install(uint64_t main_base) {
             g_gamedata = call(c, 0xf93300, reinterpret_cast<uint64_t>(&slot));
             progress_load();
             c->x[0] = x0; c->x[1] = x1;
+        }
+        if (lr == 0xe3d5cc) {
+            if (const char* e = std::getenv("XC3_VAULT_TEST_STAGE")) {   // test aid: load this stage directly
+                if (c->x[1]) wr<uint32_t>(c->x[1], static_cast<uint32_t>(std::atoi(e)));
+                g_mission_started = true;
+                return 0;
+            }
         }
         if (lr == 0xe3d5cc && s_menu_first) {   // the start sequence's own request: open the top menu instead of mission 1
             static uint64_t null_handle[2] = {0, 0};
@@ -245,6 +324,7 @@ void xc3_vault_install(uint64_t main_base) {
     // saves and closes instead.
     nxrt::hook_add_entry(g_base + 0x9b45c0, [](Ctx*, uint64_t, void*) -> int {
         g_mission_started = false;
+        g_menu_frames = 0;
         return 0;
     });
     nxrt::hook_add_entry(g_base + 0x9b4740, [](Ctx*, uint64_t, void*) -> int {
@@ -253,6 +333,17 @@ void xc3_vault_install(uint64_t main_base) {
         progress_save_if_changed();
         g_leaving = true;
         nxrt::platform::request_quit();
+        return 0;
+    });
+    // The top menu's own frame: a moment after it opens, tell the player which heroes are new and what comes next.
+    nxrt::hook_add_entry(g_base + 0x9b51c0, [](Ctx* c, uint64_t, void*) -> int {
+        if (g_menu_frames < 0 || ++g_menu_frames != 45 || !s_notices) return 0;
+        const uint64_t keep[9] = {c->x[0], c->x[1], c->x[2], c->x[3], c->x[4], c->x[5], c->x[6], c->x[7], c->x[8]};
+        const uint32_t now = heroes_unlocked();
+        notice_show(c, notice_text(g_announced < now ? g_announced : now, now));
+        g_announced = now;
+        for (int i = 0; i < 9; ++i) c->x[i] = keep[i];
+        g_menu_frames = -1;
         return 0;
     });
     // The top menu works out here which of the three modes are locked; the mission list asks the same question per stage.
@@ -271,6 +362,12 @@ void xc3_vault_install(uint64_t main_base) {
     // "Is this hero available in the Vault" (x1 = character number): the standalone's own list answers.
     nxrt::hook_add_entry(g_base + 0x28cfb0, [](Ctx* c, uint64_t, void*) -> int {
         c->x[0] = hero_open(static_cast<uint32_t>(c->x[1])) ? 1 : 0;
+        return 1;
+    });
+    // Four stages belong to Shimmer's quests in the main game and force her into the party until the quest is done. The standalone
+    // has no quests: they count as done, and those stages take any hero like the others.
+    nxrt::hook_add_entry(g_base + 0x28d6d0, [](Ctx* c, uint64_t, void*) -> int {
+        c->x[0] = 1;
         return 1;
     });
     // The roster lists Nia and Melia only after the main story (a New Game Plus bit): here the list above decides.

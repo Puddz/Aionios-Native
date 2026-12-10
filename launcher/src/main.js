@@ -9,7 +9,7 @@ const $ = (id) => document.getElementById(id);
 const ui = {
   game: $('game'), pick: $('pick'), build: $('build'), rebuild: $('rebuild'), cancel: $('cancel'),
   state: $('state'), bar: $('bar'), fill: $('fill'), ptext: $('progress-text'), log: $('log'),
-  logBox: $('log-box'), play: $('play'), playState: $('play-state'), version: $('version'),
+  logBox: $('log-box'), play: $('play'), playVault: $('play-vault'), playState: $('play-state'), version: $('version'),
   dataPath: $('data-path'), toast: $('toast'),
 };
 
@@ -42,6 +42,7 @@ function setBusy(job) {
   ui.cancel.hidden = job !== 'prepare';
   ui.play.disabled = busy || !(status && status.engine && status.engine.built);
   ui.play.textContent = job === 'play' ? 'Playing…' : 'Play';
+  ui.playVault.disabled = ui.play.disabled;
 }
 
 async function refresh() {
@@ -283,15 +284,17 @@ ui.build.addEventListener('click', () => startPrepare(false));
 ui.rebuild.addEventListener('click', () => startPrepare(true));
 ui.cancel.addEventListener('click', () => invoke('cancel'));
 
-ui.play.addEventListener('click', async () => {
+async function startPlay(vault) {
   try {
     ui.playState.textContent = '';
-    await invoke('play');
+    await invoke('play', { vault });
     setBusy('play');
   } catch (e) {
     toast(String(e), true);
   }
-});
+}
+ui.play.addEventListener('click', () => startPlay(false));
+ui.playVault.addEventListener('click', () => startPlay(true));
 
 async function loadMods() {
   const box = $('mod-list');

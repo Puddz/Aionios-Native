@@ -34,5 +34,7 @@ entryhook 71009b5240   # the Vault's top menu works out which modes are locked (
 entryhook 7100362870   # condition check by row id (x0 = ctx, x1 = &u32 id): the standalone answers its own stage conditions
 entryhook 710028cfb0   # is this hero available in the Vault (x1 = character number, w2 = during a mission)
 entryhook 7100660d20   # the New Game Plus bit the Vault's roster asks for before it lists Nia and Melia
+entryhook 710028d6d0   # the Vault asks whether a main-game quest is done (x1 = quest): stages 9, 12, 14 and 18 put Shimmer in the party until it is
 entryhook 71009b45c0   # the Vault top menu is created (x0 = the screen)
 entryhook 71009b4740   # the Vault top menu is destroyed: with no mission starting, the player chose Return
+entryhook 71009b51c0   # the Vault top menu, once a frame (x0 = the screen): the standalone shows its hero notices from here

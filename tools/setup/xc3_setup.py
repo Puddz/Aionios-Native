@@ -6,7 +6,7 @@ One program builds the game from the player's own .nup and runs it. RecompLaunch
 (Aionios.exe --prepare / --play), the launcher's own window calls the same commands, and so does a developer:
 
     python xc3_setup.py prepare --game <file.nup> --data <folder>     build everything that is missing
-    python xc3_setup.py play    --data <folder> [--headless] [--seconds N]
+    python xc3_setup.py play    --data <folder> [--headless] [--seconds N] [--vault]
     python xc3_setup.py shaders --data <folder>                       translate shaders the last run dumped
     python xc3_setup.py status  --data <folder>                       one JSON object: what is built
     python xc3_setup.py emit-env                                      KEY=VALUE lines the game needs
@@ -1080,7 +1080,10 @@ def cmd_play(a):
     argv = [str(L.exe), "--exefs", str(L.exefs), "--link", "host", "--gfx", "headless" if a.headless else "window",
             "--log", str(log)]
     env = game_env(L, a.headless)
-    print("starting %s (log %s)" % (L.exe.name, log), flush=True)
+    if a.vault:
+        # The standalone Heroes' Vault: the runtime starts the Vault's own menu and keeps its saves in <save_dir>-vault.
+        env["NXRT_XC3_VAULT"] = "1"
+    print("starting %s%s (log %s)" % (L.exe.name, " as the standalone Heroes' Vault" if a.vault else "", log), flush=True)
     p = subprocess.Popen(argv, cwd=str(L.data), env=env)
     try:
         rc = p.wait(timeout=a.seconds if a.seconds > 0 else None)
@@ -1309,6 +1312,7 @@ def main(argv=None):
     p.add_argument("--headless", action="store_true")
     p.add_argument("--seconds", type=int, default=0)
     p.add_argument("--no-shaders", action="store_true", help="skip translating the dumped shaders afterwards")
+    p.add_argument("--vault", action="store_true", help="start the standalone Heroes' Vault instead of the game")
     p = sub.add_parser("shaders")
     common(p)
     p = sub.add_parser("status")
