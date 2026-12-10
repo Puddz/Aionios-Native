@@ -129,17 +129,25 @@ the addresses). No game file is changed or shipped.
 
 ## What was measured
 
-On the test install, without a window, driven by scripted input (2026-12-10):
+On the test install, driven by scripted input (2026-12-10). Runs were without a window unless said otherwise.
 
-- All 20 stages load and play; none trapped.
-- A two-launch session of 22 minutes: a new Vault, mission 1 cleared at S rank (+2,636 Build Points), the notice for
-  Ethel and Valdi, a second mission, a restart that loaded the same progress, and a third mission. No guest trap
-  and no host exception. The session started with two test aids (900 Build Points and one stage counted as
-  cleared); everything after that came from play.
+- **Launcher:** the button in Aionios.exe was clicked (through UI automation). The Vault opened in a window, and
+  Return closed it through the window's own exit.
+- **A session with no test aids,** 22 minutes on a brand-new Vault, through the menus only: mission 1 cleared at
+  S rank (+2,640 Build Points), the notice for Ethel and Valdi, a restart that loaded the same progress, a Build
+  Crafter purchase, and a second mission played to its result. No guest trap and no host exception.
+- **Every stage opened by play.** From that save a scripted player cleared nine stages (1, 2, 4, 5, 7, 8, 9, 10,
+  12) in 49 runs, buying Build Crafter levels with the points it earned. Each run loaded one stage directly, and
+  only a stage the save said was open. Afterwards the menus listed 14 Missions, 4 Scenarios and 2 Aionios stages
+  with no test aid, and an Aionios stage started from the menu. No run trapped.
+- **Each of the 20 stages** was also loaded once on its own; none trapped.
 - Build Crafter levels bought in one launch were there in the next.
-- The main game's save files had the same SHA-256 before and after.
+- The main game's save files had the same SHA-256 before and after all of it.
 - The normal game: `tools/tests/settings_smoke.py` passes, and `tools/tests/render_bench.py` gives 4.60, 4.60 and
   4.53 ms of render-thread time a frame against 4.53, 4.53 and 4.62 ms before the change.
+
+For scale: the scripted player only walks in a square and takes the first upgrade offered. It lost most first
+attempts at the harder stages on time, and won them after buying damage levels.
 
 Test aids, environment only: `XC3_VAULT_TEST_POINTS=<n>` (at least this many Build Points),
 `XC3_VAULT_TEST_CLEARED=<n>` (the first n stages count as cleared), `XC3_VAULT_TEST_STAGE=<n>` (load that stage
