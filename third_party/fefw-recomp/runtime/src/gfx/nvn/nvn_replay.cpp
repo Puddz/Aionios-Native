@@ -6743,7 +6743,11 @@ bool try_bypass_upscaled_output_compute(const ShaderInfo& cs, const ProgLayout& 
                                              : (out_sc > 1.0f ? std::max(1.0f, std::min(out_sc, std::round(out_sc * 1080.0f) / static_cast<float>(dst->b.height))) : 1.0f);
     if (src_sc == 1.0f && std::fabs(dst_want_est - 1.0f) < 0.01f) return false;
     const uint32_t est_w = static_cast<uint32_t>(std::lround(static_cast<double>(dst->b.width) * dst_want_est));
-    if (se.width == 0 || se.height == 0 || (se.width != est_w && src_sc < 1.99f)) return false;
+    // A source that is not at the output size yet (XC3 at a 1440p output: the first dispatches come before the 1920x1080 source is made
+    // at 2560x1440) is still copied when the output is drawn smaller than 3840x2160: the shader would bind `dst` as a storage image,
+    // which puts it at 1x for good, and a later pass that draws into `dst` and a scaled target together then covers 2/3 of `dst`.
+    const bool dst_scaled = std::fabs(dst_want_est - 1.0f) >= 0.01f;
+    if (se.width == 0 || se.height == 0 || (se.width != est_w && src_sc < 1.99f && !dst_scaled)) return false;
     out_texture_read(src);
     end_pass(true);
     tex_ensure_current(src, *F);
