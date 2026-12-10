@@ -18,6 +18,7 @@
 #include "nxrt/frame_limiter.h"
 #include "nxrt/gfx.h"
 #include "nxrt/log.h"
+#include "nxrt/platform.h"
 
 #include "../../../third_party/nvidia_streamline/include/sl.h"
 #include "../../../third_party/nvidia_streamline/include/sl_consts.h"
@@ -40,12 +41,31 @@ int fg_setting() {
         if (m == "1" || m == "dlss" || m == "dlssg" || m == "on") return 1;
         if (m == "2") return 2;
         if (m == "3" || m == "fsr3" || m == "fsr") return 3;
+        if (m == "4" || m == "dynamic") return 4;
         if (m != "0" && m != "off" && !m.empty()) NXLOG_W(kTag, "[dlss] frame_gen = %s is not known: off", m.c_str());
         return 0;
     }();
     return v;
 }
-bool dlss_fg() { return fg_setting() == 1 || fg_setting() == 2; }
+bool dlss_fg() { return fg_setting() == 1 || fg_setting() == 2 || fg_setting() == 4; }
+// [dlss] frame_gen = dynamic: generation is on only while the game's own frame rate is under the target. Streamline's own
+// DLSSGMode::eDynamic is D3D12 only (ProgrammingGuideDLSS_G 6.3; DLSSGState::bIsDynamicMFGSupported is false on Vulkan), and an
+// interpolated frame goes between every two game frames or none, so the choice here is on or off, with a gap between the two
+// thresholds so it does not flip back and forth.
+double fg_target_fps() {   // [dlss] frame_gen_target_fps; 0: the refresh rate of the display the window is on
+    static const double cfg = static_cast<double>(std::clamp<int64_t>(config_get_int("dlss", "frame_gen_target_fps", 0), 0, 1000));
+    if (cfg > 0.0) return cfg;
+    const double hz = platform::has_window() ? static_cast<double>(platform::display_refresh_hz()) : 0.0;
+    return hz > 1.0 ? hz : 60.0;
+}
+double fg_on_below() {    // generation turns on under this share of the target ...
+    static const double v = static_cast<double>(std::clamp<int64_t>(config_get_int("dlss", "frame_gen_on_below_pct", 85), 10, 100)) / 100.0;
+    return v;
+}
+double fg_off_at() {      // ... and off again at this share
+    static const double v = std::max(fg_on_below(), static_cast<double>(std::clamp<int64_t>(config_get_int("dlss", "frame_gen_off_at_pct", 93), 10, 100)) / 100.0);
+    return v;
+}
 
 struct Fns {
     PFun_slGetNewFrameToken* token = nullptr;
@@ -88,6 +108,11 @@ struct State {
     uint32_t n_game = 0, n_shown = 0, n_on = 0, n_extra_inputs = 0, n_extra_sr = 0;
     uint32_t status = 0;
     uint32_t min_dimension = 0;
+    // [dlss] frame_gen = dynamic
+    bool dyn_want = false;        // the game is under the target: generate
+    uint32_t dyn_windows = 0;     // half-second windows in a row that ask for the other state
+    uint32_t dyn_switches = 0;    // since the last report
+    double dyn_target = 0.0;
     FfxFgFrame ffx;                     // FSR 3: this frame's inputs, used at the present
     VkImage ffx_hudless = VK_NULL_HANDLE;
     uint64_t last_present_ns = 0, ffx_count0 = 0;
@@ -339,6 +364,10 @@ void report(State& s) {
     }
     NXLOG_I(kTag, "%.1f game fps, %.1f shown fps, generation on %u of %u frames, status %u, last API error %d, Reflex sim start -> GPU end %.2f ms, GPU frame %.2f ms (%d frames)",
             s.n_game / sec, s.n_shown / sec, s.n_on, s.n_game, s.status, g_api_error.load(), n ? lat / n * 1e-3 : 0.0, n ? gpu / n * 1e-3 : 0.0, n);
+    if (fg_setting() == 4)
+        NXLOG_I(kTag, "dynamic: target %.0f fps, generation turns on under %.0f game fps and off at %.0f; now %s, %u switches in the last %.0f s",
+                s.dyn_target, s.dyn_target * fg_on_below(), s.dyn_target * fg_off_at(), s.dyn_want ? "on" : "off", s.dyn_switches, sec);
+    s.dyn_switches = 0;
     if (s.n_extra_inputs || s.n_extra_sr)
         NXLOG_W(kTag, "%u frames had more than one DLSS evaluation (frame generation used the first one's inputs; DLSS SR moved to a new frame index %u times)",
                 s.n_extra_inputs, s.n_extra_sr);
@@ -541,7 +570,7 @@ void framegen_present_begin(VkCommandBuffer cb, VkExtent2D backbuffer, VkExtent2
     if (s.fg) {
         int32_t rect[4];
         picture_rect(backbuffer, src, crop, keep_aspect, rect);
-        const bool want = s.inputs && !again && fg_setting() == 1 &&
+        const bool want = s.inputs && !again && (fg_setting() == 1 || (fg_setting() == 4 && s.dyn_want)) &&
                           backbuffer.width >= s.min_dimension && backbuffer.height >= s.min_dimension;
         s.streak = want ? s.streak + 1 : 0;
         const bool on = want && s.streak >= 2;
@@ -629,6 +658,17 @@ void framegen_present_end() {
                 TelemetryAtomic& t = tel();
                 t.game_fps.store(s.hud_n_game / sec, std::memory_order_relaxed);
                 t.shown_fps.store(s.hud_n_shown / sec, std::memory_order_relaxed);
+                if (fg_setting() == 4) {   // on after 1 s under the lower threshold, off after 2 s at the upper one
+                    const double fps = s.hud_n_game / sec;
+                    s.dyn_target = fg_target_fps();
+                    const bool flip = s.dyn_want ? fps >= s.dyn_target * fg_off_at() : fps < s.dyn_target * fg_on_below();
+                    s.dyn_windows = flip ? s.dyn_windows + 1 : 0;
+                    if (s.dyn_windows >= (s.dyn_want ? 4u : 2u)) {
+                        s.dyn_want = !s.dyn_want;
+                        s.dyn_windows = 0;
+                        ++s.dyn_switches;
+                    }
+                }
                 s.hud_t0 = now;
                 s.hud_n_game = s.hud_n_shown = 0;
             }

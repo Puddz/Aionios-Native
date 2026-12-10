@@ -1050,7 +1050,7 @@ def wants_dlss(L):
 
 
 def wants_framegen(L):
-    return ini_get(L.ini, "dlss", "frame_gen").lower() in ("1", "dlss")
+    return ini_get(L.ini, "dlss", "frame_gen").lower() in ("1", "dlss", "dlssg", "on", "4", "dynamic")
 
 
 def cmd_dlss(a):
