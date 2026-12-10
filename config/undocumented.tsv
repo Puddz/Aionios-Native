@@ -6,6 +6,8 @@ boot	guest_relinks
 debug	dump_at	
 debug	dump_ptrs	
 diag	hitch_log	
+diag	hitch_ms	src/diag/gauge.cpp
+diag	hitch_summary_s	src/diag/gauge.cpp
 diag	trace_limit	
 diag	trace_peek	
 diag	trace_sites	
@@ -137,6 +139,7 @@ test	script
 test	seed	
 test	shot_dir	
 test	trace	
+test	wall_timeout_s	src/testtools/tt_core.cpp
 test	warp_loader_max_ms	
 test	warp_wait_loader	
 title	system_resource_size	
@@ -147,3 +150,5 @@ upscale	pin_render_scale
 upscale	pin_render_size	
 upscale	pin_scale_field	
 upscale	scan_render_size	
+xc2	native_res	src/gfx/play/play.cpp
+xc2	ultrawide	src/gfx/play/play.cpp

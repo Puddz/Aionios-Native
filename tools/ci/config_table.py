@@ -11,6 +11,7 @@ a config_get_* call in the runtime names a key the table does not carry: that is
 Only the first table of the page (the one under "## Keys") belongs to this tool; the page has other tables.
 """
 import argparse
+import json
 import os
 import re
 import sys
@@ -19,10 +20,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 PAGE = os.path.join(ROOT, "third_party", "fefw-recomp", "runtime", "docs", "CONFIG.md")
 TABLE = os.path.join(ROOT, "config", "keys.tsv")
 BACKLOG = os.path.join(ROOT, "config", "undocumented.tsv")
-LAUNCHER_JS = os.path.join(ROOT, "launcher", "src", "pages", "settings.js")
+LAUNCHER_SETTINGS = os.path.join(ROOT, "launcher", "settings.json")
 INI_TEMPLATE = os.path.join(ROOT, "config", "nxrt.ini.in")
 RUNTIME = os.path.join(ROOT, "third_party", "fefw-recomp", "runtime", "src")
-GAME = os.path.join(ROOT, "xc2", "src")   # the game-specific half reads its own keys ([xc2] fps and friends)
+GAME = os.path.join(ROOT, "xc3", "src")   # the game-specific half reads its own keys ([xc3] fov and friends)
 
 HEADER = "| Section | Key | Default | Environment variable | Read by | Meaning |"
 RULE = "|---|---|---|---|---|---|"
@@ -78,7 +79,7 @@ def emit():
         fh.write("\n".join(out))
 
 
-KEY_RE = re.compile(r'config_get_(?:str|int|bool|float)\(\s*"([a-z0-9_]+)"\s*,\s*"([a-z0-9_]+)"')
+KEY_RE = re.compile(r'config_get_(?:str|int|bool|float|double)\(\s*"([a-z0-9_]+)"\s*,\s*"([a-z0-9_]+)"')
 
 
 def code_keys():
@@ -127,13 +128,22 @@ def write_backlog(items):
             fh.write("%s\t%s\t%s\n" % (s, k, where))
 
 
-FIELD_RE = re.compile(r"sec:\s*'([a-z0-9_]+)'[^}]*?key:\s*'([a-z0-9_]+)'")
-
-
 def launcher_fields():
-    """The settings the launcher offers: every one of them has to be a key the runtime knows."""
-    text = open(LAUNCHER_JS, encoding="utf-8").read()
-    return {(m.group(1), m.group(2)) for m in FIELD_RE.finditer(text)}
+    """The nxrt.ini settings the launcher offers (launcher/settings.json, "in": "main"): each one has to be a key the
+    runtime knows. A setting names its key as Section/Key, or one or more of them in the "set" of its choices."""
+    with open(LAUNCHER_SETTINGS, encoding="utf-8") as fh:
+        doc = json.load(fh)
+    found = set()
+    for setting in doc.get("settings", []):
+        if setting.get("in") != "main":
+            continue
+        names = [setting["key"]] if setting.get("key") else []
+        for choice in setting.get("choices", []):
+            names += list((choice.get("set") or {}).keys())
+        for name in names:
+            section, _, key = name.partition("/")
+            found.add((section.lower(), key.lower()))
+    return found
 
 
 def template_keys():
