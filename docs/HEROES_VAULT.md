@@ -115,8 +115,8 @@ the addresses). No game file is changed or shipped.
 | Own save | `[fs] save_dir` gets `-vault` added before the game starts. The Vault's progress block is copied to and from `vault_progress.bin`. |
 | Stages | Each stage's unlock condition in the game's table (in memory) is pointed at a condition number the standalone answers from the clear count. |
 | Heroes | The game's "is this hero available in the Vault" question is answered from `kHeroes` and the Build Points. |
-| Shimmer stages | The Vault's "is this quest done" question is answered yes. |
-| Leaving | The top menu closing without a mission starting is Return: save and close. The game's "leave the Vault" function does the same. |
+| Shimmer stages | The Vault's "is this quest done" question is answered yes, in the mission and in the mission list's confirmation. |
+| Leaving | The top menu closing without a mission starting is Return: save, ask the window to close, and end the process if nothing has by the next frames. The game's "leave the Vault" function does the same. |
 | Notices | The game's message window (the one that asks "Sortie as this Hero?") is opened with the standalone's text and one OK button. |
 
 ## Settings
@@ -126,6 +126,20 @@ the addresses). No game file is changed or shipped.
 | `[xc3] vault` | `false` | Start the standalone. The launcher's button sets it through the environment for one run. |
 | `[xc3] vault_menu_first` | `true` | `false` starts mission 1 directly, as the leftover start mode does (a diagnostic). |
 | `[xc3] vault_notices` | `true` | The hero notice when the top menu opens. |
+
+## What was measured
+
+On the test install, without a window, driven by scripted input (2026-12-10):
+
+- All 20 stages load and play; none trapped.
+- A two-launch session of 22 minutes: a new Vault, mission 1 cleared at S rank (+2,636 Build Points), the notice for
+  Ethel and Valdi, a second mission, a restart that loaded the same progress, and a third mission. No guest trap
+  and no host exception. The session started with two test aids (900 Build Points and one stage counted as
+  cleared); everything after that came from play.
+- Build Crafter levels bought in one launch were there in the next.
+- The main game's save files had the same SHA-256 before and after.
+- The normal game: `tools/tests/settings_smoke.py` passes, and `tools/tests/render_bench.py` gives 4.60, 4.60 and
+  4.53 ms of render-thread time a frame against 4.53, 4.53 and 4.62 ms before the change.
 
 Test aids, environment only: `XC3_VAULT_TEST_POINTS=<n>` (at least this many Build Points),
 `XC3_VAULT_TEST_CLEARED=<n>` (the first n stages count as cleared), `XC3_VAULT_TEST_STAGE=<n>` (load that stage

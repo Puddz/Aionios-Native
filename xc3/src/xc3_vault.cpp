@@ -401,6 +401,12 @@ void xc3_vault_install(uint64_t main_base) {
         c->x[0] = 1;
         return 1;
     });
+    // The mission list asks the same of the quest log before it confirms one of those stages ("the playable Hero will be locked to
+    // Shimmer"): done here too, so the usual hero choice follows.
+    nxrt::hook_add_mid(g_base + 0x9b1558, [](Ctx* c, uint64_t, void*) -> int {
+        c->x[0] = 1;
+        return 0;
+    });
     // The roster lists Nia and Melia only after the main story (a New Game Plus bit): here the list above decides.
     nxrt::hook_add_entry(g_base + 0x660d20, [](Ctx* c, uint64_t, void*) -> int {
         c->x[0] = 1;
@@ -409,7 +415,18 @@ void xc3_vault_install(uint64_t main_base) {
     // Once a frame (the frame gate): write the progress when it has changed.
     nxrt::hook_add_mid(g_base + 0x14433a0, [](Ctx*, uint64_t, void*) -> int {
         static uint32_t n = 0;
-        if ((++n & 63) == 0 && !g_leaving) progress_save_if_changed();
+        if (g_leaving) {
+            // The window's own loop ends the process on the request. Where nothing does (a run without a window), end it here,
+            // the way the window's close button does: the game must not go on into the field behind the menu.
+            static int since = 0;
+            if (++since == 6) {
+                NXLOG_I(kTag, "the standalone has closed");
+                nxrt::log_flush();
+                std::_Exit(0);
+            }
+            return 0;
+        }
+        if ((++n & 63) == 0) progress_save_if_changed();
         return 0;
     });
 }
