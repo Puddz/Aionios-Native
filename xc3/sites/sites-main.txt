@@ -24,3 +24,15 @@ midhook 7100016a9c   # scene projection (tanf, 1/tan, -2 near): s1 = game camera
 # vtable +0xb0). xc3_boot.cpp raises both to the display ratio and presents the 16:9 frame stretched.
 midhook 7100fcd1a8   # render view aspect (s4), before the store
 entryhook 710143c230   # screen width getter (x0)
+
+# The standalone Heroes' Vault ([xc3] vault, xc3/src/xc3_vault.cpp). Nothing is hooked unless that setting is on.
+entryhook 7100001280   # the app creates the game (x0 = app; start mode at app+0x670)
+entryhook 710027c040   # start a Vault mission (x0 = the Vault component, x1 = {u32 mission, u32 0})
+entryhook 7100603590   # open the Vault's top menu (x0 = ctx, x2 = from a terminal)
+entryhook 7100279c80   # leaving the Vault: the game restores the snapshot it took on entry
+entryhook 71009b5240   # the Vault's top menu works out which modes are locked (x0 = menu)
+entryhook 7100362870   # condition check by row id (x0 = ctx, x1 = &u32 id): the standalone answers its own stage conditions
+entryhook 710028cfb0   # is this hero available in the Vault (x1 = character number, w2 = during a mission)
+entryhook 7100660d20   # the New Game Plus bit the Vault's roster asks for before it lists Nia and Melia
+entryhook 71009b45c0   # the Vault top menu is created (x0 = the screen)
+entryhook 71009b4740   # the Vault top menu is destroyed: with no mission starting, the player chose Return

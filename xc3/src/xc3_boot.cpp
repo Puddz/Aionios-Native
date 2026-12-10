@@ -54,6 +54,9 @@
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+
+void xc3_vault_config();                       // xc3_vault.cpp: [xc3] vault, before the game starts
+void xc3_vault_install(uint64_t main_base);   // xc3_vault.cpp
 #include <vector>
 
 #include "xc3ns2/xc3ns2_game.h"
@@ -1485,6 +1488,7 @@ int main(int argc, char **argv) {
         if (!nxrt::config_has("nvn", "pool_import_granule_mb")) nxrt::config_set("nvn", "pool_import_granule_mb", "128");
         if (!nxrt::config_has("nvn", "mirror_gfx_storage_writeback")) nxrt::config_set("nvn", "mirror_gfx_storage_writeback", "0");
     }
+    xc3_vault_config();
     // XC3's control.nacp (SupportedLanguageFlag 0x70DE) has no American English, so default to British English.
     nxrt::config_set("system", "language", "BritishEnglish");
     _putenv_s("NXRT_TITLE_SUPPORTED_LANGUAGES", "Japanese,BritishEnglish,French,German,Italian,Spanish,Korean,SimplifiedChinese,TraditionalChinese");
@@ -1527,6 +1531,8 @@ int main(int argc, char **argv) {
     g_main_base = main_base;
     g_sdk_base = module_base("sdk");
     g_rtld_base = module_base("rtld");
+
+    xc3_vault_install(main_base);   // [xc3] vault: the standalone Heroes' Vault (xc3_vault.cpp)
 
     // The frame-rate gate (xc3/sites/sites-main.txt). XC3 ends each frame in 0x7101443300, spinning on a stopwatch until
     // period * vsyncs * 0.997 seconds have passed (period 1/60, vsyncs 1 on Switch 2): its own 60 fps lock, below the
