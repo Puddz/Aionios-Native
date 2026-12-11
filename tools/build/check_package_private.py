@@ -5,10 +5,12 @@
 
 Searches every file in the folder (binaries included, as ASCII/UTF-8 and UTF-16LE, case-insensitive) for:
 the user profile folder, the user name, the checkout folder and its parent, and the git user.email - plus any
---needle given. Compilers record such paths in assert messages, panic messages and debug-file references, so a
+--needle given. One place is public on purpose and is left out of the search: the "repo" value of the package's
+recomplauncher.json (owner/name of the project's repository), which can hold the same word as the user name. Compilers record such paths in assert messages, panic messages and debug-file references, so a
 clean source tree is not enough. Exit 1 and a list of hits when anything is found.
 """
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -39,6 +41,16 @@ def needles(repo, extra):
     return sorted(out), sorted(pats, key=len, reverse=True)
 
 
+def declared_repo(manifest):
+    """The manifest's "repo" value as the bytes to leave out of the search, or None."""
+    try:
+        with open(manifest, encoding="utf-8") as fh:
+            repo = json.load(fh).get("repo")
+    except (OSError, ValueError):
+        return None
+    return repo.lower().encode("utf-8") if isinstance(repo, str) and repo else None
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("folder")
@@ -46,12 +58,16 @@ def main():
     a = ap.parse_args()
     repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     names, pats = needles(repo, a.needle)
+    manifest = os.path.normcase(os.path.join(a.folder, "recomplauncher.json"))
+    public = declared_repo(manifest)
     hits = []
     for root, _, files in os.walk(a.folder):
         for f in files:
             p = os.path.join(root, f)
             with open(p, "rb") as fh:
                 data = fh.read().lower()
+            if public and os.path.normcase(p) == manifest:
+                data = data.replace(public, b"")
             found = [x for x in pats if x in data]
             if found:
                 hits.append((os.path.relpath(p, a.folder), len(found)))
