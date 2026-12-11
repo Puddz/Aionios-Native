@@ -93,6 +93,26 @@ The header must come from the harness, never from a hardcoded string: the runtim
 by looking for a column literally named `resources` (`parse_results_tsv` in `nvn_shaders.cpp`), so a cache
 written under any other header silently loses every shader's descriptor bindings and the scene renders flat.
 
+## The program list and the preparation
+
+`extract_embedded.py --programs <file>` also writes which vertex and fragment (and geometry) blocks belong together,
+for every group and NDSR container (`MPRPRG01`: a count, then three 64-bit code hashes per program). The setup keeps one
+list per archive in `cache/shaders/programs/` and merges them into `cache/shaders/programs.bin`; its last stage runs
+`xc3_boot.exe --prepare-shaders`, which has the graphics driver compile both halves of every listed program and keeps
+the result in `pipeline_cache.bin`. `prepare.state` beside the list names the GPU and driver; after a driver update the
+game repeats the step at its next start, with the progress in the window title.
+
+Measured 2026-12-11 on 3.0.0 (RTX 4090, 32 threads): 18,104 programs from the five archives, covering 21,976 of the
+22,997 archive blocks. A traced field frame drew with 98 vertex/fragment pairs, 95 of them in the list. With every
+shader made new to the driver (`[nvn] spirv_salt`), the preparation took 42 s and wrote a 285 MB cache. A first run
+into the field then spent 2.3 s of worker time on its 2,607 shader parts instead of 24.2 s. The count of draws that
+waited a frame for their pipeline did not fall (about 850 to 1,200 in the first 30 s either way): a new pipeline is
+always looked up off the render thread first. The four frames over 100 ms of that route are the same with and
+without it, so they are not shader work. Not measured: a slower PC, and anything on screen (the runs were headless).
+
+Not in the list: programs stored as single `[control][code]` records (about 1,000 of the 2,418 archive blocks that
+route used), and the blocks the game builds at run time. Those are compiled in the background as before.
+
 ## Still missing
 
 Nothing in this folder. The preload pack is now `pack.py`; pass `--pack <path>` and the chain rebuilds it.

@@ -20,6 +20,7 @@ The folder --data holds everything the build makes:
     cache/game/exefs, cache/game/romfs, cache/game/dlc/<title id>/romfs     unpacked from the .nup
     cache/build/lift, cache/build/obj                                        lifted C++ and its objects
     cache/shaders/{index,blocks,stage,spirv,missing}                         the translated shader cache
+    cache/shaders/programs/, programs.bin, prepare.state                     which shaders form a program; what was prepared
     bin/xc3_boot.exe + the runtime DLLs                                      the game
     save/  logs/  nxrt.ini  controls.ini  build.json
 """
@@ -90,7 +91,7 @@ class Reporter:
     The whole prepare run is one bar: each stage owns a slice of it (STAGES) and reports 0..1 inside that slice."""
 
     STAGES = [("check", 0.01), ("tools", 0.03), ("extract", 0.24), ("lift", 0.10), ("compile", 0.34), ("link", 0.03),
-              ("shaders", 0.24), ("config", 0.01)]
+              ("shaders", 0.20), ("config", 0.01), ("pipelines", 0.04)]
 
     def __init__(self, log_path=None):
         self.log_file = None
@@ -116,7 +117,8 @@ class Reporter:
                             "extract": "Unpacking the game",
                             "lift": "Translating the game code", "compile": "Compiling the game",
                             "link": "Linking the game", "shaders": "Translating shaders",
-                            "config": "Writing settings"}[stage], force=True)
+                            "config": "Writing settings",
+                            "pipelines": "Preparing shaders for your graphics card"}[stage], force=True)
 
     def done(self, text):
         """The whole job's progress line at 1, whatever stage is current (RecompLauncher: 'progress 1 Already built')."""
@@ -191,6 +193,8 @@ class Layout:
         self.shaders = d / "cache" / "shaders"
         self.spirv = self.shaders / "spirv"
         self.missing = self.shaders / "missing"
+        self.programs = self.shaders / "programs"         # one program list per archive
+        self.programs_file = self.shaders / "programs.bin"   # all of them: what the runtime's shader preparation reads
         self.bin = d / "bin"
         self.exe = self.bin / "xc3_boot.exe"
         self.save = d / "save"
@@ -730,23 +734,84 @@ def stage_shaders(L, r, state, jobs):
     n = len(archives)
     for i, (rel, ard) in enumerate(archives):
         name = Path(rel).stem
-        if st.get(name) == file_sig(ard):
-            continue
         idx = L.shaders / "index" / (name + ".tsv")
         blocks = L.shaders / "blocks" / name
+        programs = L.programs / (name + ".bin")
         frac = i / n
+        if st.get(name) == file_sig(ard):
+            # Translated by an earlier release, which kept no list of the archive's programs: read the list alone.
+            if not programs.is_file():
+                r.progress(frac, "Translating shaders (%s: listing programs)" % name)
+                if not idx.is_file() and run([L.python, L.shader_tools / "ard_index.py", "--ard", ard, "--out", idx], r) != 0:
+                    raise RuntimeError("indexing %s failed" % rel)
+                if run([L.python, L.shader_tools / "extract_embedded.py", "--ard", ard, "--tsv", idx, "--programs", programs,
+                        "--programs-only", "--jobs", str(jobs)], r) != 0:
+                    raise RuntimeError("listing the shader programs of %s failed" % rel)
+            continue
         r.progress(frac, "Translating shaders (%s: reading)" % name)
         if run([L.python, L.shader_tools / "ard_index.py", "--ard", ard, "--out", idx], r) != 0:
             raise RuntimeError("indexing %s failed" % rel)
         shutil.rmtree(blocks, ignore_errors=True)
         if run([L.python, L.shader_tools / "extract_embedded.py", "--ard", ard, "--tsv", idx, "--out", blocks,
-                "--jobs", str(jobs)], r) != 0:
+                "--programs", programs, "--jobs", str(jobs)], r) != 0:
             raise RuntimeError("extracting the shaders of %s failed" % rel)
         if not translate_blocks(L, r, blocks, name, frac, 1.0 / n, jobs):
             raise RuntimeError("translating the shaders of %s failed" % rel)
         st[name] = file_sig(ard)
         shutil.rmtree(blocks, ignore_errors=True)
     state["shaders"] = st
+    merge_programs(L, r, [L.programs / (Path(rel).stem + ".bin") for rel, _ in archives])
+
+
+PROGRAMS_MAGIC = b"MPRPRG01"     # extract_embedded.py write_programs_bin: magic, u32 count, u32 0, then (vs, fs, gs) u64 triples
+
+
+def merge_programs(L, r, lists):
+    """One list of every archive's shader programs (vertex + fragment [+ geometry] code hashes), where the runtime's
+    shader preparation looks for it: programs.bin beside the shader cache folder. Rewritten only when it changes, so the
+    preparation's state file beside it stays valid."""
+    seen = {}
+    for path in lists:
+        try:
+            data = path.read_bytes()
+        except OSError:
+            continue
+        if len(data) < 16 or data[:8] != PROGRAMS_MAGIC:
+            continue
+        count = min(struct.unpack_from("<I", data, 8)[0], (len(data) - 16) // 24)
+        for k in range(count):
+            seen.setdefault(data[16 + 24 * k:40 + 24 * k], None)
+    # Sorted: the extractor's order follows its worker threads, and the same set must give the same file.
+    out = PROGRAMS_MAGIC + struct.pack("<II", len(seen), 0) + b"".join(sorted(seen))
+    try:
+        same = L.programs_file.read_bytes() == out
+    except OSError:
+        same = False
+    if not same:
+        L.programs_file.write_bytes(out)
+    r.log("shaders: %d programs listed for the preparation" % len(seen))
+
+
+def stage_pipelines(L, r):
+    """Have the graphics driver compile every listed program once, before the first start (xc3_boot --prepare-shaders:
+    the runtime keeps the result in the pipeline cache file and notes the GPU and driver in prepare.state). Play then
+    finds the parts ready instead of compiling them in the background while the game already draws. A driver update
+    changes the key; the runtime repeats the step at the next start. Never fatal: without it the game compiles as it
+    goes, as it did before this step existed."""
+    if not L.programs_file.is_file() or not L.exe.is_file() or not L.ini.is_file():
+        return
+    def on_line(line):
+        m = re.match(r"shader prepare: (\d+) / (\d+)$", line.strip())
+        if m:
+            done, total = int(m.group(1)), max(1, int(m.group(2)))
+            r.progress(done / total, "Preparing shaders for your graphics card (%d of %d)" % (done, total))
+            return True
+        return False
+    L.logs.mkdir(parents=True, exist_ok=True)
+    rc = run([L.exe, "--prepare-shaders", "--link", "host", "--log", L.logs / "prepare.log"], r, cwd=L.data,
+             on_line=on_line, env=game_env(L, True))
+    if rc != 0:
+        r.log("shaders: the preparation did not finish (exit %d); the game compiles them as it runs instead" % rc)
 
 
 def translate_blocks(L, r, blocks, name, start, width, jobs):
@@ -953,6 +1018,8 @@ def cmd_prepare(a):
         L.save_state(state)
         r.begin("config")
         stage_config(L, r)
+        r.begin("pipelines")
+        stage_pipelines(L, r)
     except (RuntimeError, IOError, OSError) as e:
         L.save_state(state)
         return r.fail(str(e))

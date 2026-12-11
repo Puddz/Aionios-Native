@@ -131,6 +131,9 @@ Each of these needed XC3's own code looked at. What was found, in the order they
    patches, which the setup cannot apply yet and are marked so. Tested with a test mod: on, the log says
    `AioniosTest: 1 file(s), 0 replaced, 1 added`; off, `0 enabled, 1 disabled`. The card asks for mods to be turned
    off before a bug report.
+7. ✅ **Shaders prepared before the first start.** The setup's last stage has the graphics driver compile the 18,104
+   shader programs the archives pair up (about 40 s on the test PC, a 285 MB cache), so a first run finds them ready
+   instead of compiling in the background while it draws. Numbers and limits are in `tools/shader/cache/README.md`.
 
 ## Not planned
 
