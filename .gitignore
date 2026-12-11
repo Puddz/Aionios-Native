@@ -43,3 +43,8 @@ shader_order.txt
 *.orig
 __pycache__/
 *.pyc
+
+# run logs and test output written beside the checkout root by local test runs
+/nxrt.log
+/nxrt.log.prev
+/tt_test_out/

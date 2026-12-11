@@ -151,16 +151,17 @@ branch built from the `.nup` itself.
   notices named every hero as the total passed that hero's number, ending with Shimmer, Shulk and Rex and
   "Every Hero is unlocked"; the roster then lists them all.
 - **Not won:** stages 4, 6, 11, 13, 14 and 17 to 20 were each tried three times in those 30 runs, the last one
-  or two with the whole build bought, and lost every time; the two Aionios stages (15, 16) were started but not played
-  to their 30-minute end. An earlier pass that loaded stages directly by a test aid did win stage 4 once. See
+  or two with the whole build bought, and lost every time; the two Aionios stages (15, 16) were then played from the menu
+  until the party fell, after about four and six minutes of their 30: each showed its result, paid its points
+  (133,920 to 134,100 to 134,486) and went back to the Vault menu. An earlier pass that loaded stages directly by a test aid did win stage 4 once. See
   "For scale" below: this says what the test's player can do, not what the stages allow.
 - Build Crafter levels bought in one launch were there in the next.
 - The main game's save files had the same SHA-256 before and after all of it.
 - The normal game: `tools/tests/settings_smoke.py` passes and its log has no line from the standalone;
   `tools/tests/render_bench.py` gives 4.60, 4.47 and 4.60 ms of render-thread time a frame on the merged build
   against 4.53, 4.53 and 4.62 ms before the change.
-- The steps of the Windows build workflow (`.github/workflows/cpp-build.yml`) were run by hand on the build PC,
-  because the Gitea server has no Windows runner: the runtime, `nxrt_tests` and `xc3_rt.dll` build. Four of the
+- The steps of the Windows build workflow (`.github/workflows/cpp-build.yml`) were run by hand on a Windows PC,
+  because no Windows runner was available: the runtime, `nxrt_tests` and `xc3_rt.dll` build. Four of the
   967 unit tests fail there (`svc_am.am_desired_language`, `svc_common.common_profile_defaults`,
   `svc_settings.set_get_language_code`, `svc_info.info_system_resource_and_program_id_override`); the branch
   changes no file of the runtime's sources or tests.

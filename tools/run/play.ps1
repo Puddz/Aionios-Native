@@ -177,7 +177,7 @@ function Invoke-Launch([string]$logFile) {
     try {
         if ($Seconds -gt 0) {
             # Start-Process joins -ArgumentList with spaces and does not quote, so a checkout under a path with a space
-            # ("Clean Git Folder") split --exefs and the exe printed its usage. Quote every element that needs it.
+            # split --exefs and the exe printed its usage. Quote every element that needs it.
             $quoted = $argv | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }
             $proc = Start-Process -FilePath $exe -ArgumentList $quoted -PassThru -NoNewWindow
             Write-Host ("pid {0}; stopping after {1}s" -f $proc.Id, $Seconds)
