@@ -14,6 +14,7 @@
 #include "nxrt/config.h"
 #include "nxrt/diag.h"
 #include "nxrt/dispatch.h"
+#include "nxrt/input_source.h"
 #include "nxrt/kernel.h"
 #include "nxrt/log.h"
 #include "nxrt/runtime.h"
@@ -51,6 +52,7 @@ void svc_exit_process(::Ctx* c) {
         NXLOG_I("svc", "svcExitProcess caller chain: %s", chain.c_str());
     }
     NXLOG_I("runtime", "state at svcExitProcess:\n%s", summary().c_str());
+    hid::vibration_stop();   // pads driven by HD Rumble are released here: no thread runs after ExitProcess to do it
     log_flush();
     ExitProcess(0);
 }

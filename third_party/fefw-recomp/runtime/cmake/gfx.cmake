@@ -51,7 +51,13 @@ set(NXRT_A2B_DLLS "${NXRT_A2B_DLLS}" CACHE INTERNAL "astcdec DLLs of the prebuil
 file(GLOB_RECURSE NXRT_GFX_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/*.cpp")
 list(FILTER NXRT_GFX_SOURCES EXCLUDE REGEX "nvn_gpu_stub[.]cpp$")   # unit-test stand-in of the GPU boundary (scripts/nvn_unit.ps1)
 list(FILTER NXRT_GFX_SOURCES EXCLUDE REGEX "nvn_a2b_off[.]cpp$")    # the transcoder's stand-in (NXRT_ASTC2BC7=OFF above)
+# HD Rumble: RenHDrum's recomp bridge (third_party/renhdrum, MIT OR Apache-2.0), compiled in; it loads renhdrum.dll from next to the
+# executable at run time and does nothing without it. RH_HOST_SDL_SYMBOLS: SDL is static here, src/gfx/hd_rumble.cpp names its functions.
+list(APPEND NXRT_GFX_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/third_party/renhdrum/renhdrum_recomp_bridge.c")
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/third_party/renhdrum/renhdrum_recomp_bridge.c" PROPERTIES
+    COMPILE_DEFINITIONS "RH_HOST_SDL_SYMBOLS=1" COMPILE_OPTIONS "-w")
 add_library(nxrt_gfx STATIC ${NXRT_GFX_SOURCES})
+target_include_directories(nxrt_gfx PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/renhdrum")
 # The About page of the F1 menu shows the commit this build was made from (read when CMake configures; absent without git).
 find_package(Git QUIET)
 if(GIT_FOUND)

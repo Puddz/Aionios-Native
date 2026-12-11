@@ -964,6 +964,30 @@
       "advanced": true
     },
     {
+      "id": "hd_rumble",
+      "label": "HD Rumble",
+      "help": "Plays the game's HD Rumble in full on controllers that support it (DualSense, Switch Pro, Xbox and others) through RenHDrum. Other controllers, and every controller with this off, get the plain two-motor rumble.",
+      "in": "controls",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "pad/hd_rumble": "1"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "pad/hd_rumble": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "pad/hd_rumble": "1"
+      },
+      "group": "Controller"
+    },
+    {
       "id": "deadzone",
       "label": "Left stick dead zone",
       "help": "Raise it if the party drifts with the stick let go.",

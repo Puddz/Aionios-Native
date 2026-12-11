@@ -44,6 +44,7 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Speakers | `nxrt.ini` | `[audio] channels` | `2` |
 | When the game is in the background | `controls.ini` | `[audio] mute_unfocused` | `0` |
 | Rumble, strength (advanced) | `controls.ini` | `[pad] rumble`, `rumble_scale` | `1`, `1` |
+| HD Rumble | `controls.ini` | `[pad] hd_rumble` | `1` |
 | Dead zones (advanced) | `controls.ini` | `[pad] deadzone`, `right_deadzone` | `0.1`, `0.1` |
 | Button layout | `controls.ini` | `[pad] label_abxy` | `0` (Nintendo, by position) |
 | When the game starts | `launcher.ini` | `[launcher] minimize_on_play` | `1` (minimise the launcher) |

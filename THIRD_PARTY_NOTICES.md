@@ -69,6 +69,7 @@ The tools under `third_party/fefw-recomp/tools/` keep their licence copies next 
 | component | fetched by | licence |
 |---|---|---|
 | SDL3 | `runtime/cmake/gfx_deps.cmake` | Zlib |
+| RenHDrum 0.8.0 (`renhdrum.dll`, prebuilt by its author) | `tools/build/fetch-renhdrum.ps1`, SHA-256 pinned in `tools/setup/deps.lock.json`; shipped in a release as `runtime\renhdrum.dll` | MIT OR Apache-2.0 |
 | Vulkan-Headers | idem | Apache-2.0 |
 | volk | idem | MIT |
 | VulkanMemoryAllocator | idem | MIT |

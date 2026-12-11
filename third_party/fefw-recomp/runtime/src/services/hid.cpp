@@ -696,7 +696,7 @@ int slot_of_handle(uint32_t h) {
 
 // Forwards a stored value to the vibration sink: the handle's npad slot and its position (0 left or the only device, 1 right). Handles
 // whose npad is invalid or whose position is past 1 are not forwarded. Called without st().mu held.
-void forward_vibration(uint32_t h, const VibValue& v) {
+void forward_vibration(uint32_t h, const VibValue& v, bool switch2 = false) {
     const int slot = slot_of_handle(h);
     const uint32_t hand = decode_handle(h).position;
     if (slot < 0 || hand > 1) return;
@@ -705,6 +705,7 @@ void forward_vibration(uint32_t h, const VibValue& v) {
     out.freq_low = v.freq_low;
     out.amp_high = v.amp_high;
     out.freq_high = v.freq_high;
+    out.switch2 = switch2;
     vibration_dispatch(static_cast<uint32_t>(slot), static_cast<int>(hand), out);
 }
 
@@ -1072,7 +1073,7 @@ void setup_hid(ipc::Service& svc) {
                 NXLOG_I("hid", "SendVibrationValues2 (214): %u values, first handle %x, routed to the pad rumble", n, handles[0]);
             }
         }
-        for (uint32_t i = 0; i < n; ++i) forward_vibration(handles[i], values[i]);
+        for (uint32_t i = 0; i < n; ++i) forward_vibration(handles[i], values[i], true);
         return 0;
     });
 

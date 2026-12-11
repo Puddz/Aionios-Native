@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The input source the hid service reads (include/nxrt/input_source.h), and the vibration sink the hid service forwards to.
+#include <atomic>
 #include <mutex>
 
 #include "nxrt/input_source.h"
@@ -15,6 +16,7 @@ std::shared_ptr<InputSource> g_src;
 std::mutex g_vib_mu;
 VibrationSink g_vib_fn = nullptr;
 void* g_vib_user = nullptr;
+std::atomic<VibrationStop> g_vib_stop{nullptr};
 }  // namespace
 
 void set_input_source(std::shared_ptr<InputSource> src) {
@@ -31,6 +33,12 @@ void set_vibration_sink(VibrationSink fn, void* user) {
     std::lock_guard<std::mutex> lk(g_vib_mu);
     g_vib_fn = fn;
     g_vib_user = user;
+}
+
+void set_vibration_stop(VibrationStop fn) { g_vib_stop.store(fn); }
+
+void vibration_stop() {
+    if (const VibrationStop fn = g_vib_stop.load()) fn();
 }
 
 }  // namespace nxrt::hid

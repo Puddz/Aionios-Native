@@ -265,6 +265,14 @@ Files: `third_party/nvidia_streamline/include/` (unmodified). Copyright (c) NVID
 
 `sl.interposer.dll`, `sl.common.dll` and `sl.dlss.dll` (NVIDIA-signed, from `bin/x64` of the Streamline SDK v2.14.16 release, https://github.com/NVIDIA-RTX/Streamline/releases/tag/v2.14.16; MIT) and `nvngx_dlss.dll` (NVIDIA DLSS Super Resolution, governed by the NVIDIA RTX SDKs LICENSE v. March 14, 2024; https://github.com/NVIDIA/DLSS/blob/main/LICENSE.txt) are not contained in this repository and are not redistributed in release archives. Because the NVIDIA RTX SDKs LICENSE restricts redistribution and conflicts with GPL-3.0-or-later (section 4e), `nvngx_dlss.dll` is never packaged with the project; the game loads the Streamline/DLSS DLLs at run time only if the user installs them into `upscalers/streamline/`, beside the executable, or points `[upscale] dlss_dll` to them. As an optional convenience, the launcher lets the user initiate a direct download of the official `streamline-sdk-v2.14.16.zip` release from NVIDIA's GitHub onto their own machine (with SHA-256 verification and upstream `license.txt` extracted beside the DLLs) only after explicitly confirming acceptance of NVIDIA's licence terms. `libxess.dll` (Intel XeSS) is never shipped either; `xess_dll` is read but not used (see `docs/CONFIG.md`). The DLSS SDK itself (NGX static library) is not used.
 
+## RenHDrum 0.8.0 (MIT OR Apache-2.0)
+
+`third_party/renhdrum`: the C header (`renhdrum.h`) and the recomp bridge (`renhdrum_recomp_bridge.c`, `.h`) of RenHDrum, HD Rumble for
+real controllers, by Three-Dola. Source: https://github.com/trzz1214/RenHDrum, tag `v0.8.0` (commit `493dfddc7967bd184423d16b84287882e0e363ec`).
+The bridge is compiled into `nxrt_gfx` with one change, described in `third_party/renhdrum/README.md`; the header is unmodified. The
+library itself (`renhdrum.dll`) is not in this repository: the bridge loads it at run time from beside the executable and the runtime
+works without it. Licence texts: `third_party/renhdrum/LICENSE-MIT`, `LICENSE-APACHE`; attributions: `third_party/renhdrum/NOTICE`.
+
 ## dav1d 1.5.1 (BSD-2-Clause)
 
 `third_party/dav1d`: the AV1 decoder of the Switch 2 movie player (`src/media/movie_vdec.cpp`), 8-bit, built from source. The C

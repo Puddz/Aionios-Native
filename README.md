@@ -67,7 +67,8 @@ never reached. Two of the game's compute shaders cannot be translated yet. Bug r
   (NVIDIA's files are downloaded on request from NVIDIA's own release, never shipped here), texture filtering,
   low-latency mode.
 - **Audio and controller:** volume, output device and speaker layout; rumble, dead zones and Nintendo or Xbox
-  button layout.
+  button layout. HD Rumble through [RenHDrum](https://github.com/trzz1214/RenHDrum) on the controllers it supports
+  (DualSense, Switch Pro, Xbox and others); nobody has checked it by feel on a real controller yet.
 - **Saves and mods:** import a save from your Switch; mods are folders in `recompdata\mods`, laid over the game's
   files.
 - **Heroes' Vault (standalone):** the Switch 2 Edition's mission mode started on its own, with a separate save that
@@ -114,6 +115,7 @@ The full build and the release package: [docs/BUILD.md](docs/BUILD.md).
 * **[nxrecomp](https://github.com/drakolordx7/nxrecomp)** — static ARM64 → C++ recompiler
 * `Goldoire/fefw-recomp` *(upstream removed)* — the Switch runtime and NVN/NVN2 Vulkan replay, vendored at [`third_party/fefw-recomp/`](third_party/fefw-recomp/MODIFICATIONS.md)
 * **Ryujinx** (MIT) — the Maxwell shader translator behind `spirv_harness`
+* **[RenHDrum](https://github.com/trzz1214/RenHDrum)** (Three-Dola, MIT OR Apache-2.0) — HD Rumble on real controllers
 * **[seedds/nxnative](https://github.com/seedds/nxnative)** — the Opus HLE path and the XC3 NS2 profile used as a reference
 * Vendored libraries: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 

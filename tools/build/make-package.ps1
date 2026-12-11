@@ -106,6 +106,8 @@ foreach ($f in 'xc3_rt.dll', 'xc3_rt.lib', 'xc3_rt.map') {
     $p = Join-Path $RuntimeDir $f
     if (Test-Path $p) { Copy-Item $p $rt }
 }
+# HD Rumble: the setup engine copies every DLL of runtime\ beside the game's exe, where the runtime looks for this one.
+& (Join-Path $PSScriptRoot 'fetch-renhdrum.ps1') -OutDir $rt
 
 # ---- tools -----------------------------------------------------------------------------------------------------
 CopyTree $PythonDir (Join-Path $dst 'tools\python')
@@ -127,6 +129,11 @@ $lic = Join-Path $dst 'licenses'
 New-Item -ItemType Directory -Force $lic | Out-Null
 foreach ($f in 'LICENSE', 'THIRD_PARTY_NOTICES.md') { Copy-Item (Join-Path $repo $f) $lic }
 Get-ChildItem (Join-Path $repo 'licenses') -File | Copy-Item -Destination $lic
+$rhLic = Join-Path $lic 'renhdrum'
+New-Item -ItemType Directory -Force $rhLic | Out-Null
+foreach ($f in 'LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE') {
+    Copy-Item (Join-Path $repo "third_party\fefw-recomp\runtime\third_party\renhdrum\$f") $rhLic
+}
 $apache = Join-Path $repo 'licenses\Apache-2.0.txt'
 $head = @'
 spirv-val.exe - part of SPIRV-Tools, https://github.com/KhronosGroup/SPIRV-Tools
@@ -140,6 +147,7 @@ output on a PC without the Vulkan SDK. The full licence text follows.
 Set-Content -LiteralPath (Join-Path $dst 'tools\spirv-val\LICENSE.txt') -Value $head -Encoding utf8NoBOM
 if (Test-Path $apache) { Add-Content -LiteralPath (Join-Path $dst 'tools\spirv-val\LICENSE.txt') -Value (Get-Content $apache -Raw) }
 $zigVer = (& (Join-Path $Zig 'zig.exe') version).Trim()
+$rhVer = ((Get-Content -LiteralPath (Join-Path $repo 'tools\setup\deps.lock.json') -Raw | ConvertFrom-Json).sources | Where-Object { $_.name -eq 'renhdrum' }).version
 $pyVer = (& (Join-Path $PythonDir 'python.exe') -c "import sys; print('%d.%d.%d' % sys.version_info[:3])").Trim()
 @"
 Aionios Native - bundled tools and their licences
@@ -150,6 +158,8 @@ Aionios Native - bundled tools and their licences
   engine\include         nxrecomp's ABI headers (GPL-3.0)
   runtime\xc3_rt.dll     this project and the fefw-recomp runtime (GPL-3.0-or-later); its third-party parts are
                          listed in THIRD_PARTY_NOTICES.md
+  runtime\renhdrum.dll   RenHDrum $rhVer by Three-Dola (MIT OR Apache-2.0): HD Rumble on real controllers,
+                         https://github.com/trzz1214/RenHDrum; licences in licenses\renhdrum
   tools\python           Python $pyVer (PSF) with capstone (BSD-3), lz4 (BSD-3), zstandard (BSD-3), nxrecomp (GPL-3.0)
   tools\zig              Zig $zigVer (MIT); its clang, lld and libc++ are Apache-2.0 WITH LLVM-exception
   tools\spirv_harness    Ryujinx's shader translator (MIT) in a self-contained .NET runtime (MIT)

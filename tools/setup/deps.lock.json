@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "note": "Every external thing this build needs, where it comes from, and how to tell it is the right bytes. `sha256` is empty where the source is a git checkout rather than an archive; `pinned` says whether a fixed commit is recorded.",
-  "updated": "2026-11-17",
+  "updated": "2026-12-11",
   "toolchain": {
     "note": "Installed on the machine, not fetched by the repository. doctor.ps1 checks the version, not a hash.",
     "clang-cl": {
@@ -133,6 +133,17 @@
       "license": "BSD-3-Clause",
       "used_by": "tools/textures/scripts/fetch_third_party.ps1 (hash checked against the same value)",
       "dest": "third_party/fefw-recomp/tools/textures/third_party/ispc",
+      "optional": true
+    },
+    {
+      "name": "renhdrum",
+      "kind": "file",
+      "version": "0.8.0",
+      "url": "https://github.com/trzz1214/RenHDrum/releases/download/v0.8.0/renhdrum.dll",
+      "sha256": "cbacf4eae2527bda6835b155c5d03da519723dfef4aa0b61d61ac796645c7338",
+      "license": "MIT OR Apache-2.0",
+      "used_by": "tools/build/fetch-renhdrum.ps1 (hash checked): build-release.ps1 puts it beside the exe, make-package.ps1 into runtime/",
+      "source_note": "the prebuilt Windows x64 library of tag v0.8.0 (commit 493dfddc7967bd184423d16b84287882e0e363ec), as listed in the release's SHA256SUMS.txt. Its header and the recomp bridge of the same tag are in third_party/fefw-recomp/runtime/third_party/renhdrum.",
       "optional": true
     }
   ],

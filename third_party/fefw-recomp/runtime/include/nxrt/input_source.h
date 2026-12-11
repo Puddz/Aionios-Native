@@ -142,8 +142,14 @@ private:
 // layer registers a sink that turns it into SDL rumble. The sink is called on the thread that handled the IPC command; it must be quick.
 struct VibrationValue {
     float amp_low = 0, freq_low = 160.0f, amp_high = 0, freq_high = 320.0f;   // amplitudes 0..1, frequencies in Hz
+    bool switch2 = false;   // sent through the Switch 2 command (hid 214): HD Rumble reads its amplitudes by another law
 };
 using VibrationSink = void (*)(uint32_t npad_slot, int hand, const VibrationValue& v, void* user);   // hand 0 = left (or the only one), 1 = right
 void set_vibration_sink(VibrationSink fn, void* user = nullptr);        // nullptr removes it
+// Called when the game ends the process itself (svcExitProcess), just before ExitProcess: whoever drives the pads stops them, because
+// nothing after ExitProcess can. Quick, and callable from any thread. nullptr removes it.
+using VibrationStop = void (*)();
+void set_vibration_stop(VibrationStop fn);
+void vibration_stop();
 
 }  // namespace nxrt::hid

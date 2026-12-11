@@ -280,6 +280,10 @@ foreach ($names in @((Join-Path $root 'build\lib\guest-symbols.names'),
     }
 }
 Copy-Item -LiteralPath $dll -Destination $OutDir -Force
+# HD Rumble: renhdrum.dll beside the exe (pinned in tools\setup\deps.lock.json). The runtime works without it, so a failed
+# download is a warning here; make-package.ps1 insists on it.
+try { & (Join-Path $PSScriptRoot 'fetch-renhdrum.ps1') -OutDir $OutDir }
+catch { Write-Warning ("renhdrum.dll not fetched ({0}): this tree uses the plain two-motor rumble" -f $_.Exception.Message) }
 # The DLL's map travels with the DLL: nearly every frame of a freeze dump is inside xc3_rt.dll, and this is the only table
 # that can name them (Zig writes no map for the exe, HANDOVER 541). Copied on every build because a map left behind by an
 # older link is worse than none - the runtime refuses one whose "Timestamp is" line is not the DLL's - and the copy that sat

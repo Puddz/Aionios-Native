@@ -42,6 +42,7 @@
 #include "nxrt/config.h"
 #include "nxrt/jc2_mouse.h"
 #include "nxrt/dispatch.h"
+#include "nxrt/hd_rumble.h"
 #include "nxrt/hooks.h"
 #include "nxrt/input.h"
 #include "nxrt/services_api.h"
@@ -371,6 +372,7 @@ void publish_live_pad_config(const PadSettings& p) {
     st.pad_cfg_invert_y.store(p.invert_y, std::memory_order_relaxed);
     st.pad_cfg_rumble.store(p.rumble, std::memory_order_relaxed);
     st.pad_cfg_rumble_scale.store(static_cast<float>(std::clamp(p.rumble_scale, 0.0, 1.0)), std::memory_order_relaxed);
+    hdrumble::set_enabled(p.rumble && p.hd_rumble);   // rumble off stops HD Rumble too
     st.pad_cfg_ls_cx.store(std::clamp(p.ls_center_x, -32767, 32767), std::memory_order_relaxed);
     st.pad_cfg_ls_cy.store(std::clamp(p.ls_center_y, -32767, 32767), std::memory_order_relaxed);
     st.pad_cfg_rs_cx.store(std::clamp(p.rs_center_x, -32767, 32767), std::memory_order_relaxed);
@@ -618,6 +620,10 @@ void vib_sink(uint32_t slot, int hand, const hid::VibrationValue& v, void*) {
     G& st = g();
     st.vib[hand][0].store(v.amp_low);
     st.vib[hand][1].store(v.amp_high);
+    // HD Rumble takes the whole value (both frequencies too) for the pads it drives; the two amplitudes above stay for every other pad.
+    // The strength setting is applied here and nowhere else on this path.
+    const float k = st.pad_cfg_rumble_scale.load(std::memory_order_relaxed);
+    hdrumble::vibration(hand, v.switch2, v.amp_low * k, v.freq_low, v.amp_high * k, v.freq_high);
 }
 
 }  // namespace
@@ -626,6 +632,7 @@ void vib_sink(uint32_t slot, int hand, const hid::VibrationValue& v, void*) {
     G& st = g();
     NXLOG_I(kTag, "ending the process (%s): %s", verdict, message.c_str());
     diag_set_exiting();   // the watchdog stops looking for a stall: the frames are meant to stop now
+    hdrumble::shutdown();  // TerminateProcess below runs no exit handler: motors, speaker and triggers are released here
     if (st.dirty) {
         std::string err;
         std::lock_guard<std::mutex> lk(st.mu);
@@ -1590,6 +1597,8 @@ bool start(const StartOptions& opt) {
     st.source = std::shared_ptr<hid::InputSource>(st.source_owner.get(), [](hid::InputSource*) {});   // owned by G
     hid::set_input_source(st.source);
     hid::set_vibration_sink(&vib_sink, nullptr);
+    hid::set_vibration_stop(&hdrumble::shutdown);
+    hdrumble::init();     // optional: without renhdrum.dll next to the executable the plain rumble stays
     tt::set_mouse_sink(&input::mouse_delta_add);
     tt::set_key_sink(&key_sink);
     if (st.renderer) tt::set_screenshot_provider(&screenshot_provider, nullptr);
@@ -1701,6 +1710,8 @@ void stop() {
     if (st.hook_update) hook_remove(st.hook_update);
     st.hook_update = 0;
     hid::set_vibration_sink(nullptr, nullptr);
+    hid::set_vibration_stop(nullptr);
+    hdrumble::shutdown();
     if (hid::input_source() == st.source) hid::set_input_source(nullptr);
     if (st.dirty) {
         std::string err;

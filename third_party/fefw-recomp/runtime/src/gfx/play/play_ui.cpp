@@ -24,6 +24,7 @@
 #include "extras/hdr_pattern.h"
 #include "extras/temporal.h"
 #include "nxrt/frame_limiter.h"
+#include "nxrt/hd_rumble.h"
 #include "nxrt/input_source.h"
 #include "nxrt/lowlat.h"
 #include "nxrt/nvn_backend.h"
@@ -1587,6 +1588,13 @@ void tab_controls(UiHost& host, const LiveStatus& live, Page& p, float bottom_h)
                       "Scales gamepad vibration intensity (0.00x - 1.00x).", &pad.rumble_scale, 0.0, 1.0, 0.10, "%.2fx", false, true)) {
         mark(p);
     }
+    if (card_toggle("hd_rumble", "HD 震动 (RenHDrum)", "HD Rumble (RenHDrum)",
+                    "把游戏的 HD 震动原样送到支持的手柄（DualSense、Switch Pro、Xbox 等）；关闭后使用普通的双马达震动（实时生效）。",
+                    "Plays the game's HD Rumble on controllers that support it (DualSense, Switch Pro, Xbox and others). Off: the "
+                    "plain two-motor rumble (applies live).", &pad.hd_rumble, false, true)) {
+        mark(p);
+    }
+    ImGui::TextDisabled("%s", hdrumble::status());
 
     ImGui::Spacing();
     ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);

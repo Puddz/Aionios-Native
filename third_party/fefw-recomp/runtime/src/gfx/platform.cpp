@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "nxrt/config.h"
+#include "nxrt/hd_rumble.h"
 #include "nxrt/input.h"
 #include "nxrt/log.h"
 
@@ -146,6 +147,7 @@ void gamepad_opened(SDL_JoystickID id, uint64_t ts) {
         return;
     }
     g_pads.push_back({id, pad});
+    hdrumble::pad_opened(pad);   // HD Rumble takes the pad when it is in use and knows the controller; virtual pads are never taken
 
     input::GamepadInfo info;
     info.id = id;
@@ -179,6 +181,7 @@ void gamepad_opened(SDL_JoystickID id, uint64_t ts) {
 void gamepad_closed(SDL_JoystickID id, uint64_t ts) {
     for (auto it = g_pads.begin(); it != g_pads.end(); ++it) {
         if (it->id != id) continue;
+        hdrumble::pad_closed(it->pad);
         SDL_CloseGamepad(it->pad);
         g_pads.erase(it);
         input::gamepad_remove_info(id);
@@ -352,6 +355,7 @@ void shutdown() {
     if (!g_inited) return;
     destroy_window();
     for (const OpenPad& p : g_pads) {
+        hdrumble::pad_closed(p.pad);
         SDL_CloseGamepad(p.pad);
         input::gamepad_remove_info(p.id);
     }
@@ -644,6 +648,7 @@ bool gamepad_sensors(uint32_t id, float accel[3], float gyro[3]) {
 bool gamepad_rumble(uint32_t id, uint16_t low, uint16_t high, uint32_t duration_ms) {
     SDL_Gamepad* pad = find_pad(id);
     if (!pad) return false;
+    if (hdrumble::pad_claimed(pad)) return true;   // HD Rumble drives this pad from the game's own values; a motor command would double it
     return SDL_RumbleGamepad(pad, low, high, duration_ms);
 }
 
