@@ -26,7 +26,9 @@ against a runtime that stands in for the Switch's system software and replays it
 - your own copy of *Xenoblade Chronicles 3 – Nintendo Switch 2 Edition*, version **3.0.0**, as one `.nup` file
   (the dump includes the add-on content, which holds most of the game's data; about 32 GB);
 - Windows 10 or 11 (64-bit), a graphics card with Vulkan 1.3 and current drivers, 16 GB of RAM (24 GB or more is
-  better), and about 45 GB of free disk space.
+  better), and about 45 GB of free disk space;
+- an internet connection for the first build: it downloads the Zig compiler the game is compiled with (about
+  100 MB, from ziglang.org).
 
 **Steps**
 

@@ -8,13 +8,13 @@
 #   xc3\build\release\dll\xc3_rt.dll + .lib + .map          tools\build\build-release.ps1
 #   xc3\build\release\tools\python                          tools\build\build-release.ps1 (without -SkipPython)
 #   third_party\fefw-recomp\tools\shaders\build\publish\win-x64   tools\build\build-release.ps1 (without -SkipHarness)
-#   zig (on PATH), spirv-val (Vulkan SDK)
+#   spirv-val (Vulkan SDK)
 #
 # Layout of the release (RecompLauncher reads recomplauncher.json at the top, next to the program):
 #   Aionios.exe  recomplauncher.json  README.txt
 #   engine\      xc3_setup.py, shader\*.py, src\ (stub), include\ (nxrecomp ABI headers), sites\
 #   runtime\     xc3_rt.dll .lib .map
-#   tools\       python\  zig\  spirv_harness\  spirv-val\
+#   tools\       python\  spirv_harness\  spirv-val\      (Zig is not shipped: the setup engine downloads it)
 #   licenses\
 param(
     [string]$Out = '',
@@ -22,7 +22,6 @@ param(
     [string]$RuntimeDir = '',
     [string]$PythonDir = '',
     [string]$HarnessDir = '',
-    [string]$Zig = '',
     [string]$SpirvVal = '',
     [switch]$NoZip
 )
@@ -48,13 +47,6 @@ if (-not $Launcher) { $Launcher = Join-Path $repo 'launcher\src-tauri\target\rel
 if (-not $RuntimeDir) { $RuntimeDir = Join-Path $repo 'xc3\build\release\dll' }
 if (-not $PythonDir) { $PythonDir = Join-Path $repo 'xc3\build\release\tools\python' }
 if (-not $HarnessDir) { $HarnessDir = Join-Path $repo 'third_party\fefw-recomp\tools\shaders\build\publish\win-x64' }
-if (-not $Zig) {
-    $z = Get-Command zig.exe -ErrorAction SilentlyContinue
-    if ($z) {
-        $t = (Get-Item $z.Source).Target
-        $Zig = Split-Path -Parent $(if ($t) { $t } else { $z.Source })
-    }
-}
 if (-not $SpirvVal) {
     $cands = @()
     if ($env:VULKAN_SDK) { $cands += Join-Path $env:VULKAN_SDK 'Bin\spirv-val.exe' }
@@ -67,7 +59,6 @@ Need (Join-Path $RuntimeDir 'xc3_rt.dll') 'xc3_rt.dll (tools\build\build-release
 Need (Join-Path $RuntimeDir 'xc3_rt.lib') 'xc3_rt.lib (tools\build\build-release.ps1)'
 Need (Join-Path $PythonDir 'python.exe') 'the embeddable Python (tools\build\build-release.ps1 without -SkipPython)'
 Need (Join-Path $HarnessDir 'spirv_harness.exe') 'the published shader harness (tools\build\build-release.ps1 without -SkipHarness)'
-Need (Join-Path $Zig 'zig.exe') 'zig (winget install zig.zig)'
 Need $SpirvVal 'spirv-val.exe (the Vulkan SDK)'
 $include = Join-Path $repo 'third_party\nxrecomp\recomp\include'
 Need (Join-Path $include 'nxrecomp\cxx.h') 'the nxrecomp ABI headers (third_party\nxrecomp)'
@@ -119,7 +110,6 @@ Get-ChildItem (Split-Path -Parent $games) -Directory -ErrorAction SilentlyContin
 New-Item -ItemType Directory -Force $games | Out-Null
 Copy-Item (Join-Path $repo 'xc3\recomp\xc3ns2\config.py') $games
 Need (Join-Path $dst 'tools\python\Lib\site-packages\nxrecomp\__main__.py') 'nxrecomp inside the embedded Python'
-CopyTree $Zig (Join-Path $dst 'tools\zig')
 CopyTree $HarnessDir (Join-Path $dst 'tools\spirv_harness')
 New-Item -ItemType Directory -Force (Join-Path $dst 'tools\spirv-val') | Out-Null
 Copy-Item $SpirvVal (Join-Path $dst 'tools\spirv-val\spirv-val.exe')
@@ -146,7 +136,8 @@ output on a PC without the Vulkan SDK. The full licence text follows.
 '@
 Set-Content -LiteralPath (Join-Path $dst 'tools\spirv-val\LICENSE.txt') -Value $head -Encoding utf8NoBOM
 if (Test-Path $apache) { Add-Content -LiteralPath (Join-Path $dst 'tools\spirv-val\LICENSE.txt') -Value (Get-Content $apache -Raw) }
-$zigVer = (& (Join-Path $Zig 'zig.exe') version).Trim()
+$zigVer = [regex]::Match((Get-Content -LiteralPath (Join-Path $repo 'tools\setup\xc3_setup.py') -Raw), '(?m)^ZIG_VERSION = "([^"]+)"').Groups[1].Value
+if (-not $zigVer) { throw 'no ZIG_VERSION in tools\setup\xc3_setup.py' }
 $rhVer = ((Get-Content -LiteralPath (Join-Path $repo 'tools\setup\deps.lock.json') -Raw | ConvertFrom-Json).sources | Where-Object { $_.name -eq 'renhdrum' }).version
 $pyVer = (& (Join-Path $PythonDir 'python.exe') -c "import sys; print('%d.%d.%d' % sys.version_info[:3])").Trim()
 @"
@@ -161,7 +152,8 @@ Aionios Native - bundled tools and their licences
   runtime\renhdrum.dll   RenHDrum $rhVer by Three-Dola (MIT OR Apache-2.0): HD Rumble on real controllers,
                          https://github.com/trzz1214/RenHDrum; licences in licenses\renhdrum
   tools\python           Python $pyVer (PSF) with capstone (BSD-3), lz4 (BSD-3), zstandard (BSD-3), nxrecomp (GPL-3.0)
-  tools\zig              Zig $zigVer (MIT); its clang, lld and libc++ are Apache-2.0 WITH LLVM-exception
+  Zig $zigVer             not in this package: the setup downloads the official archive from ziglang.org into
+                         recompdata\cache\tools (MIT; its clang, lld and libc++ are Apache-2.0 WITH LLVM-exception)
   tools\spirv_harness    Ryujinx's shader translator (MIT) in a self-contained .NET runtime (MIT)
   tools\spirv-val        SPIRV-Tools (Apache-2.0), see tools\spirv-val\LICENSE.txt
 

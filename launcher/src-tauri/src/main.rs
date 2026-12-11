@@ -296,6 +296,8 @@ fn prepare(app: AppHandle, st: State<AppState>, game: Option<String>, force: boo
     if force {
         extra.push("--force".into());
     }
+    // The setup card says that the first build downloads the Zig compiler; pressing Build is the player's go-ahead.
+    extra.push("--fetch-zig".into());
     spawn_job(&app, &st, "prepare", "prepare", extra)
 }
 

@@ -49,6 +49,12 @@ SHADER_ARCHIVES = ["bf3.ard", "dlc01/bf3_dlc01.ard", "dlc02/bf3_dlc02.ard", "dlc
                    "dlc04/bf3_dlc04.ard"]
 DATA_ADDON = "010074F013263009"        # bf3.ard, movie/, sound/ - the add-on the game reads its data from
 
+# The compiler that builds the game on the player's PC. It is not shipped: prepare downloads this exact archive once
+# (ensure_zig) and refuses anything with another hash. The same values are in tools/setup/deps.lock.json.
+ZIG_VERSION = "0.17.1"
+ZIG_URL = "https://ziglang.org/download/0.17.1/zig-x86_64-windows-0.17.1.zip"
+ZIG_SHA256 = "b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e"
+ZIG_SIZE = 100343666
 ZIG_CPU = {"fma": "x86_64+cx16+fma", "compat": "x86_64+cx16+sse4_2+popcnt"}
 ZIG_FLAGS = ["-std=c++20", "-O1", "-w", "-fno-exceptions", "-fno-rtti", "-fno-strict-aliasing", "-ffp-contract=off",
              "-fno-math-errno", "-fno-threadsafe-statics", "-DNX_INLINE_INDIRECT"]
@@ -83,7 +89,7 @@ class Reporter:
 
     The whole prepare run is one bar: each stage owns a slice of it (STAGES) and reports 0..1 inside that slice."""
 
-    STAGES = [("check", 0.01), ("extract", 0.24), ("lift", 0.10), ("compile", 0.37), ("link", 0.03),
+    STAGES = [("check", 0.01), ("tools", 0.03), ("extract", 0.24), ("lift", 0.10), ("compile", 0.34), ("link", 0.03),
               ("shaders", 0.24), ("config", 0.01)]
 
     def __init__(self, log_path=None):
@@ -106,7 +112,8 @@ class Reporter:
 
     def begin(self, stage):
         self.stage = stage
-        self.progress(0.0, {"check": "Checking your copy", "extract": "Unpacking the game",
+        self.progress(0.0, {"check": "Checking your copy", "tools": "Checking the build tools",
+                            "extract": "Unpacking the game",
                             "lift": "Translating the game code", "compile": "Compiling the game",
                             "link": "Linking the game", "shaders": "Translating shaders",
                             "config": "Writing settings"}[stage], force=True)
@@ -159,7 +166,11 @@ class Layout:
         self.data = Path(a.data).resolve()
         app = self.app
         self.python = Path(getattr(a, "python", None) or app / "tools" / "python" / "python.exe")
-        self.zig = Path(getattr(a, "zig", None) or app / "tools" / "zig" / "zig.exe")
+        # Zig is not in the release: prepare downloads it once into the data folder (ensure_zig). A copy inside the
+        # release folder, or one named with --zig, is used as it is.
+        bundled_zig = app / "tools" / "zig" / "zig.exe"
+        self.zig_dir = Path(a.data).resolve() / "cache" / "tools" / ("zig-" + ZIG_VERSION)
+        self.zig = Path(getattr(a, "zig", None) or (bundled_zig if bundled_zig.is_file() else self.zig_dir / "zig.exe"))
         self.harness = Path(getattr(a, "harness", None) or app / "tools" / "spirv_harness" / "spirv_harness.exe")
         self.spirv_val = Path(getattr(a, "spirv_val", None) or app / "tools" / "spirv-val" / "spirv-val.exe")
         self.runtime = Path(getattr(a, "runtime", None) or app / "runtime")
@@ -517,8 +528,14 @@ def source_hashes(L):
     return out
 
 
+def zig_sig(L):
+    """What identifies the compiler in the build keys. The downloaded copy is named by its version, so fetching it
+    again does not look like another compiler; any other copy by its file."""
+    return "zig-" + ZIG_VERSION if L.zig == L.zig_dir / "zig.exe" else file_sig(L.zig)
+
+
 def compile_key(L, cpu):
-    return {"cpu": cpu, "zig": file_sig(L.zig), "flags": hashlib.sha1(" ".join(ZIG_FLAGS).encode()).hexdigest()[:16],
+    return {"cpu": cpu, "zig": zig_sig(L), "flags": hashlib.sha1(" ".join(ZIG_FLAGS).encode()).hexdigest()[:16],
             "include": content_hash(L.include.rglob("*.h"), L.include)}
 
 
@@ -529,7 +546,7 @@ def seed_obj_manifest(L, r, state):
     cpu = state.get("cpu")
     if man.is_file() or not cpu or not L.obj.is_dir():
         return
-    if state.get("compile") != {"cpu": cpu, "zig": file_sig(L.zig), "lift": state.get("lift")}:
+    if state.get("compile") != {"cpu": cpu, "zig": zig_sig(L), "lift": state.get("lift")}:
         return
     for s in L.lift.glob("*/*.cpp"):
         o = L.obj / s.parent.name / (s.stem + ".o")
@@ -796,10 +813,80 @@ def stage_config(L, r):
 
 
 def check_tools(L):
-    missing = [str(p) for p in (L.python, L.zig, L.harness, L.rtlib(), L.stub_dir / "xc3_stub.cpp",
+    """What the release itself must contain. Zig is not in this list: prepare fetches it (ensure_zig)."""
+    missing = [str(p) for p in (L.python, L.harness, L.rtlib(), L.stub_dir / "xc3_stub.cpp",
                                 L.include / "nxrecomp" / "cxx.h", L.shader_tools / "build_cache.py")
                if not Path(p).exists()]
     return missing
+
+
+def ensure_zig(L, r, fetch):
+    """The Zig compiler the build needs: there already, or downloaded from ziglang.org into the data folder.
+
+    The download is the official Windows x64 archive of ZIG_VERSION, checked against ZIG_SHA256 before anything is
+    unpacked. It happens only with `fetch` (prepare --fetch-zig): the launchers pass it after telling the player."""
+    import urllib.request
+    import zipfile
+    if L.zig.is_file():
+        return
+    if L.zig != L.zig_dir / "zig.exe":
+        raise RuntimeError("no Zig compiler at %s" % L.zig)
+    if not fetch:
+        raise RuntimeError("the Zig compiler (%s) is needed to build the game and is not on this PC yet. It is a "
+                           "%d MB download from ziglang.org: start the setup again with --fetch-zig to allow it"
+                           % (ZIG_VERSION, ZIG_SIZE >> 20))
+    tools = L.zig_dir.parent
+    tools.mkdir(parents=True, exist_ok=True)
+    part = tools / ("zig-%s.zip.part" % ZIG_VERSION)
+    r.log("zig: downloading Zig %s from %s" % (ZIG_VERSION, ZIG_URL))
+    h = hashlib.sha256()
+    done = 0
+    try:
+        req = urllib.request.Request(ZIG_URL, headers={"User-Agent": "aionios-setup"})
+        with urllib.request.urlopen(req, timeout=60) as resp, open(part, "wb") as fo:
+            for chunk in iter(lambda: resp.read(1 << 20), b""):
+                fo.write(chunk)
+                h.update(chunk)
+                done += len(chunk)
+                r.progress(0.8 * min(1.0, done / ZIG_SIZE),
+                           "Downloading the Zig compiler (%d of %d MB)" % (done >> 20, ZIG_SIZE >> 20))
+    except OSError as e:
+        part.unlink(missing_ok=True)
+        raise RuntimeError("the Zig compiler could not be downloaded from ziglang.org (%s). Check the internet "
+                           "connection and start the setup again" % e)
+    if h.hexdigest() != ZIG_SHA256:
+        part.unlink(missing_ok=True)
+        raise RuntimeError("the downloaded Zig archive does not match its checksum (got %s); nothing was unpacked. "
+                           "Start the setup again" % h.hexdigest())
+    r.progress(0.8, "Unpacking the Zig compiler", force=True)
+    tmp = tools / ("zig-%s.unpack" % ZIG_VERSION)
+    shutil.rmtree(tmp, ignore_errors=True)
+    shutil.rmtree(L.zig_dir, ignore_errors=True)
+    try:
+        with zipfile.ZipFile(part) as z:
+            names = z.namelist()
+            top = names[0].split("/", 1)[0] + "/"            # the archive holds one folder, zig-x86_64-windows-<ver>/
+            if not all(n.startswith(top) for n in names):
+                raise RuntimeError("the Zig archive is not laid out as expected")
+            for i, n in enumerate(names):
+                rel = n[len(top):]
+                if not rel or n.endswith("/"):
+                    continue
+                dst = tmp / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                with z.open(n) as fi, open(dst, "wb") as fo:
+                    shutil.copyfileobj(fi, fo, 1 << 20)
+                if i % 500 == 0:
+                    r.progress(0.8 + 0.2 * i / len(names), "Unpacking the Zig compiler")
+        if not (tmp / "zig.exe").is_file():
+            raise RuntimeError("the Zig archive has no zig.exe")
+        os.replace(tmp, L.zig_dir)                          # appears only when it is whole
+    except (OSError, zipfile.BadZipFile) as e:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise RuntimeError("the Zig compiler could not be unpacked: %s" % e)
+    finally:
+        part.unlink(missing_ok=True)
+    r.log("zig: %s ready in %s" % (ZIG_VERSION, L.zig_dir))
 
 
 def recipe_key(L):
@@ -847,6 +934,8 @@ def cmd_prepare(a):
     state["game"] = {"key": game_key, "path": str(game)}
     L.save_state(state)
     try:
+        r.begin("tools")
+        ensure_zig(L, r, a.fetch_zig)
         r.begin("extract")
         stage_extract(L, r, nup, program, addons)
         nup.close()
@@ -1307,6 +1396,8 @@ def main(argv=None):
     common(p)
     p.add_argument("--game", help="the .nup (remembered after the first run)")
     p.add_argument("--force", action="store_true", help="rebuild even when everything is current")
+    p.add_argument("--fetch-zig", action="store_true",
+                   help="allow downloading the Zig compiler from ziglang.org when it is not on this PC yet")
     p = sub.add_parser("play")
     common(p)
     p.add_argument("--headless", action="store_true")

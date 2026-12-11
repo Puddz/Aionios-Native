@@ -32,6 +32,20 @@
       "--data",
       "{data}"
     ],
+    "options": [
+      {
+        "id": "zig",
+        "label": "Zig compiler",
+        "note": "Needed to build the game on your PC: downloaded once from ziglang.org (about 100 MB) if this PC doesn't have it yet.",
+        "os": [
+          "windows"
+        ],
+        "required": true,
+        "args": [
+          "--fetch-zig"
+        ]
+      }
+    ],
     "label": "Building the game from your copy (about 45 GB, the first time takes a while)",
     "done": [
       "{data}/bin/xc3_boot.exe",

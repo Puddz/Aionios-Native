@@ -4,8 +4,8 @@ From a clean clone to the title movie. If a step fails, see [Common failures](#c
 
 ## If you downloaded the release
 
-The release (`Aionios-Native-v<ver>-Windows-x64.zip`) is self-contained: no MSVC, no Python, no .NET, no Zig to
-install. You need your own copy of the game, version 3.0.0, as a `.nup` file with its add-on content.
+The release (`Aionios-Native-v<ver>-Windows-x64.zip`) needs nothing installed: no MSVC, no Python, no .NET. The Zig
+compiler is downloaded by the first build (about 100 MB, from ziglang.org). You need your own copy of the game, version 3.0.0, as a `.nup` file with its add-on content.
 
 - **With RecompLauncher:** add the game, pick your `.nup` when asked, and press Play. The launcher runs
   `Aionios.exe --prepare` for you, then `Aionios.exe --play`.

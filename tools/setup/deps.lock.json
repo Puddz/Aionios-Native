@@ -145,6 +145,16 @@
       "used_by": "tools/build/fetch-renhdrum.ps1 (hash checked): build-release.ps1 puts it beside the exe, make-package.ps1 into runtime/",
       "source_note": "the prebuilt Windows x64 library of tag v0.8.0 (commit 493dfddc7967bd184423d16b84287882e0e363ec), as listed in the release's SHA256SUMS.txt. Its header and the recomp bridge of the same tag are in third_party/fefw-recomp/runtime/third_party/renhdrum.",
       "optional": true
+    },
+    {
+      "name": "zig",
+      "kind": "archive",
+      "version": "0.17.1",
+      "url": "https://ziglang.org/download/0.17.1/zig-x86_64-windows-0.17.1.zip",
+      "sha256": "b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e",
+      "license": "MIT (Zig); Apache-2.0 WITH LLVM-exception (its clang, lld, libc++)",
+      "used_by": "tools/setup/xc3_setup.py (ZIG_VERSION, ZIG_URL, ZIG_SHA256, ZIG_SIZE): downloaded on the player's PC by prepare --fetch-zig, hash checked before unpacking. Not shipped in a release.",
+      "dest": "<data>/cache/tools/zig-0.17.1"
     }
   ],
   "generated_artifacts": [

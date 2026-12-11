@@ -16,6 +16,8 @@ On your own
 2. Run Aionios.exe.
 3. Choose your .nup, press Build, and wait. The first build unpacks about 32 GB, translates and compiles the game
    (this is the long part: many minutes on a fast PC) and translates about 23,000 shaders.
+   It also downloads the Zig compiler the game is compiled with (about 100 MB, from ziglang.org), so the PC needs
+   an internet connection for the first build. The download is checked and kept in recompdata\cache\tools.
    If you close it, the next Build continues where it stopped.
 4. Press Play. In game, F1 opens the overlay (window size, HDR, controls).
 

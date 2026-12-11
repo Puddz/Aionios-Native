@@ -13,7 +13,12 @@ python tools\setup\xc3_setup.py dlss    --data D:\Aionios\recompdata      # fetc
 python tools\setup\xc3_setup.py emit-env                                  # GAME_ENV, read by tools\run\play.ps1
 ```
 
-Inside a release the tools are found next to it (`tools\python`, `tools\zig`, `tools\spirv_harness`,
+Zig is not part of a release. `prepare --fetch-zig` downloads the official Windows archive of the version named in
+`xc3_setup.py` (`ZIG_VERSION`) from ziglang.org into `<data>\cache\tools\zig-<version>`, and unpacks it only when its
+SHA-256 is the pinned one. Without the flag, and without a Zig, `prepare` stops and says so. A `tools\zig` folder
+inside the release, or `--zig`, is used instead when present.
+
+Inside a release the other tools are found next to it (`tools\python`, `tools\spirv_harness`,
 `runtime\xc3_rt.lib`, `engine\{src,include,sites,shader}`). From a checkout, pass them one by one:
 `--python --zig --harness --spirv-val --runtime --sites --stub --include --shader-tools --nxrecomp`.
 
@@ -27,6 +32,7 @@ runtime DLL rebuilds what changed. Output follows RecompLauncher's protocol: `pr
 | stage | what it does | output |
 |---|---|---|
 | check | reads the `.nup`'s table, checks `exefs/main`'s build id (3.0.0) and the data add-on | — |
+| tools | downloads and checks the Zig compiler when it is not there yet (`--fetch-zig`) | `cache/tools/zig-<version>` |
 | extract | streams every file out of the `.nup`, checking its SHA-256 (about 32 GB) | `cache/game/{exefs,romfs,dlc/<id>/romfs}` |
 | lift | `python -m nxrecomp lift`, seven modules, `--game xc3ns2`, the sdk/rtld hook sites | `cache/build/lift` |
 | compile | Zig, one process per translation unit | `cache/build/obj` |

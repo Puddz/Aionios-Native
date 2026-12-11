@@ -185,9 +185,10 @@ pwsh -File tools\build\build-launcher.ps1      # launcher\src-tauri\target\relea
 ```
 
 The package holds the launcher (`Aionios.exe`, `recomplauncher.json`), the engine (`engine\xc3_setup.py` and the
-shader tools), the runtime (`runtime\xc3_rt.dll/.lib/.map`) and the bundled tools (Python, Zig, the shader harness,
-`spirv-val`). Nothing in it comes from the game: on the player's PC, `Aionios.exe --prepare` unpacks the `.nup`, lifts,
-compiles with the bundled Zig, links against `xc3_rt.lib`, translates the shaders and writes `nxrt.ini`. The player's
+shader tools), the runtime (`runtime\xc3_rt.dll/.lib/.map`) and the bundled tools (Python, the shader harness,
+`spirv-val`). Zig is not in it: the engine downloads the official archive once, with a pinned SHA-256
+(`ZIG_VERSION`, `ZIG_SHA256` in `tools/setup/xc3_setup.py`), when `--prepare` is given `--fetch-zig`. Nothing in it comes from the game: on the player's PC, `Aionios.exe --prepare` unpacks the `.nup`, lifts,
+compiles with Zig, links against `xc3_rt.lib`, translates the shaders and writes `nxrt.ini`. The player's
 side is described in `tools/build/PACKAGE-README.txt`, the engine in [tools/setup/README.md](../tools/setup/README.md).
 
 ## 7. Notes
