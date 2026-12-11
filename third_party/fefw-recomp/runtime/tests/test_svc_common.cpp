@@ -69,9 +69,15 @@ NXTEST(common_profile_defaults) {
     CHECK_EQ(p.program_id, game::info().program_id);
     CHECK_EQ(p.account_save_size, want.account_save_size);
     CHECK_EQ(p.account_save_journal, want.account_save_journal);
-    CHECK_EQ(static_cast<uint32_t>(p.language), static_cast<uint32_t>(services::Language::AmericanEnglish));
     CHECK(p.docked);
     CHECK_EQ(p.supported_languages, want.supported_languages);   // control.nacp SupportedLanguage
+    // No language is named, so the profile follows the Windows display language of the PC running the test. A title with
+    // American English only answers en-US whatever that is.
+    config_set("title", "supported_languages", "AmericanEnglish");
+    services::profile_reload();
+    CHECK_EQ(static_cast<uint32_t>(services::profile().language), static_cast<uint32_t>(services::Language::AmericanEnglish));
+    config_clear();
+    services::profile_reload();
     CHECK_EQ(services::language_code_u64(services::Language::AmericanEnglish), 0x53552d6e65ull);   // "en-US"
 }
 

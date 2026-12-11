@@ -163,10 +163,8 @@ branch built from the `.nup` itself.
   `tools/tests/render_bench.py` gives 4.60, 4.47 and 4.60 ms of render-thread time a frame on the merged build
   against 4.53, 4.53 and 4.62 ms before the change.
 - The steps of the Windows build workflow (`.github/workflows/cpp-build.yml`) were run by hand on a Windows PC,
-  because no Windows runner was available: the runtime, `nxrt_tests` and `xc3_rt.dll` build. Four of the
-  967 unit tests fail there (`svc_am.am_desired_language`, `svc_common.common_profile_defaults`,
-  `svc_settings.set_get_language_code`, `svc_info.info_system_resource_and_program_id_override`); the branch
-  changes no file of the runtime's sources or tests.
+  because no Windows runner was available: the runtime, `nxrt_tests` and `xc3_rt.dll` build, and no unit test fails
+  (936 pass, 31 are skipped for want of game data or a GPU).
 
 For scale: the scripted player walks in a square on a timer and takes the first upgrade offered; it sees
 nothing. Between missions the same loop walks through the menus, and in the Build Crafter it takes levels away

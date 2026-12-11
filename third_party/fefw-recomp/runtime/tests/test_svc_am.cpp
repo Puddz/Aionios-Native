@@ -491,6 +491,10 @@ NXTEST(swkbdui_ask_answer) {
 NXTEST(am_desired_language) {
     nxsvc::Env env;
     clear_config();
+    // With no language named, the profile follows the Windows display language of the PC running the test. A title that
+    // has American English only gives the same answer on every PC.
+    config_set("title", "supported_languages", "AmericanEnglish");
+    services::profile_reload();
     nxsvc::Session proxy = open_proxy();
     REQUIRE(proxy.valid());
     nxsvc::Session app = proxy.sub(proxy.call(20));

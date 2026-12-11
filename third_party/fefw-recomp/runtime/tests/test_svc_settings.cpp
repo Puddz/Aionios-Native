@@ -35,6 +35,9 @@ bool out_is_code(const nxsvc::Reply& r, const char* name) {
 void default_profile() {
     config_clear();
     config_set("system", "firmware", "12.1.0");   // the version expected_firmware() writes out, whatever the registered game declares
+    // No language is named, so the profile follows the Windows display language of the PC running the test; a title with
+    // American English only gives en-US on every PC.
+    config_set("title", "supported_languages", "AmericanEnglish");
     services::profile_reload();
 }
 

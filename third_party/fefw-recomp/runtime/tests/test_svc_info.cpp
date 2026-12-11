@@ -12,6 +12,7 @@
 #include "nxrt/game.h"
 #include "nxrt/kernel.h"
 #include "nxrt/memory.h"
+#include "nxrt/services.h"
 #include "nxrt/svc.h"
 NXTEST_GROUP(svc_info)
 
@@ -142,9 +143,10 @@ NXTEST(info_aslr_and_stack_regions) {
 }
 
 NXTEST(info_system_resource_and_program_id_override) {
+    // SystemResourceSizeTotal is what the registered game's main.npdm declares (game::Info::title_defaults), 0 with no game.
     Result r = call(kSvcGetInfo, 16);
     CHECK_EQ(r.rc, 0u);
-    CHECK_EQ(r.x1, 0u);
+    CHECK_EQ(r.x1, nxrt::services::profile().system_resource_size);
     r = call(kSvcGetInfo, 17);
     CHECK_EQ(r.rc, 0u);
     CHECK_EQ(r.x1, 0u);
