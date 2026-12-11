@@ -48,3 +48,8 @@ __pycache__/
 /nxrt.log
 /nxrt.log.prev
 /tt_test_out/
+
+# assistant instruction files: they name local folders and servers, so they stay out of the repository (AGENTS.md is the public one)
+CLAUDE.md
+CLAUDE.local.md
+.claude/
