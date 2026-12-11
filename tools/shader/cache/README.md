@@ -67,8 +67,10 @@ blocks exist in no archive and only arrive through `NXRT_NVN_DUMP_MISSING`; tran
 after a run (the setup engine's `play` does it when the game closes). Measured 2026-12-08 after the title screen, a
 save loaded at the City Camp rest spot and its menu: 871 such blocks, of which 6 sit in `main` and 2 match archive
 blocks; the rest are built by the game at run time and are not near-copies of archive blocks. The archives were
-re-extracted to check. After one translation, the same route asks for nothing new except two compute shaders that use
-an Ampere instruction the translator does not handle yet (`UNKNOWN_59f`).
+re-extracted to check. After one translation, the same route asks for nothing new. Two compute shaders (a luminance
+histogram, `5f722ce1044057c7` and `be38679c314933f6`) were refused until 2026-12-11 for the instruction `0x59f`: it is
+`SURED`, an atomic add into an image with no result. They translate and pass `spirv-val` now; no test run has shown the
+game dispatching them, so their output has not been compared with anything.
 
 ## The embedded group format
 

@@ -1539,6 +1539,8 @@ void dump_missing_block(const std::string& hash, const uint8_t* code, const uint
     else std::memcpy(&stage_word, control + 0x714, 4);
     const char* stage = stage_word == 0 ? "vertex" : stage_word == 1 ? "fragment" : stage_word == 2 ? "geometry" : stage_word == 3 ? "tess_control"
                       : stage_word == 4 ? "tess_eval" : stage_word == 5 ? "compute" : "unknown";
+    // A block an earlier run already wrote has its row in the manifest: one row per block, however many runs miss it.
+    if (std::filesystem::exists(dir + "/code_" + hash + ".bin", ec) && std::filesystem::exists(dir + "/manifest.tsv", ec)) return;
     {
         std::ofstream f(dir + "/code_" + hash + ".bin", std::ios::binary | std::ios::trunc);
         f.write(reinterpret_cast<const char*>(code), code_size);

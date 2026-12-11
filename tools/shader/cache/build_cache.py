@@ -80,10 +80,14 @@ def read_manifest(path):
             i_ctrl = header.index("ctrl_file")
         except ValueError:
             raise SystemExit("the manifest has no code_sha1_16/code_file/ctrl_file column: " + path)
+        # One row per hash: the runtime's dump folder used to gain a row for a block on every run that still lacked it, and
+        # two blocks the translator refused were counted 78 times each ("156 rejected", then "translation failed").
+        seen = set()
         for line in f:
             raw = line.rstrip("\n")
             p = raw.split("\t")
-            if len(p) > max(i_hash, i_code, i_ctrl):
+            if len(p) > max(i_hash, i_code, i_ctrl) and p[i_hash] not in seen:
+                seen.add(p[i_hash])
                 rows.append({"hash": p[i_hash], "code": p[i_code], "ctrl": p[i_ctrl], "cols": p, "raw": raw})
     return header, rows, (i_code, i_ctrl)
 

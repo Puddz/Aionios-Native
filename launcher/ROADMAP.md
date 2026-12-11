@@ -83,8 +83,8 @@ Each of these needed XC3's own code looked at. What was found, in the order they
    had asked for 871 shader blocks that are not in the cache built from the archives. Re-extracting all five archives
    and searching the seven executables showed that 6 of them sit in `main`, 2 match archive blocks, and the rest are
    built by the game at run time, so they cannot be prepared at setup. The launcher already translates what a run
-   dumped when the game closes; after one translation the same route asked for nothing new except the two compute
-   shaders that use an Ampere instruction the translator does not handle (`UNKNOWN_59f`, already listed). Numbers are in
+   dumped when the game closes; after one translation the same route asked for nothing new except two compute
+   shaders with an instruction the translator did not handle (`SURED`, added 2026-12-11). Numbers are in
    `tools/shader/cache/README.md`.
 2. ✅ **Skip intro / boot logos: nothing to skip.** A cold start of 3.0.0 shows no logos and no intro film: the
    screen is the game's own "Loading…" for about 19 s (in-game shots every 2.5 s), then the title screen. The

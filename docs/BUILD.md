@@ -159,8 +159,7 @@ python tools\shader\cache\build_cache.py      --blocks work\shaders\bf3 `
 
 Measured on 3.0.0: about 23,000 translated programs from the five archives. About 400 more blocks exist in no archive
 (the game builds them at run time); the runtime writes them while it runs (`NXRT_NVN_DUMP_MISSING`,
-`work\missing-xc3` in the developer profile), and `build_cache.py --blocks <that folder>` translates them. Two compute shaders use an
-instruction the translator does not handle yet (`UNKNOWN_59f`). Formats and numbers:
+`work\missing-xc3` in the developer profile), and `build_cache.py --blocks <that folder>` translates them. Formats and numbers:
 [tools/shader/cache/README.md](../tools/shader/cache/README.md).
 
 The cache is append-only: `build_cache.py` translates only what is missing.

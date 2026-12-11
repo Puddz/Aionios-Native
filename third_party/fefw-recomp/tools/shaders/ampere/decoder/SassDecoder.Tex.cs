@@ -90,6 +90,18 @@ namespace Nx.Shaders.Ampere
         // and the emitter reads them, so nothing is lost to a spelling here. 0x595 is the compare-and-swap form.
         Op12(0x593, c => Suatom(c, false));
         Op12(0x595, c => Suatom(c, true));
+        // SURED 0x59f: SUATOM without a result (a reduction, as RED is to ATOMG). No oracle line: the fields are read off the
+        // two XC3 blocks that use it (a luminance histogram: bin in Ra, 0 in Ra+1, the constant 1 in Rb, handle and 2D where
+        // SUATOM has them, operation bits 87..91 = 0 = ADD, memory order 77..81 = 7), so the spelling is ours [inferred].
+        Op12(0x59f, c =>
+        {
+            c.Op = "SURED";
+            c.Mod(ImgDim[c.I(61, 3)]);
+            c.Mod(87, 4, AtomOp);
+            c.Dst = 0;
+            c.Add(MemOp(c, c.I(24, 8), null, -1, 0), c.R(32));  // [Ra] address, Rb the operand
+            TexHandle(c, false);                               // bank, handle
+        });
         }
 
         static string Channels(int m)

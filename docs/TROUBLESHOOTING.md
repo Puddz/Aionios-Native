@@ -152,8 +152,8 @@ the 100 MiB bindings still read system memory, and with the write-back on the fr
 
 ## Graphics look wrong
 - **The whole screen is one flat colour, or an object is missing**: usually a shader that did not translate. Search
-  the log for `no translated shader`. Two compute shaders cannot be translated yet (`UNKNOWN_59f`, see
-  [tools/shader/cache/README.md](../tools/shader/cache/README.md)).
+  the log for `no translated shader`. Closing the game translates what the run asked for and the cache lacked
+  ([tools/shader/cache/README.md](../tools/shader/cache/README.md)); the setup log says if one was refused.
 - **Missing or wrong textures**: the ASTC-to-BC7 transcode runs at load time; a broken transcode shows as flat or
   black textures. From a checkout, check that `fetch_third_party.ps1` ran ([BUILD.md](BUILD.md), section 2).
 
