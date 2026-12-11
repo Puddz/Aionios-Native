@@ -285,6 +285,14 @@
         { "value": "1", "label": "Minimise the launcher" },
         { "value": "0", "label": "Leave the launcher open" }
       ]
+    },
+    {
+      "id": "show_vault", "label": "Heroes' Vault (standalone)", "group": "Launcher", "in": "launcher", "key": "launcher/show_vault", "default": "0", "advanced": true,
+      "help": "Shows a second button beside Play that starts the Heroes' Vault on its own, with its own save. Your main game save is not read or changed.",
+      "choices": [
+        { "value": "0", "label": "Hide the button" },
+        { "value": "1", "label": "Show the button" }
+      ]
     }
   ]
 }

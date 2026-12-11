@@ -47,6 +47,7 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Dead zones (advanced) | `controls.ini` | `[pad] deadzone`, `right_deadzone` | `0.1`, `0.1` |
 | Button layout | `controls.ini` | `[pad] label_abxy` | `0` (Nintendo, by position) |
 | When the game starts | `launcher.ini` | `[launcher] minimize_on_play` | `1` (minimise the launcher) |
+| Heroes' Vault (standalone) (advanced) | `launcher.ini` | `[launcher] show_vault` | `0` (the button is hidden) |
 
 The launcher also has a command line for scripts and tests: `Aionios.exe --data <folder> --get-settings`,
 `--set id=value` (repeatable), `--import-save <folder>`, `--list-mods` and `--mod <folder>=on|off`.

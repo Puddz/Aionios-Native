@@ -8,7 +8,9 @@ The normal game is not changed. Everything below is off unless the standalone is
 
 ## Starting it
 
-- **Aionios.exe:** the button **Heroes' Vault (standalone)** beside **Play**.
+- **Aionios.exe:** the button **Heroes' Vault (standalone)** beside **Play**. It is hidden until the launcher's
+  setting **Heroes' Vault (standalone)** (under **Launcher**, with the advanced settings shown) is set to
+  **Show the button**; that is `[launcher] show_vault = 1` in `launcher.ini`.
 - **Command line:** `Aionios.exe --play --vault --data <folder>`.
 - **Developer run:** `NXRT_XC3_VAULT=1` in the environment, or `[xc3] vault = true` in `nxrt.ini`.
 

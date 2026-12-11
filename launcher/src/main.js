@@ -147,6 +147,12 @@ function fillDynamic(c, value) {
   if (value && ![...sel.options].some((o) => o.value === value)) sel.add(new Option(`${value} (not found now)`, value));
 }
 
+// The standalone Heroes' Vault button is there only with the launcher's own "show_vault" switch on (off by default).
+function showVault(on) {
+  ui.playVault.hidden = !on;
+  $('vault-hint').hidden = !on;
+}
+
 async function loadSettings() {
   const values = await invoke('get_settings');
   if (!dynamicChoices) dynamicChoices = await invoke('dynamic_choices').catch(() => ({}));
@@ -163,6 +169,7 @@ async function loadSettings() {
     }
     c.input.disabled = !built && !launcherOnly.has(s.in);
   }
+  showVault((values.show_vault ?? '0') === '1');
   upscalerBefore = values.upscaler || 'taau';
   $('dlss-note').hidden = upscalerBefore !== 'dlss';
   $('settings-hint').textContent = built
@@ -173,6 +180,7 @@ async function loadSettings() {
 async function saveSetting(s, value) {
   try {
     await invoke('set_setting', { id: s.id, value });
+    if (s.id === 'show_vault') showVault(value === '1');
     if (s.id === 'upscaler') {
       $('dlss-note').hidden = value !== 'dlss';
       if (value === 'dlss' && !(status && status.engine && status.engine.dlss)) {
