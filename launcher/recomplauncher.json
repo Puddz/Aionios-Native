@@ -1,5 +1,5 @@
 {
-  "$schema": "https://raw.githubusercontent.com/elripalda/RecompLauncher/main/docs/recomplauncher.schema.json",
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
   "format": 1,
   "name": "Aionios Native",
   "inputs": [
@@ -48,7 +48,8 @@
     ]
   },
   "saves": [
-    "{data}/save"
+    "{data}/save",
+    "{data}/save-vault"
   ],
   "config": [
     {
@@ -1020,12 +1021,37 @@
         "pad/label_abxy": "0"
       },
       "group": "Controller"
+    },
+    {
+      "id": "start_mode",
+      "label": "Play starts",
+      "in": "args",
+      "group": "Game",
+      "advanced": true,
+      "help": "Heroes' Vault (standalone) starts the Vault on its own, with its own save. Your main game save is not read or changed.",
+      "choices": [
+        {
+          "label": "The game",
+          "args": []
+        },
+        {
+          "label": "Heroes' Vault (standalone)",
+          "args": [
+            "--vault"
+          ]
+        }
+      ]
     }
   ],
   "folders": {
     "logs": [
       {
         "path": "{data}/logs"
+      }
+    ],
+    "mods": [
+      {
+        "path": "{data}/mods"
       }
     ]
   },
@@ -1034,6 +1060,11 @@
       "id": "logs",
       "label": "Open the logs folder",
       "open": "logs"
+    },
+    {
+      "id": "mods",
+      "label": "Open Mods Folder",
+      "open": "mods"
     }
   ],
   "exit_codes": {

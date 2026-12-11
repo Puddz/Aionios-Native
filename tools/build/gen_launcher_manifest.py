@@ -9,6 +9,7 @@ RecompLauncher reads the same settings from recomplauncher.json. This script kee
 
 Left out of the manifest: settings of a launcher-only config (they are about Aionios.exe itself), and the choices a
 setting fills in on the player's PC ("dynamic": monitors, audio devices) - RecompLauncher gets the fixed ones.
+Added as written: the entries of "recomplauncher_settings", which only RecompLauncher shows.
 """
 import argparse
 import json
@@ -52,6 +53,11 @@ def build(table):
             out["advanced"] = True
         settings_out.append(out)
         if s["group"] not in used_groups:
+            used_groups.append(s["group"])
+    # Settings only RecompLauncher shows (a choice of command-line arguments, say): passed through as written.
+    for s in table.get("recomplauncher_settings", []):
+        settings_out.append(s)
+        if s.get("group") and s["group"] not in used_groups:
             used_groups.append(s["group"])
     groups_out = [{"id": g["id"], **({"advanced": True} if g.get("advanced") else {})}
                   for g in table["groups"] if g["id"] in used_groups]

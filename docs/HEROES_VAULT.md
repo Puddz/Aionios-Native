@@ -11,10 +11,13 @@ The normal game is not changed. Everything below is off unless the standalone is
 - **Aionios.exe:** the button **Heroes' Vault (standalone)** beside **Play**. It is hidden until the launcher's
   setting **Heroes' Vault (standalone)** (under **Launcher**, with the advanced settings shown) is set to
   **Show the button**; that is `[launcher] show_vault = 1` in `launcher.ini`.
+- **RecompLauncher:** the setting **Play starts** (under **Game**, with the advanced options shown) set to
+  **Heroes' Vault (standalone)**. It adds `--vault` to what Play runs.
 - **Command line:** `Aionios.exe --play --vault --data <folder>`.
 - **Developer run:** `NXRT_XC3_VAULT=1` in the environment, or `[xc3] vault = true` in `nxrt.ini`.
 
-The launcher sets the switch for that run only. It writes no setting, so **Play** starts the normal game as before.
+Aionios.exe sets the switch for that run only. It writes no setting, so **Play** starts the normal game as before.
+RecompLauncher remembers its **Play starts** setting, so there Play starts the Vault until it is set back to **The game**.
 
 ## What the player gets
 

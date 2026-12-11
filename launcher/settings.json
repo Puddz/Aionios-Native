@@ -1,5 +1,5 @@
 {
-  "$comment": "The launcher's settings, described once. The launcher page builds its Settings panel from this file, the launcher process (src-tauri/src/settings.rs) writes only what is listed here, and tools/build/gen_launcher_manifest.py writes the settings, config and groups blocks of recomplauncher.json from it. Keys are Section/Key. 'in' names a config below. 'dynamic' choices are filled in by the launcher on this PC (monitors, audio devices) and are left out of recomplauncher.json.",
+  "$comment": "The launcher's settings, described once. The launcher page builds its Settings panel from this file, the launcher process (src-tauri/src/settings.rs) writes only what is listed here, and tools/build/gen_launcher_manifest.py writes the settings, config and groups blocks of recomplauncher.json from it. Keys are Section/Key. 'in' names a config below. 'dynamic' choices are filled in by the launcher on this PC (monitors, audio devices) and are left out of recomplauncher.json. 'recomplauncher_settings' are settings only RecompLauncher shows (Aionios.exe has its own controls for them); they go into recomplauncher.json as they are, after the others.",
   "configs": [
     { "id": "main", "file": "nxrt.ini", "help": "the runtime's settings, written by the setup" },
     { "id": "controls", "file": "controls.ini", "help": "play settings; the game writes the rest of the file on its first start" },
@@ -292,6 +292,16 @@
       "choices": [
         { "value": "0", "label": "Hide the button" },
         { "value": "1", "label": "Show the button" }
+      ]
+    }
+  ],
+  "recomplauncher_settings": [
+    {
+      "id": "start_mode", "label": "Play starts", "in": "args", "group": "Game", "advanced": true,
+      "help": "Heroes' Vault (standalone) starts the Vault on its own, with its own save. Your main game save is not read or changed.",
+      "choices": [
+        { "label": "The game", "args": [] },
+        { "label": "Heroes' Vault (standalone)", "args": ["--vault"] }
       ]
     }
   ]
