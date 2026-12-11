@@ -129,29 +129,46 @@ the addresses). No game file is changed or shipped.
 
 ## What was measured
 
-On the test install, driven by scripted input (2026-12-10 and 11). Runs were without a window unless said otherwise.
+On test installs, driven by scripted input (2026-12-10 and 11). Runs were without a window unless said otherwise.
+The launcher run, the 24-minute session, the last three heroes and the normal-game checks below were run on the
+branch after `xc3-port` v0.1.18 was merged into it, in an install that the launcher of a package made from the
+branch built from the `.nup` itself.
 
-- **Launcher:** the button in Aionios.exe was clicked (through UI automation). The Vault opened in a window, and
-  Return closed it through the window's own exit.
-- **A session with no test aids,** 22 minutes on a brand-new Vault, through the menus only: mission 1 cleared at
-  S rank (+2,640 Build Points), the notice for Ethel and Valdi, a restart that loaded the same progress, a Build
-  Crafter purchase, and a second mission played to its result. No guest trap and no host exception.
-- **Every stage opened by play, with no test aids.** On a second brand-new Vault a scripted player cleared nine
+- **Launcher:** in that install the button in Aionios.exe was enabled and was clicked (through UI automation).
+  The Vault opened in a window with no main-game save present, and Return ended the game by itself.
+- **A session with no test aids,** 24 minutes on a brand-new Vault in that install, through the menus only:
+  mission 1 cleared (+2,633 Build Points), the notice for Ethel and Valdi, a restart, a Build Crafter purchase,
+  another restart, the first Scenario cleared (+3,252), the notice for Zeon. No guest trap, no host exception.
+  An earlier 22-minute session on the hand-updated install went the same way except that its second mission was
+  lost.
+- **Every stage opened by play, with no test aids.** On another brand-new Vault a scripted player cleared nine
   stages (1, 2, 3, 5, 7, 8, 9, 10, 12) in 53 runs over about eleven hours. Every stage was chosen in the menu,
   every run ended at the test's time limit, and nothing but the standalone's own switch was set. It bought Build
-  Crafter levels with the points it earned and replayed cleared stages for more. The game's notices named each
-  hero as the total passed that hero's number, up to Masha. No run trapped.
+  Crafter levels with the points it earned and replayed cleared stages for more. No run trapped.
 - **Each of the 20 stages** was then chosen in the menu of that save and started: 14 Missions, 4 Scenarios and
   2 Aionios stages, none trapped. Stages 9 and 12, two of Shimmer's, are among the nine cleared.
-- An earlier pass cleared nine stages (1, 2, 4, 5, 7, 8, 9, 10, 12) in 49 runs with each stage loaded directly by
-  a test aid; it is how stage 4 is known to be winnable by this player.
+- **Every hero by play.** The same save was played on to 133,920 Build Points in 30 more runs. The game's
+  notices named every hero as the total passed that hero's number, ending with Shimmer, Shulk and Rex and
+  "Every Hero is unlocked"; the roster then lists them all.
+- **Not won:** stages 4, 6, 11, 13, 14 and 17 to 20 were each tried three times in those 30 runs, the last one
+  or two with the whole build bought, and lost every time; the two Aionios stages (15, 16) were started but not played
+  to their 30-minute end. An earlier pass that loaded stages directly by a test aid did win stage 4 once. See
+  "For scale" below: this says what the test's player can do, not what the stages allow.
 - Build Crafter levels bought in one launch were there in the next.
 - The main game's save files had the same SHA-256 before and after all of it.
-- The normal game: `tools/tests/settings_smoke.py` passes, and `tools/tests/render_bench.py` gives 4.60, 4.55 and
-  4.55 ms of render-thread time a frame on the final build against 4.53, 4.53 and 4.62 ms before the change.
+- The normal game: `tools/tests/settings_smoke.py` passes and its log has no line from the standalone;
+  `tools/tests/render_bench.py` gives 4.60, 4.47 and 4.60 ms of render-thread time a frame on the merged build
+  against 4.53, 4.53 and 4.62 ms before the change.
+- The steps of the Windows build workflow (`.github/workflows/cpp-build.yml`) were run by hand on the build PC,
+  because the Gitea server has no Windows runner: the runtime, `nxrt_tests` and `xc3_rt.dll` build. Four of the
+  967 unit tests fail there (`svc_am.am_desired_language`, `svc_common.common_profile_defaults`,
+  `svc_settings.set_get_language_code`, `svc_info.info_system_resource_and_program_id_override`); the branch
+  changes no file of the runtime's sources or tests.
 
-For scale: the scripted player only walks in a square and takes the first upgrade offered. It lost most first
-attempts at the harder stages on time, and won them after buying damage levels.
+For scale: the scripted player walks in a square on a timer and takes the first upgrade offered; it sees
+nothing. Between missions the same loop walks through the menus, and in the Build Crafter it takes levels away
+again, so it often fought with less than it had bought. It does not follow the target of a "protect the target"
+mission.
 
 Test aids, environment only: `XC3_VAULT_TEST_POINTS=<n>` (at least this many Build Points),
 `XC3_VAULT_TEST_CLEARED=<n>` (the first n stages count as cleared), `XC3_VAULT_TEST_STAGE=<n>` (load that stage
