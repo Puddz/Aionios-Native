@@ -129,29 +129,34 @@ the addresses). No game file is changed or shipped.
 
 ## What was measured
 
-On the test install, driven by scripted input (2026-12-10). Runs were without a window unless said otherwise.
+On the test install, driven by scripted input (2026-12-10 and 11). Runs were without a window unless said otherwise.
 
 - **Launcher:** the button in Aionios.exe was clicked (through UI automation). The Vault opened in a window, and
   Return closed it through the window's own exit.
 - **A session with no test aids,** 22 minutes on a brand-new Vault, through the menus only: mission 1 cleared at
   S rank (+2,640 Build Points), the notice for Ethel and Valdi, a restart that loaded the same progress, a Build
   Crafter purchase, and a second mission played to its result. No guest trap and no host exception.
-- **Every stage opened by play.** From that save a scripted player cleared nine stages (1, 2, 4, 5, 7, 8, 9, 10,
-  12) in 49 runs, buying Build Crafter levels with the points it earned. Each run loaded one stage directly, and
-  only a stage the save said was open. Afterwards the menus listed 14 Missions, 4 Scenarios and 2 Aionios stages
-  with no test aid, and an Aionios stage started from the menu. No run trapped.
-- **Each of the 20 stages** was also loaded once on its own; none trapped.
+- **Every stage opened by play, with no test aids.** On a second brand-new Vault a scripted player cleared nine
+  stages (1, 2, 3, 5, 7, 8, 9, 10, 12) in 53 runs over about eleven hours. Every stage was chosen in the menu,
+  every run ended at the test's time limit, and nothing but the standalone's own switch was set. It bought Build
+  Crafter levels with the points it earned and replayed cleared stages for more. The game's notices named each
+  hero as the total passed that hero's number, up to Masha. No run trapped.
+- **Each of the 20 stages** was then chosen in the menu of that save and started: 14 Missions, 4 Scenarios and
+  2 Aionios stages, none trapped. Stages 9 and 12, two of Shimmer's, are among the nine cleared.
+- An earlier pass cleared nine stages (1, 2, 4, 5, 7, 8, 9, 10, 12) in 49 runs with each stage loaded directly by
+  a test aid; it is how stage 4 is known to be winnable by this player.
 - Build Crafter levels bought in one launch were there in the next.
 - The main game's save files had the same SHA-256 before and after all of it.
-- The normal game: `tools/tests/settings_smoke.py` passes, and `tools/tests/render_bench.py` gives 4.60, 4.60 and
-  4.53 ms of render-thread time a frame against 4.53, 4.53 and 4.62 ms before the change.
+- The normal game: `tools/tests/settings_smoke.py` passes, and `tools/tests/render_bench.py` gives 4.60, 4.55 and
+  4.55 ms of render-thread time a frame on the final build against 4.53, 4.53 and 4.62 ms before the change.
 
 For scale: the scripted player only walks in a square and takes the first upgrade offered. It lost most first
 attempts at the harder stages on time, and won them after buying damage levels.
 
 Test aids, environment only: `XC3_VAULT_TEST_POINTS=<n>` (at least this many Build Points),
 `XC3_VAULT_TEST_CLEARED=<n>` (the first n stages count as cleared), `XC3_VAULT_TEST_STAGE=<n>` (load that stage
-at start instead of the menu), `XC3_VAULT_TEST_QUIT_AFTER_RESULT=1` (close when a mission's result is written). They change the standalone's save like play would.
+at start instead of the menu), `XC3_VAULT_TEST_QUIT_AFTER_RESULT=1` (close when a mission's result
+is written). They change the standalone's save like play would.
 
 ## Limits
 
