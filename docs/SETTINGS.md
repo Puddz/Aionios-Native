@@ -19,15 +19,26 @@ writes against it; `tools/build/gen_launcher_manifest.py` writes the same table 
 RecompLauncher shows the same options. To add an option, add a row there, rebuild the launcher, and test it with
 `tools/tests/settings_smoke.py`. The order options are added in is in `launcher/ROADMAP.md`.
 
+The in-game settings menu (F1) shows the same options under the same names, with the same choices, and reads and
+writes the same keys: a change made in one shows in the other. The options kept in `nxrt.ini` are written by the menu
+the moment they change (`card_ini_choice` in `play_ui.cpp`); the `controls.ini` ones with **Apply & Save**. When an
+option is added or its choices change, change both `launcher/settings.json` and the card in `play_ui.cpp`.
+
+Only in the menu, because they are tuning or need the game running: window size, key bindings, stick centre and outer
+range, the controller prompt style, texture LOD bias, ASTC quality, the two GPU memory switches, the spatial
+sharpener, HDR highlight boost, UI brightness and test patterns, mirror capture, the counter hotkey. Only in the
+launcher: the output device list of this PC, and the launcher's own two options.
+
 What the launcher offers today (`launcher.ini` is the launcher's own file):
 
 | option | file | key | default |
 |---|---|---|---|
-| Window | `controls.ini` | `[display] window_mode` | `borderless` |
+| Window mode | `controls.ini` | `[display] window_mode` | `borderless` |
 | Monitor | `controls.ini` | `[display] monitor` | `auto` (the main monitor) |
+| Keep aspect ratio | `controls.ini` | `[display] keep_aspect` | `1` |
 | Resolution | `nxrt.ini` | `[am] resolution` | `1920x1080` |
 | Frame rate | `controls.ini` | `[display] fps_limit` | `auto` (60 fps); `30`, `120`, `144`, `0` = unlocked (up to 144) |
-| FPS counter | `controls.ini` | `[fps] show` | `0` (F10 shows it) |
+| FPS counter; corner and detail (advanced) | `controls.ini` | `[fps] show`, `corner`, `detail` | `0` (F10 shows it), `top_left`, `1` |
 | Field of view | `nxrt.ini` | `[xc3] fov` | `0` (the game's own; 5, 10, 15, 20 degrees wider) |
 | Ultrawide | `nxrt.ini` | `[xc3] aspect` | `16:9` (off); `21:9`, `32:9` |
 | Ultrawide HUD | `nxrt.ini` | `[xc3] hud` | `fit` (16:9 shape, centred); `stretch` |
@@ -36,16 +47,22 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Frame generation | `nxrt.ini` | `[dlss] frame_gen` | `0` |
 | DLSS model (advanced) | `nxrt.ini` | `[dlss] preset` | `default` |
 | Texture filtering | `controls.ini` | `[display] anisotropy` | `16` |
-| HDR; peak and paper white (advanced) | `controls.ini` | `[hdr] mode`, `peak_nits`, `paper_white_nits` | `auto`, `0`, `0` (from the monitor) |
-| Low latency | `controls.ini` | `[latency] mode` | `off` |
+| HDR (`auto`, `on`, `off`); peak and paper white (advanced) | `controls.ini` | `[hdr] mode`, `peak_nits`, `paper_white_nits` | `auto`, `0`, `0` (from the monitor) |
+| HDR style, format, debanding (advanced) | `controls.ini` | `[hdr] style`, `format`, `deband` | `accurate`, `auto`, `1` |
+| Low latency (`off`, `auto`, `on`, `boost`); frames ahead (advanced) | `controls.ini` | `[latency] mode`, `frames_ahead` | `off`, `1` |
 | Shader warm-up (advanced) | `controls.ini` | `[display] shader_prewarm` | `1` |
+| Contrast, saturation, black level, gamma (advanced) | `controls.ini` | `[picture] contrast`, `saturation`, `black`, `gamma` | `1`, `1`, `0`, `1` |
 | Console mode, language | `nxrt.ini` | `[am] operation_mode`, `[system] language` | `docked`, `auto` |
+| Menu language | `controls.ini` | `[fps] menu_lang` | `en`; `zh` |
+| Save backups | `nxrt.ini` | `[fs] save_backups` | `true` |
 | Volume, output device | `controls.ini` | `[audio] volume`, `device` | `1`, `default` |
 | Speakers | `nxrt.ini` | `[audio] channels` | `2` |
-| When the game is in the background | `controls.ini` | `[audio] mute_unfocused` | `0` |
-| Rumble, strength (advanced) | `controls.ini` | `[pad] rumble`, `rumble_scale` | `1`, `1` |
-| HD Rumble | `controls.ini` | `[pad] hd_rumble` | `1` |
+| Mute in the background | `controls.ini` | `[audio] mute_unfocused` | `0` |
+| Rumble, strength (advanced, 0 to 1) | `controls.ini` | `[pad] rumble`, `rumble_scale` | `1`, `1` |
+| HD Rumble (RenHDrum) | `controls.ini` | `[pad] hd_rumble` | `1` |
 | Dead zones (advanced) | `controls.ini` | `[pad] deadzone`, `right_deadzone` | `0.1`, `0.1` |
+| Right-stick look sensitivity (advanced), invert right-stick Y | `controls.ini` | `[pad] look_sens`, `invert_y` | `1`, `0` |
+| Mouse camera, mouse sensitivity (advanced) | `controls.ini` | `[mouse] camera_capture`, `stick_scale` | `1`, `8` |
 | Button layout | `controls.ini` | `[pad] label_abxy` | `0` (Nintendo, by position) |
 | When the game starts | `launcher.ini` | `[launcher] minimize_on_play` | `1` (minimise the launcher) |
 | Heroes' Vault (standalone) (advanced) | `launcher.ini` | `[launcher] show_vault` | `0` (the button is hidden) |

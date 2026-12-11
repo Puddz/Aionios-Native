@@ -241,6 +241,8 @@ static const nxrt::play::GameDefaultChange kXc2Changes[] = {
     {13, "display", "anisotropy", "0", "16"},
     {16, "display", "window_mode", "windowed", "borderless"},
     {17, "fps", "menu_lang", "zh", "en"},
+    // 18: a controls.ini a launcher made before the first start has no menu_lang, and the menu then started (and saved) in Chinese
+    {18, "fps", "menu_lang", "zh", "en"},
 };
 
 // controls.ini sections and keys that came with the shared settings format but mean nothing in XC3: the lock-on and
@@ -258,7 +260,7 @@ static const nxrt::play::GameDefaults& xc2_play_defaults() {
     static const nxrt::play::GameDefaults d = [] {
         nxrt::play::GameDefaults g;
         g.settings_text = kXc2SettingsText;
-        g.defaults_rev = 17;
+        g.defaults_rev = 18;
         g.additions = kXc2Additions;
         g.addition_count = static_cast<unsigned>(sizeof kXc2Additions / sizeof kXc2Additions[0]);
         g.vocabulary = &xc2_vocabulary();

@@ -15,7 +15,7 @@
   ],
   "settings": [
     {
-      "id": "window_mode", "label": "Window", "group": "Display", "in": "controls", "key": "display/window_mode", "default": "borderless",
+      "id": "window_mode", "label": "Window mode", "group": "Display", "in": "controls", "key": "display/window_mode", "default": "borderless",
       "help": "Borderless fills the screen and switches instantly with Alt+Tab. Exclusive fullscreen can lower latency a little.",
       "choices": [
         { "value": "windowed", "label": "Windowed" },
@@ -31,6 +31,14 @@
         { "value": "1", "label": "Monitor 1" },
         { "value": "2", "label": "Monitor 2" },
         { "value": "3", "label": "Monitor 3" }
+      ]
+    },
+    {
+      "id": "keep_aspect", "label": "Keep aspect ratio", "group": "Display", "in": "controls", "key": "display/keep_aspect", "default": "1",
+      "help": "Shows the picture in its own shape with black bars when the window has another shape, instead of stretching it.",
+      "choices": [
+        { "value": "1", "label": "On" },
+        { "value": "0", "label": "Off" }
       ]
     },
     {
@@ -60,6 +68,24 @@
       "choices": [
         { "value": "0", "label": "Hidden (F10 shows it)" },
         { "value": "1", "label": "Shown" }
+      ]
+    },
+    {
+      "id": "fps_corner", "label": "FPS counter corner", "group": "Display", "in": "controls", "key": "fps/corner", "default": "top_left", "advanced": true,
+      "choices": [
+        { "value": "top_left", "label": "Top left" },
+        { "value": "top_right", "label": "Top right" },
+        { "value": "bottom_left", "label": "Bottom left" },
+        { "value": "bottom_right", "label": "Bottom right" }
+      ]
+    },
+    {
+      "id": "fps_detail", "label": "FPS counter detail", "group": "Display", "in": "controls", "key": "fps/detail", "default": "1", "advanced": true,
+      "choices": [
+        { "value": "0", "label": "FPS only" },
+        { "value": "1", "label": "FPS & frame time" },
+        { "value": "2", "label": "Compact (1% low & worst)" },
+        { "value": "3", "label": "Detailed (with graph)" }
       ]
     },
     {
@@ -102,12 +128,12 @@
       "id": "render_quality", "label": "Render quality", "group": "Graphics", "in": "main", "key": "upscale/render_quality", "default": "native",
       "help": "How much of the resolution is rendered before upscaling. With DLSS, Native is DLAA.",
       "choices": [
-        { "value": "native", "label": "Native" },
-        { "value": "quality", "label": "Quality" },
-        { "value": "balanced", "label": "Balanced" },
-        { "value": "performance", "label": "Performance" },
-        { "value": "ultra_performance", "label": "Ultra performance" },
-        { "value": "console", "label": "Like the console" }
+        { "value": "native", "label": "Native (100%)" },
+        { "value": "quality", "label": "Quality (67%)" },
+        { "value": "balanced", "label": "Balanced (58%)" },
+        { "value": "performance", "label": "Performance (50%)" },
+        { "value": "ultra_performance", "label": "Ultra performance (33%)" },
+        { "value": "console", "label": "Like the console (dynamic 720p)" }
       ]
     },
     {
@@ -155,6 +181,7 @@
       "help": "With Auto the game is in HDR when HDR is on in Windows for its monitor.",
       "choices": [
         { "value": "auto", "label": "Auto (follows Windows)" },
+        { "value": "on", "label": "On" },
         { "value": "off", "label": "Off" }
       ]
     },
@@ -185,12 +212,46 @@
       ]
     },
     {
+      "id": "hdr_style", "label": "HDR style", "group": "Graphics", "in": "controls", "key": "hdr/style", "default": "accurate", "advanced": true,
+      "choices": [
+        { "value": "accurate", "label": "Accurate" },
+        { "value": "vivid", "label": "Vivid" }
+      ]
+    },
+    {
+      "id": "hdr_format", "label": "HDR format", "group": "Graphics", "in": "controls", "key": "hdr/format", "default": "auto", "advanced": true,
+      "choices": [
+        { "value": "auto", "label": "Auto" },
+        { "value": "hdr10", "label": "HDR10" },
+        { "value": "scrgb", "label": "scRGB" }
+      ]
+    },
+    {
+      "id": "hdr_deband", "label": "HDR debanding", "group": "Graphics", "in": "controls", "key": "hdr/deband", "default": "1", "advanced": true,
+      "choices": [
+        { "value": "1", "label": "On" },
+        { "value": "0", "label": "Off" }
+      ]
+    },
+    {
       "id": "low_latency", "label": "Low latency", "group": "Graphics", "in": "controls", "key": "latency/mode", "default": "off",
       "help": "NVIDIA Reflex or AMD Anti-Lag 2, whichever the GPU has: less delay between a button and the picture.",
       "choices": [
         { "value": "off", "label": "Off" },
-        { "value": "auto", "label": "On (Reflex / Anti-Lag 2)" },
+        { "value": "auto", "label": "Auto (Reflex / Anti-Lag 2)" },
+        { "value": "on", "label": "On" },
         { "value": "boost", "label": "On + boost (Reflex)" }
+      ]
+    },
+    {
+      "id": "frames_ahead", "label": "Low latency: frames ahead", "group": "Graphics", "in": "controls", "key": "latency/frames_ahead", "default": "1", "advanced": true,
+      "help": "With Low latency on: how many frames may wait to be shown. 0 has the least delay and can cost a little frame rate.",
+      "choices": [
+        { "value": "-1", "label": "No limit" },
+        { "value": "0", "label": "0" },
+        { "value": "1", "label": "1" },
+        { "value": "2", "label": "2" },
+        { "value": "3", "label": "3" }
       ]
     },
     {
@@ -200,6 +261,23 @@
         { "value": "1", "label": "On" },
         { "value": "0", "label": "Off" }
       ]
+    },
+    {
+      "id": "contrast", "label": "Contrast", "group": "Graphics", "in": "controls", "key": "picture/contrast", "default": "1", "advanced": true,
+      "help": "Colour grading of the finished picture. 1 is the game's own.",
+      "slider": { "min": 0.5, "max": 1.5, "step": 0.02, "format": "%g" }
+    },
+    {
+      "id": "saturation", "label": "Saturation", "group": "Graphics", "in": "controls", "key": "picture/saturation", "default": "1", "advanced": true,
+      "slider": { "min": 0, "max": 2, "step": 0.05, "format": "%g" }
+    },
+    {
+      "id": "black_level", "label": "Black level", "group": "Graphics", "in": "controls", "key": "picture/black", "default": "0", "advanced": true,
+      "slider": { "min": -0.25, "max": 0.25, "step": 0.01, "format": "%g" }
+    },
+    {
+      "id": "gamma", "label": "Gamma", "group": "Graphics", "in": "controls", "key": "picture/gamma", "default": "1", "advanced": true,
+      "slider": { "min": 0.5, "max": 2, "step": 0.05, "format": "%g" }
     },
     {
       "id": "operation_mode", "label": "Console mode", "group": "Game", "in": "main", "key": "am/operation_mode", "default": "docked",
@@ -225,6 +303,22 @@
       ]
     },
     {
+      "id": "menu_lang", "label": "Menu language", "group": "Game", "in": "controls", "key": "fps/menu_lang", "default": "en",
+      "help": "The language of the in-game settings menu (F1).",
+      "choices": [
+        { "value": "en", "label": "English" },
+        { "value": "zh", "label": "简体中文" }
+      ]
+    },
+    {
+      "id": "save_backups", "label": "Save backups", "group": "Game", "in": "main", "key": "fs/save_backups", "default": "true",
+      "help": "Before each save, the save folder as it was is copied into save_backups next to it: the last 10, plus one for each of the last 7 days you played.",
+      "choices": [
+        { "value": "true", "label": "On" },
+        { "value": "false", "label": "Off" }
+      ]
+    },
+    {
       "id": "volume", "label": "Volume", "group": "Audio", "in": "controls", "key": "audio/volume", "default": "1",
       "slider": { "min": 0, "max": 1, "step": 0.05, "format": "%g", "percent": true }
     },
@@ -244,10 +338,11 @@
       ]
     },
     {
-      "id": "mute_unfocused", "label": "When the game is in the background", "group": "Audio", "in": "controls", "key": "audio/mute_unfocused", "default": "0",
+      "id": "mute_unfocused", "label": "Mute in the background", "group": "Audio", "in": "controls", "key": "audio/mute_unfocused", "default": "0",
+      "help": "Mutes the game while its window is not the one in front.",
       "choices": [
-        { "value": "0", "label": "Keep playing sound" },
-        { "value": "1", "label": "Mute" }
+        { "value": "0", "label": "Off" },
+        { "value": "1", "label": "On" }
       ]
     },
     {
@@ -259,10 +354,10 @@
     },
     {
       "id": "rumble_scale", "label": "Rumble strength", "group": "Controller", "in": "controls", "key": "pad/rumble_scale", "default": "1", "advanced": true,
-      "slider": { "min": 0, "max": 2, "step": 0.1, "format": "%g", "percent": true }
+      "slider": { "min": 0, "max": 1, "step": 0.1, "format": "%g", "percent": true }
     },
     {
-      "id": "hd_rumble", "label": "HD Rumble", "group": "Controller", "in": "controls", "key": "pad/hd_rumble", "default": "1",
+      "id": "hd_rumble", "label": "HD Rumble (RenHDrum)", "group": "Controller", "in": "controls", "key": "pad/hd_rumble", "default": "1",
       "help": "Plays the game's HD Rumble in full on controllers that support it (DualSense, Switch Pro, Xbox and others) through RenHDrum. Other controllers, and every controller with this off, get the plain two-motor rumble.",
       "choices": [
         { "value": "1", "label": "On" },
@@ -278,6 +373,32 @@
       "id": "right_deadzone", "label": "Right stick dead zone", "group": "Controller", "in": "controls", "key": "pad/right_deadzone", "default": "0.1", "advanced": true,
       "help": "Raise it if the camera turns on its own.",
       "slider": { "min": 0, "max": 0.5, "step": 0.01, "format": "%g", "percent": true }
+    },
+    {
+      "id": "look_sens", "label": "Right-stick look sensitivity", "group": "Controller", "in": "controls", "key": "pad/look_sens", "default": "1", "advanced": true,
+      "help": "How fast the right stick turns the camera.",
+      "slider": { "min": 0.25, "max": 3, "step": 0.05, "format": "%g" }
+    },
+    {
+      "id": "invert_y", "label": "Invert right-stick Y", "group": "Controller", "in": "controls", "key": "pad/invert_y", "default": "0",
+      "help": "Pushing the right stick up looks down.",
+      "choices": [
+        { "value": "1", "label": "On" },
+        { "value": "0", "label": "Off" }
+      ]
+    },
+    {
+      "id": "mouse_capture", "label": "Mouse camera", "group": "Controller", "in": "controls", "key": "mouse/camera_capture", "default": "1",
+      "help": "On: the mouse turns the camera and the pointer is held in the window. Off: the pointer stays free.",
+      "choices": [
+        { "value": "1", "label": "On" },
+        { "value": "0", "label": "Off" }
+      ]
+    },
+    {
+      "id": "mouse_sens", "label": "Mouse sensitivity", "group": "Controller", "in": "controls", "key": "mouse/stick_scale", "default": "8", "advanced": true,
+      "help": "Mouse counts for a fully deflected right stick: smaller turns faster.",
+      "slider": { "min": 1, "max": 60, "step": 1, "format": "%g" }
     },
     {
       "id": "label_abxy", "label": "Button layout", "group": "Controller", "in": "controls", "key": "pad/label_abxy", "default": "0",

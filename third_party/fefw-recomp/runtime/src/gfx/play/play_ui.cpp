@@ -7,6 +7,7 @@
 #include "play_ui.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cfloat>
 #include <cmath>
 #include <cstddef>
@@ -58,7 +59,7 @@ const ImU32 kColDim = IM_COL32(150, 170, 190, 255);
 const ImU32 kColGrey = IM_COL32(105, 120, 136, 255);
 
 // ---- Language state -----------------------------------------------------------------------------------------------------------------
-bool g_zh = true;
+bool g_zh = false;
 const char* tr(const char* zh, const char* en) { return g_zh ? zh : en; }
 
 // ---- Static option tables -----------------------------------------------------------------------------------------------------------
@@ -83,11 +84,12 @@ constexpr const char* kSizeLabelsEn[] = {
 };
 constexpr int kSizePresetCount = static_cast<int>(sizeof kSizePresets / sizeof kSizePresets[0]);
 
-constexpr int kFpsChoices[] = {-1, 0, 30, 60, 72, 90, 120, 144, 165, 240, 360};
+// What XC3 runs at: its own 60 (auto), half of it, and the two lifted rates; 0 is unlocked, which the game holds at 144.
+constexpr int kFpsChoices[] = {-1, 30, 120, 144, 0};
 constexpr int kFpsChoiceCount = static_cast<int>(sizeof kFpsChoices / sizeof kFpsChoices[0]);
 
-constexpr const char* kAnisoZh[] = {"游戏默认", "2x", "4x", "8x", "16x"};
-constexpr const char* kAnisoEn[] = {"Game default", "2x", "4x", "8x", "16x"};
+constexpr const char* kAnisoZh[] = {"关闭 (与主机相同)", "2x", "4x", "8x", "16x"};
+constexpr const char* kAnisoEn[] = {"Off (like the console)", "2x", "4x", "8x", "16x"};
 constexpr int kAnisoValues[] = {0, 2, 4, 8, 16};
 constexpr int kAnisoCount = static_cast<int>(sizeof kAnisoValues / sizeof kAnisoValues[0]);
 
@@ -114,8 +116,8 @@ constexpr const char* kFpsDetailEn[] = {
 };
 constexpr int kFpsDetailCount = 4;
 
-constexpr const char* kHdrModeZh[] = {"关闭 (SDR)", "自动", "强制开启", "Switch 2 原生 HDR"};
-constexpr const char* kHdrModeEn[] = {"Off (SDR)", "Auto", "On", "Native HDR"};
+constexpr const char* kHdrModeZh[] = {"关闭", "自动 (跟随 Windows)", "开启", "Switch 2 原生 HDR"};
+constexpr const char* kHdrModeEn[] = {"Off", "Auto (follows Windows)", "On", "Native HDR"};
 
 constexpr const char* kHdrPatternZh[] = {"关闭", "峰值亮度", "亮度阶梯", "黑位"};
 constexpr const char* kHdrPatternEn[] = {"Off", "Peak brightness", "Brightness staircase", "Black level"};
@@ -127,44 +129,32 @@ constexpr const char* kHdrStyleZh[] = {"准确", "鲜艳"};
 constexpr const char* kHdrStyleEn[] = {"Accurate", "Vivid"};
 constexpr const char* kHdrFmtEn[] = {"Auto", "HDR10", "scRGB"};
 
-constexpr const char* kLatencyZh[] = {"关闭", "自动", "开启", "增强 (Boost)"};
-constexpr const char* kLatencyEn[] = {"Off", "Auto", "On", "Boost"};
+constexpr const char* kLatencyZh[] = {"关闭", "自动 (Reflex / Anti-Lag 2)", "开启", "开启 + 增强 (Reflex)"};
+constexpr const char* kLatencyEn[] = {"Off", "Auto (Reflex / Anti-Lag 2)", "On", "On + boost (Reflex)"};
 
 // The upscaler's mode (kRenderQuality in play_types.h, same order): the share of the output the 3D scene renders at, named the way the
 // chosen upscaler names it - DLSS's top step is DLAA, FSR's and TAAU's is native AA, and without an upscaler the steps are plain shares.
 constexpr const char* kModeDlssZh[] = {"DLAA (100%)", "质量 (67%)", "平衡 (58%)", "性能 (50%)", "超级性能 (33%)", "主机原版 (动态 720p)"};
-constexpr const char* kModeDlssEn[] = {"DLAA (100%)", "Quality (67%)", "Balanced (58%)", "Performance (50%)", "Ultra Performance (33%)",
-                                       "Console (dynamic 720p)"};
+constexpr const char* kModeDlssEn[] = {"DLAA (100%)", "Quality (67%)", "Balanced (58%)", "Performance (50%)", "Ultra performance (33%)",
+                                       "Like the console (dynamic 720p)"};
 constexpr const char* kModeTemporalZh[] = {"原生抗锯齿 (100%)", "质量 (67%)", "平衡 (58%)", "性能 (50%)", "超级性能 (33%)", "主机原版 (动态 720p)"};
-constexpr const char* kModeTemporalEn[] = {"Native AA (100%)", "Quality (67%)", "Balanced (58%)", "Performance (50%)", "Ultra Performance (33%)",
-                                           "Console (dynamic 720p)"};
+constexpr const char* kModeTemporalEn[] = {"Native (100%)", "Quality (67%)", "Balanced (58%)", "Performance (50%)", "Ultra performance (33%)",
+                                           "Like the console (dynamic 720p)"};
 constexpr const char* kModeOffZh[] = {"原生 (100%)", "67%", "58%", "50%", "33%", "主机原版 (动态 720p)"};
-constexpr const char* kModeOffEn[] = {"Native (100%)", "67%", "58%", "50%", "33%", "Console (dynamic 720p)"};
+constexpr const char* kModeOffEn[] = {"Native (100%)", "67%", "58%", "50%", "33%", "Like the console (dynamic 720p)"};
 constexpr int kGameResCount = static_cast<int>(sizeof kModeDlssZh / sizeof kModeDlssZh[0]);
 static_assert(kGameResCount == kRenderQualityCount, "one label per render quality");
 
-constexpr const char* kGame3dUpZh[] = {
-    "DLSS (NVIDIA)",
-    "FSR 3.1.6 (推荐 60fps)",
-    "FSR 4.1.2 (ML 高画质)",
-    "FSR 2.3.4 (经典版)",
-    "TAAU (内置时序)",
-    "关闭 (不使用 DLSS / FSR)",
-};
-constexpr const char* kGame3dUpEn[] = {
-    "DLSS (NVIDIA)",
-    "FSR 3.1.6 (Rec. 60fps)",
-    "FSR 4.1.2 (ML High)",
-    "FSR 2.3.4 (Classic)",
-    "TAAU (Built-in)",
-    "Off (no DLSS / FSR)",
-};
-constexpr int kGame3dUpCount = static_cast<int>(sizeof kGame3dUpZh / sizeof kGame3dUpZh[0]);
+// The upscalers XC3 has: its own temporal one, DLSS and none. The last entry is shown only for a [dlss] upscaler = fsr3 set by hand
+// in nxrt.ini (XC3 gives FSR 3 no motion vectors, so the launcher and this page do not offer it).
+constexpr const char* kGame3dUpZh[] = {"时序 (内置)", "NVIDIA DLSS (RTX 显卡)", "双线性", "FSR 3 (nxrt.ini)"};
+constexpr const char* kGame3dUpEn[] = {"Temporal (built in)", "NVIDIA DLSS (RTX cards)", "Bilinear", "FSR 3 (nxrt.ini)"};
+constexpr int kGame3dUpCount = 3;
 
-// DLSS models offered in F1. L / M stay ini-only (Default picks them where they apply; on DLAA they drew black lines).
-constexpr const char* kDlssPresetKeys[] = {"default", "K", "J"};
-constexpr const char* kDlssPresetZh[] = {"默认 (由驱动按模式选择)", "模型 K (Transformer，推荐)", "模型 J (Transformer，拖影更少)"};
-constexpr const char* kDlssPresetEn[] = {"Default (driver picks per mode)", "Model K (transformer, recommended)", "Model J (transformer, less ghosting)"};
+// DLSS models, the launcher's list. L and M are meant for the Performance modes.
+constexpr const char* kDlssPresetKeys[] = {"default", "K", "J", "L", "M"};
+constexpr const char* kDlssPresetZh[] = {"NVIDIA 默认", "K (Transformer)", "J", "L (性能模式)", "M (性能模式)"};
+constexpr const char* kDlssPresetEn[] = {"NVIDIA's choice", "K (transformer)", "J", "L (Performance modes)", "M (Performance modes)"};
 constexpr int kDlssPresetCount = static_cast<int>(sizeof kDlssPresetKeys / sizeof kDlssPresetKeys[0]);
 
 int dlss_preset_index(const std::string& k) {
@@ -183,22 +173,18 @@ constexpr extras::UpscaleMode kSpatialUpModes[] = {
 constexpr int kSpatialUpCount = static_cast<int>(sizeof kSpatialUpModes / sizeof kSpatialUpModes[0]);
 
 int game3d_up_index(const Game3dSettings& g) {
-    if (g.upscaler == "dlss") return 0;
-    if (g.upscaler == "taau") return 4;
-    if (g.upscaler == "bilinear") return 5;
-    if (!g.fsr_version.empty() && g.fsr_version[0] == '4') return 2;
-    if (!g.fsr_version.empty() && g.fsr_version[0] == '2') return 3;
-    return 1;
+    if (g.upscaler == "dlss") return 1;
+    if (g.upscaler == "bilinear") return 2;
+    if (g.upscaler == "fsr3") return 3;
+    return 0;
 }
 
 void set_game3d_up_index(Game3dSettings& g, int idx) {
     switch (idx) {
-        case 0: g.upscaler = "dlss"; break;
-        case 1: g.upscaler = "fsr3"; g.fsr_version = "3.1"; break;
-        case 2: g.upscaler = "fsr3"; g.fsr_version = "4.1"; break;
-        case 3: g.upscaler = "fsr3"; g.fsr_version = "2.3"; break;
-        case 4: g.upscaler = "taau"; break;
-        default: g.upscaler = "bilinear"; break;
+        case 1: g.upscaler = "dlss"; break;
+        case 2: g.upscaler = "bilinear"; break;
+        case 3: g.upscaler = "fsr3"; break;
+        default: g.upscaler = "taau"; break;
     }
 }
 
@@ -433,8 +419,8 @@ int window_mode_index(const std::string& mode) {
 }
 
 void fps_label_text(int fps, char* buf, std::size_t n) {
-    if (fps < 0) std::snprintf(buf, n, "%s", tr("跟随显示器刷新率", "Refresh rate"));
-    else if (fps == 0) std::snprintf(buf, n, "%s", tr("无限制", "Unlimited"));
+    if (fps < 0) std::snprintf(buf, n, "%s", "60 fps");
+    else if (fps == 0) std::snprintf(buf, n, "%s", tr("不限制 (最高 144)", "Unlocked (up to 144)"));
     else std::snprintf(buf, n, "%d fps", fps);
 }
 
@@ -907,6 +893,40 @@ bool card_button(const char* id, const char* lzh, const char* len, const char* d
     return s == 2 && !disabled;
 }
 
+// A choice kept in nxrt.ini (the launcher writes the same key): read from the configuration, written the moment it changes. A value
+// that is not in the list (set by hand) is shown as it is and left alone until another one is picked.
+bool card_ini_choice(Page& p, const char* id, const char* lzh, const char* len, const char* dzh, const char* den,
+                     const char* section, const char* key, const char* def, const char* const* values,
+                     const char* const* zh_names, const char* const* en_names, int count, bool restart = true) {
+    std::string cur = config_get_str(section, key, def);
+    const auto first = cur.find_first_not_of(" \t\r\n");
+    cur = first == std::string::npos ? std::string(def) : cur.substr(first, cur.find_last_not_of(" \t\r\n") - first + 1);
+    auto same = [](const std::string& a, const char* b) {
+        if (a.size() != std::strlen(b)) return false;
+        for (std::size_t i = 0; i < a.size(); ++i)
+            if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) return false;
+        return true;
+    };
+    int idx = -1;
+    for (int i = 0; i < count; ++i)
+        if (same(cur, values[i])) idx = i;
+    const int n = idx < 0 ? count + 1 : count;
+    if (idx < 0) idx = count;
+    const char* shown = idx < count ? (g_zh ? zh_names[idx] : en_names[idx]) : cur.c_str();
+    const int st = draw_card_raw(id, tr(lzh, len), shown, tr(dzh, den), true, restart, !restart, false, false);
+    if (st == 0) return false;
+    const int next = st == -1 ? (idx + n - 1) % n : (idx + 1) % n;
+    if (next == idx || next >= count) return false;
+    std::string err;
+    if (!config_write(section, key, values[next], &err)) {
+        set_notice(p, std::string(tr("无法写入 ", "Could not save ")) + key + ": " + err, true);
+        return false;
+    }
+    set_notice(p, std::string(tr(lzh, len)) + ": " + (g_zh ? zh_names[next] : en_names[next]) +
+                      (restart ? tr("（已保存，下次启动生效）", " (saved, applies at the next start)") : tr("（已保存）", " (saved)")), false);
+    return true;
+}
+
 // ---- Tab 0: Display -----------------------------------------------------------------------------------------------------------------
 void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
     DisplaySettings& d = p.edit.display;
@@ -917,21 +937,9 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
     card_group("窗口与输出", "Window & Output");
     {   // the output resolution: what the game renders its final picture at (and initial window size); the upscaler
         // modes on the Graphics page are shares of it. Not the window when smaller: a 4K output in a smaller window scales down.
-        static constexpr const char* kOutKeys[] = {
-            "", "1920x1080", "2560x1440", "3840x2160",
-            "1920x1200", "2560x1600",
-            "2560x1080", "3440x1440", "3840x1600", "5120x1440",
-        };
-        static constexpr const char* kOutZh[] = {
-            "自动 (跟随显示器 / 窗口)", "1920x1080 (16:9)", "2560x1440 (16:9)", "3840x2160 (4K 16:9)",
-            "1920x1200 (16:10)",          "2560x1600 (16:10)",
-            "2560x1080 (21:9)",           "3440x1440 (21:9)",  "3840x1600 (24:10)", "5120x1440 (32:9)",
-        };
-        static constexpr const char* kOutEn[] = {
-            "Auto (Display / Window)", "1920x1080 (16:9)", "2560x1440 (16:9)", "3840x2160 (4K 16:9)",
-            "1920x1200 (16:10)",       "2560x1600 (16:10)",
-            "2560x1080 (21:9)",        "3440x1440 (21:9)",  "3840x1600 (24:10)", "5120x1440 (32:9)",
-        };
+        static constexpr const char* kOutKeys[] = {"1280x720", "1920x1080", "2560x1440", "3840x2160"};
+        static constexpr const char* kOutZh[] = {"1280 x 720", "1920 x 1080", "2560 x 1440", "3840 x 2160"};
+        static constexpr const char* kOutEn[] = {"1280 x 720", "1920 x 1080", "2560 x 1440", "3840 x 2160"};
         std::vector<std::string> keys(kOutKeys, kOutKeys + (sizeof kOutKeys / sizeof kOutKeys[0]));
         std::vector<std::string> labels;
         labels.reserve(keys.size() + 1);
@@ -943,32 +951,43 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
         if (oi < 0) {
             oi = static_cast<int>(keys.size());
             keys.push_back(p.edit.game3d.out_res);
-            labels.push_back(p.edit.game3d.out_res);
+            labels.push_back(p.edit.game3d.out_res.empty() ? std::string(tr("自动 (跟随显示器)", "Auto (the display)")) : p.edit.game3d.out_res);
         }
-        if (card_choice_vec("out_res", "输出分辨率", "Output resolution",
-                            "游戏最终画面的分辨率（支持 16:9、16:10、21:9、24:10 与 32:9；选「自动」则按当前显示器/窗口比例自适应）。「画质」页的超分模式按它的百分比渲染 3D 场景。重启后生效。",
-                            "The resolution the game renders its final picture at (supports 16:9, 16:10, 21:9, 24:10 and 32:9; Auto follows the display/window size). The upscaler renders 3D scenes as a share of it. Takes effect after a restart.",
+        if (card_choice_vec("out_res", "分辨率", "Resolution",
+                            "游戏在放大到窗口之前渲染画面的尺寸；「画质」页的渲染质量按它的百分比渲染 3D 场景。超宽屏在下面的「超宽屏」里设置。重启后生效。",
+                            "The size the game renders its picture at before upscaling to the window; Render quality on the Graphics page is a share of it. Ultrawide is the setting below. Takes effect after a restart.",
                             &oi, labels, true)) {
             p.edit.game3d.out_res = keys[static_cast<size_t>(oi)];
             mark(p);
         }
     }
 
-    {
-        static constexpr const char* kUwZh[] = {"自动 (超宽 / 16:10 自适应)", "关闭 (锁定 16:9)"};
-        static constexpr const char* kUwEn[] = {"Auto (Ultrawide / 16:10 adaptive)", "Off (Lock 16:9)"};
-        int uwi = (p.edit.game3d.ultrawide == "off") ? 1 : 0;
-        if (card_choice("uw_mode", "超宽屏 / 非 16:9 自适应", "Ultrawide / non-16:9 adaptive",
-                        "当屏幕或窗口宽于/窄于 16:9（如 21:9、32:9 或 16:10）时，3D 场景按实际视野比例铺满，2D 界面、HUD、菜单与 CG 影片保持居中 16:9 并在两侧或上下留黑边。关闭则始终按 16:9 渲染。重启后生效。",
-                        "When the display or window is wider or taller than 16:9 (e.g. 21:9, 32:9 or 16:10), 3D scenes fill the active aspect ratio while 2D UI, HUD, menus and CG movies stay centered at 16:9 with black bars. Off forces 16:9. Takes effect after a restart.",
-                        &uwi, kUwZh, kUwEn, 2, true)) {
-            p.edit.game3d.ultrawide = (uwi == 1) ? "off" : "auto";
-            mark(p);
-        }
+    {   // [xc3] aspect, hud and fov: read by the game's own hooks at start-up (xc3_boot), the same keys the launcher writes
+        static constexpr const char* kAspect[] = {"16:9", "21:9", "32:9"};
+        static constexpr const char* kAspectZh[] = {"关闭 (16:9)", "21:9", "32:9"};
+        static constexpr const char* kAspectEn[] = {"Off (16:9)", "21:9", "32:9"};
+        card_ini_choice(p, "uw_mode", "超宽屏", "Ultrawide",
+                        "让 3D 画面铺满超宽显示器，两侧能看到更多场景。请选择与显示器相符的比例。重启后生效。",
+                        "Fills an ultrawide monitor with the 3D picture, showing more of the world at the sides. Choose the shape of your monitor. Takes effect after a restart.",
+                        "xc3", "aspect", "16:9", kAspect, kAspectZh, kAspectEn, 3);
+        static constexpr const char* kHud[] = {"fit", "stretch"};
+        static constexpr const char* kHudZh[] = {"居中 (保持 16:9)", "拉伸"};
+        static constexpr const char* kHudEn[] = {"Centred (16:9 shape)", "Stretched"};
+        card_ini_choice(p, "uw_hud", "超宽屏 HUD", "Ultrawide HUD",
+                        "仅在开启超宽屏时有效。居中：HUD 与菜单保持 16:9 的形状；拉伸：铺满整个宽度。重启后生效。",
+                        "Only with Ultrawide on. Centred keeps the HUD and menus in their 16:9 shape in the middle; Stretched fills the width. Takes effect after a restart.",
+                        "xc3", "hud", "fit", kHud, kHudZh, kHudEn, 2);
+        static constexpr const char* kFov[] = {"0", "5", "10", "15", "20"};
+        static constexpr const char* kFovZh[] = {"默认", "+5 度", "+10 度", "+15 度", "+20 度"};
+        static constexpr const char* kFovEn[] = {"Default", "+5 degrees", "+10 degrees", "+15 degrees", "+20 degrees"};
+        card_ini_choice(p, "fov", "视野", "Field of view",
+                        "让 3D 镜头看得更广；过场动画也会变广。默认为游戏原本的视野。重启后生效。",
+                        "Shows more of the world around the party. Cutscenes get wider too. Default is the game's own view. Takes effect after a restart.",
+                        "xc3", "fov", "0", kFov, kFovZh, kFovEn, 5);
     }
 
     int wmode = window_mode_index(d.window_mode);
-    if (card_choice("wmode", "显示模式", "Window mode",
+    if (card_choice("wmode", "窗口模式", "Window mode",
                     "无边框全屏可瞬间切换且支持 F11 / Alt+Enter 快捷切换；独占全屏会直接接管显示器。",
                     "Borderless fullscreen switches instantly (F11 / Alt+Enter). Exclusive takes over the display.",
                     &wmode, kWindowModeZh, kWindowModeEn, kWindowModeCount)) {
@@ -1022,29 +1041,41 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
     }
 
     card_group("帧率与同步", "Frame Rate & Sync");
-    if (card_toggle("vsync", "垂直同步 (VSync)", "VSync",
-                    "开启（推荐）：使用 FIFO 呈现模式，消除画面撕裂并防止 AMD 显卡交换链竞态。关闭：使用 Immediate 模式以获得最低延迟。",
-                    "On (recommended on AMD): FIFO presentation prevents tearing and swapchain races. Off: lowest latency.",
-                    &d.vsync)) {
-        mark(p);
+    {   // [gfx] present_mode in nxrt.ini (the launcher's V-sync); without the key the older [display] vsync decides, so it is kept in step
+        static constexpr const char* kPm[] = {"fifo", "mailbox", "immediate"};
+        static constexpr const char* kPmZh[] = {"开启", "快速 (mailbox)", "关闭"};
+        static constexpr const char* kPmEn[] = {"On", "Fast (mailbox)", "Off"};
+        const char* def = !d.vsync ? "immediate" : d.fps_cap == 0 ? "mailbox" : "fifo";
+        if (card_ini_choice(p, "vsync", "垂直同步", "V-sync",
+                            "开启：画面不撕裂。快速：同样不撕裂，在高刷新率显示器上延迟更低。关闭：延迟最低，但可能撕裂。点「应用」后立即生效。",
+                            "On shows whole frames with no tearing. Fast also avoids tearing, with less delay on high-refresh screens. Off has the least delay but can tear. Applies when you press Apply.",
+                            "gfx", "present_mode", def, kPm, kPmZh, kPmEn, 3, false)) {
+            d.vsync = config_get_str("gfx", "present_mode", def) != "immediate";
+            mark(p);
+        }
     }
 
     {
-        int fidx = 0;
+        std::vector<int> fvals(kFpsChoices, kFpsChoices + kFpsChoiceCount);
+        int fidx = -1;
         for (int i = 0; i < kFpsChoiceCount; ++i)
-            if (kFpsChoices[i] == d.fps_cap) fidx = i;
+            if (kFpsChoices[i] == d.fps_cap || (kFpsChoices[i] < 0 && d.fps_cap < 0)) fidx = i;
+        if (fidx < 0) {   // a rate set by hand or by the VRR button below: shown, not replaced
+            fidx = static_cast<int>(fvals.size());
+            fvals.push_back(d.fps_cap);
+        }
         std::vector<std::string> flabels;
-        flabels.reserve(kFpsChoiceCount);
-        for (int i = 0; i < kFpsChoiceCount; ++i) {
+        flabels.reserve(fvals.size());
+        for (int v : fvals) {
             char b[48];
-            fps_label_text(kFpsChoices[i], b, sizeof b);
+            fps_label_text(v, b, sizeof b);
             flabels.emplace_back(b);
         }
-        if (card_choice_vec("fps_cap", "帧率上限", "Frame limit",
-                            "限制游戏运行帧率。注：在 60Hz 启动下最高封顶 60 fps（保证游戏速度正常），向下限帧（如 30 fps）实时生效。",
-                            "Caps frame rate. Note: capped at launch rate (60 fps) to preserve real-time game speed; lower caps apply live.",
+        if (card_choice_vec("fps_cap", "帧率", "Frame rate",
+                            "XC3 Switch 2 版以 60 fps 运行。120 和 144 会解除游戏自己的 60 fps 锁（世界仍按真实时间流动）；不限制最高到 144。30 更省电。高于 60 的选项下次启动生效。",
+                            "XC3 on Switch 2 runs at 60 fps. 120 and 144 lift the game's own 60 fps lock for high-refresh monitors (the world still moves in real time); Unlocked draws as fast as the PC can, up to 144. 30 saves power. Above 60 takes effect on the next start.",
                             &fidx, flabels)) {
-            d.fps_cap = kFpsChoices[fidx];
+            d.fps_cap = fvals[static_cast<std::size_t>(fidx)];
             mark(p);
         }
     }
@@ -1063,7 +1094,7 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
 
     card_group("低延迟", "Low Latency");
     int lmode = static_cast<int>(l.mode);
-    if (card_choice("lat_mode", "低延迟模式 (Anti-Lag 2 / Reflex)", "Low latency mode",
+    if (card_choice("lat_mode", "低延迟", "Low latency",
                     "启用 AMD Anti-Lag 2 或 NVIDIA Reflex 降低从手柄/键鼠输入到屏幕显示的延迟。",
                     "Reduces input-to-display latency via AMD Anti-Lag 2 or NVIDIA Reflex.",
                     &lmode, kLatencyZh, kLatencyEn, 4, true)) {
@@ -1095,9 +1126,9 @@ void tab_graphics(const LiveStatus& live, Page& p, float bottom_h) {
         int gidx = game3d_up_index(g3d);
         if (card_choice("dlss_up", "超分器", "Upscaler",
                         "3D 画面使用的超分 / 抗锯齿技术，点「应用并保存」后实时切换并写入 nxrt.ini。「关闭」不使用 DLSS 或 FSR。",
-                        "The upscaling / anti-aliasing the 3D picture uses. Switches live when applied and is saved to nxrt.ini. Off uses "
-                        "neither DLSS nor FSR.",
-                        &gidx, kGame3dUpZh, kGame3dUpEn, kGame3dUpCount, false, true)) {
+                        "How the 3D picture is brought up to the resolution. Temporal is the game's own and works on every GPU; DLSS needs an "
+                        "NVIDIA RTX card. Switches live when applied and is saved to nxrt.ini.",
+                        &gidx, kGame3dUpZh, kGame3dUpEn, gidx == 3 ? 4 : kGame3dUpCount, false, true)) {
             set_game3d_up_index(g3d, gidx);
             mark(p);
         }
@@ -1105,8 +1136,7 @@ void tab_graphics(const LiveStatus& live, Page& p, float bottom_h) {
         const bool is_dlss = g3d.upscaler == "dlss", is_off = g3d.upscaler == "bilinear";
         const char* const* mzh = is_dlss ? kModeDlssZh : is_off ? kModeOffZh : kModeTemporalZh;
         const char* const* men = is_dlss ? kModeDlssEn : is_off ? kModeOffEn : kModeTemporalEn;
-        if (card_choice("game_res", is_dlss ? "DLSS 模式" : is_off ? "渲染分辨率" : "超分模式",
-                        is_dlss ? "DLSS mode" : is_off ? "Render resolution" : "Upscaler mode",
+        if (card_choice("game_res", "渲染质量", "Render quality",
                         "3D 场景按输出分辨率的百分比渲染，再放大到输出；百分比越低越快、越模糊。分辨率固定，不会动态下降。「主机原版」= 游戏自己的动态 720p。重启后生效。",
                         "The 3D scene renders at this share of the output and is brought up to it: lower is faster and softer. The resolution "
                         "stays fixed (no dynamic drops). Console = the game's own dynamic 720p. Takes effect after a restart.",
@@ -1147,15 +1177,26 @@ void tab_graphics(const LiveStatus& live, Page& p, float bottom_h) {
             }
             int pidx = dlss_preset_index(g3d.dlss_preset);
             if (card_choice("dlss_preset", "DLSS 模型", "DLSS model",
-                            "DLSS 使用的 AI 模型（实时切换）。默认 = 驱动按模式自动选择；K 是 Transformer 模型，画质最好；J 拖影更少但更闪。",
-                            "Which AI model DLSS uses (applies live). Default lets the driver choose per mode; K is the transformer model and "
-                            "looks best; J ghosts less but flickers more.",
+                            "DLSS 使用的 AI 模型（实时切换）。默认由 NVIDIA 按模式选择；K 是 Transformer 模型，画质最好；J 拖影更少但更闪；L 和 M 用于性能模式。",
+                            "Which AI model DLSS uses (applies live). NVIDIA's choice picks per mode; K is the transformer model and "
+                            "looks best; J ghosts less but flickers more; L and M are meant for the Performance modes.",
                             &pidx, kDlssPresetZh, kDlssPresetEn, kDlssPresetCount, false, true)) {
                 g3d.dlss_preset = kDlssPresetKeys[pidx];
                 mark(p);
             }
         }
-        if (g3d.upscaler != "dlss" && card_slider_f("dlss_sharp", "3D 超分锐度 (FSR RCAS)", "3D Upscaler sharpness",
+        {   // [dlss] frame_gen in nxrt.ini, the launcher's Frame generation
+            static constexpr const char* kFg[] = {"0", "1", "dynamic"};
+            static constexpr const char* kFgZh[] = {"关闭", "开启 (RTX 40 及更新)", "需要时 (RTX 40 及更新)"};
+            static constexpr const char* kFgEn[] = {"Off", "On (RTX 40 and newer)", "When needed (RTX 40 and newer)"};
+            card_ini_choice(p, "frame_gen", "帧生成", "Frame generation",
+                            "DLSS 帧生成在游戏的每两帧之间插入一帧，60 fps 显示为 120。需要 RTX 40 系或更新的显卡；所需文件由启动器从 NVIDIA 下载。重启后生效。",
+                            "DLSS Frame Generation shows an extra frame between the game's own, so 60 fps is displayed as 120. Needs an RTX 40 "
+                            "card or newer; the launcher downloads the files it needs from NVIDIA. Takes effect after a restart.",
+                            "dlss", "frame_gen", "0", kFg, kFgZh, kFgEn, 3);
+        }
+        // FSR 3's own sharpening: only for an upscaler = fsr3 set by hand (XC3's temporal upscaler and DLSS have none)
+        if (g3d.upscaler == "fsr3" && card_slider_f("dlss_sharp", "3D 超分锐度 (FSR RCAS)", "3D Upscaler sharpness",
                           "控制 FSR 3.1.6 / 4.1.2 / 2.3.4 内置锐化强度（0.00 关闭，1.00 最强，推荐 0.40 ~ 0.60），点应用后实时生效且不卡顿。",
                           "FSR RCAS sharpening strength (0.00 off, 1.00 max, 0.40-0.60 recommended). Applies live.",
                           &g3d.sharpness, 0.0, 1.0, 0.05, "%.2f", false, true)) {
@@ -1223,7 +1264,7 @@ void tab_graphics(const LiveStatus& live, Page& p, float bottom_h) {
     int aniso = 0;
     for (int i = 0; i < kAnisoCount; ++i)
         if (kAnisoValues[i] == d.anisotropy) aniso = i;
-    if (card_choice("aniso", "各向异性过滤", "Anisotropic filtering",
+    if (card_choice("aniso", "贴图过滤", "Texture filtering",
                     "大幅提升地面、石板和远景斜向贴图的清晰度，几乎无性能损耗（推荐 8x 或 16x）。",
                     "Sharpens angled ground and distant textures at almost zero GPU cost (8x/16x recommended).",
                     &aniso, kAnisoZh, kAnisoEn, kAnisoCount)) {
@@ -1246,7 +1287,7 @@ void tab_graphics(const LiveStatus& live, Page& p, float bottom_h) {
         d.astc_quality = kAstcValues[astc];
         mark(p);
     }
-    if (card_toggle("prewarm", "后台着色器预热", "Shader pipeline prewarm",
+    if (card_toggle("prewarm", "着色器预热", "Shader warm-up",
                     "启动时在后台提前编译历史记录的渲染管线，大幅减少跑图进新区域时的首次编译卡顿。",
                     "Precompiles previously seen pipelines on background threads to reduce area-load stutter.",
                     &d.shader_prewarm, true)) {
@@ -1294,7 +1335,7 @@ void tab_graphics(const LiveStatus& live, Page& p, float bottom_h) {
     // started in HDR: mode and format switch live; started with HDR off: turning it on needs a restart
     const bool hdr_live = hst.scene_hdr;
     int hmode = static_cast<int>(hdr.mode);
-    if (card_choice("hdr_mode", "HDR 模式", "HDR mode",
+    if (card_choice("hdr_mode", "HDR", "HDR",
                     "需要显示器和 Windows 都开启 HDR。游戏以 HDR 启动时可随时切换；以「关闭」启动时，开启 HDR 需要重启游戏。\n\n选「自动」，Windows 开启 HDR 时就会使用 HDR。",
                     "Needs an HDR display with Windows HDR turned on. Switches right away when the game started with HDR; if it started with HDR off, "
                     "turning HDR on needs a restart.\n\nChoose Auto to use HDR whenever Windows has HDR on.",
@@ -1405,17 +1446,26 @@ void tab_audio(const LiveStatus& live, Page& p, float bottom_h) {
 
     card_group("音量控制", "Volume");
     int vol_pct = static_cast<int>(std::lround(a.volume * 100.0));
-    if (card_slider_i("vol", "主音量", "Master volume",
+    if (card_slider_i("vol", "音量", "Volume",
                       "控制游戏整体输出音量（0% 静音 ~ 100% 满音量）。",
                       "Master audio output gain (0% to 100%).",
                       &vol_pct, 0, 100, 5, "%d%%")) {
         a.volume = std::clamp(vol_pct, 0, 100) / 100.0;
         mark(p);
     }
-    if (card_toggle("mute_bg", "切出窗口时自动静音", "Mute when unfocused",
+    if (card_toggle("mute_bg", "在后台时静音", "Mute in the background",
                     "当你 Alt+Tab 切换到桌面或其他软件时自动静音，切回游戏自动恢复。",
-                    "Automatically mutes game audio when the window loses focus.", &a.mute_unfocused)) {
+                    "Mutes the game while its window is not the one in front.", &a.mute_unfocused)) {
         mark(p);
+    }
+    {   // [audio] channels in nxrt.ini, the launcher's Speakers
+        static constexpr const char* kCh[] = {"2", "6"};
+        static constexpr const char* kChZh[] = {"立体声", "5.1 环绕声"};
+        static constexpr const char* kChEn[] = {"Stereo", "5.1 surround"};
+        card_ini_choice(p, "speakers", "扬声器", "Speakers",
+                        "5.1 让游戏为六个扬声器混音，只在有 5.1 系统时使用。重启后生效。",
+                        "5.1 lets the game mix for six speakers. Use it only with a 5.1 system. Takes effect after a restart.",
+                        "audio", "channels", "2", kCh, kChZh, kChEn, 2);
     }
 
     card_group("输出设备", "Output Device");
@@ -1475,10 +1525,8 @@ void tab_controls(UiHost& host, const LiveStatus& live, Page& p, float bottom_h)
             static const PromptStyle kMap[] = {PromptStyle::Auto, PromptStyle::Switch, PromptStyle::Xbox, PromptStyle::PlayStation,
                                                PromptStyle::Keyboard};
             p.edit.prompts.style = kMap[ps_idx];
-            p.edit.pad.label_abxy = false;
             Settings cur = host.settings();
             cur.prompts.style = p.edit.prompts.style;
-            cur.pad.label_abxy = false;
             host.apply(cur);
         }
         // Issue #146: which button confirms on a pad that is not a Switch pad. The pad mapping and the glyphs both follow this, so the
@@ -1496,6 +1544,18 @@ void tab_controls(UiHost& host, const LiveStatus& live, Page& p, float bottom_h)
                 cur.prompts.confirm = p.edit.prompts.confirm;
                 host.apply(cur);
             }
+        }
+    }
+    {   // [pad] label_abxy: what XC3's pad mapping reads (xc3_boot), the launcher's Button layout
+        static constexpr const char* kLayoutZh[] = {"任天堂 (按位置)", "Xbox (按字母)"};
+        static constexpr const char* kLayoutEn[] = {"Nintendo (by position)", "Xbox (by label)"};
+        int li = pad.label_abxy ? 1 : 0;
+        if (card_choice("btn_layout", "按键布局", "Button layout",
+                        "Xbox 布局：标着 A 的按键确认，与 Xbox 手柄一致。任天堂布局：位于 A 位置（右侧）的按键确认，与 Switch 一致。",
+                        "Xbox layout: the button marked A confirms, as on an Xbox pad. Nintendo layout: the button in the A position (right) confirms, as on the Switch.",
+                        &li, kLayoutZh, kLayoutEn, 2, false, true)) {
+            pad.label_abxy = li == 1;
+            mark(p);
         }
     }
     if (card_slider_f("ls_dz", "左摇杆死区", "Left stick dead zone",
@@ -1578,7 +1638,7 @@ void tab_controls(UiHost& host, const LiveStatus& live, Page& p, float bottom_h)
                     "Pushing right stick up looks down (applies live).", &pad.invert_y, false, true)) {
         mark(p);
     }
-    if (card_toggle("rumble", "手柄震动反馈", "Controller rumble",
+    if (card_toggle("rumble", "震动", "Rumble",
                     "开启或关闭游戏内对手柄发送的震动反馈（实时生效）。",
                     "Enables or disables gamepad vibration (applies live).", &pad.rumble, false, true)) {
         mark(p);
@@ -1738,6 +1798,28 @@ void tab_gameplay(const LiveStatus& live, Page& p, float bottom_h) {
     draw_game_toggles(false, "游戏体验增强 (实时生效)", "Game Enhancements (Live)");
     draw_game_toggles(true, "实验性玩法功能 (实时生效)", "Experimental Gameplay (Live)");
 
+    card_group("游戏", "Game");
+    {   // [am] operation_mode and [system] language in nxrt.ini, the launcher's Console mode and Language
+        static constexpr const char* kOp[] = {"docked", "handheld"};
+        static constexpr const char* kOpZh[] = {"主机模式 (底座)", "掌机模式"};
+        static constexpr const char* kOpEn[] = {"Docked", "Handheld"};
+        card_ini_choice(p, "op_mode", "主机模式", "Console mode",
+                        "掌机模式会让游戏使用较轻的掌机画面设置。重启后生效。",
+                        "Handheld makes the game pick its lighter handheld settings. Takes effect after a restart.",
+                        "am", "operation_mode", "docked", kOp, kOpZh, kOpEn, 2);
+        static constexpr const char* kLang[] = {"auto", "BritishEnglish", "Japanese", "French", "German", "Italian", "Spanish", "Korean",
+                                                "SimplifiedChinese", "TraditionalChinese"};
+        // Plain names: the menu's fonts have no Hangul, and not every accented letter
+        static constexpr const char* kLangZh[] = {"跟随 Windows", "英语", "日语", "法语", "德语", "意大利语", "西班牙语", "韩语",
+                                                  "简体中文", "繁体中文"};
+        static constexpr const char* kLangEn[] = {"Like Windows", "English", "Japanese", "French", "German", "Italian", "Spanish", "Korean",
+                                                  "Chinese (Simplified)", "Chinese (Traditional)"};
+        card_ini_choice(p, "game_lang", "游戏语言", "Language",
+                        "游戏本身的文字与语音所用的语言（不是这个菜单的语言，后者在「界面」页）。重启后生效。",
+                        "The language of the game itself: its text and voices. (This menu's own language is on the Overlay page.) Takes effect after a restart.",
+                        "system", "language", "auto", kLang, kLangZh, kLangEn, 10);
+    }
+
     card_group("存档与系统 (实时生效)", "Save & System (Live)");
     {
         bool backups = config_get_bool("fs", "save_backups", true);
@@ -1768,7 +1850,7 @@ void tab_overlay(UiHost& host, const LiveStatus& live, Page& p, float bottom_h) 
 
     card_group("帧率与性能监控 (实时生效)", "Performance Overlay (Live)");
     bool show = fps.show;
-    if (card_toggle("fps_show", "显示帧率监控", "Show FPS counter",
+    if (card_toggle("fps_show", "帧率显示", "FPS counter",
                     "在屏幕角落实时显示当前帧率，也可随时按 F10 开关。",
                     "Shows a live frame rate counter in the corner (hotkey F10).", &show, false, true)) {
         FpsSettings f = fps;

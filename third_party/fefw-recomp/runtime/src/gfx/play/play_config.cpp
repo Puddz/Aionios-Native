@@ -723,7 +723,15 @@ bool parse_onto(const std::string& text, Settings* s, std::string* err, std::vec
             if (err) *err = "internal: factory bindings do not parse: " + ferr;
             return false;
         }
-        s->bindings = factory.bindings;
+        // The game always writes the [bindings.*] sections, so a file without one was made by a launcher before the first start
+        // and holds only what the player set there. Everything it does not name starts from the game's factory values, as in an
+        // install with no file at all. Before, only the bindings did: the rest fell back to the runtime's own defaults, and XC3
+        // started with texture filtering off and the mouse as a menu pointer. The revision goes back to 0 so the value changes
+        // after the loop still see a file that has never been migrated.
+        *s = factory;
+        s->defaults_rev = 0;
+        s->migrated = false;
+        s->migration_added.clear();
     }
 
     auto bail = [&](size_t i, const std::string& m) {
