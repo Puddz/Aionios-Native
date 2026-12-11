@@ -10,14 +10,71 @@
 
 ---
 
-An ahead-of-time ("static") recompilation of the **Nintendo Switch 2 program of *Xenoblade Chronicles 3 – Nintendo
-Switch 2 Edition*** running natively on Windows x86-64 through Vulkan. **No emulator:** the game's ARM64 NSO modules
-are lifted to C++, compiled natively, and linked against a Switch OS and NVN/NVN2 runtime layer.
+*Xenoblade Chronicles 3 – Nintendo Switch 2 Edition*, recompiled to run natively on Windows through Vulkan. **It is
+not an emulator:** the game's ARM64 program is translated to C++ ahead of time, compiled for your PC, and linked
+against a runtime that stands in for the Switch's system software and replays its NVN graphics commands on Vulkan.
 
 > [!IMPORTANT]
-> **This repository contains no game code, game assets, or cryptographic keys, and nothing here decrypts anything.**
-> Game-derived builds (`xc3_boot.exe`, the lifted game code) and the translated shader cache are never distributed:
-> they are built on your own PC from your own copy of the game.
+> **This repository and its releases contain no game code, game assets or keys, and nothing here decrypts anything.**
+> You need your own copy of the game. The playable program and the shader cache are built on your own PC from that
+> copy and are never distributed.
+
+## How to play
+
+**You need**
+
+- your own copy of *Xenoblade Chronicles 3 – Nintendo Switch 2 Edition*, version **3.0.0**, as one `.nup` file
+  (the dump includes the add-on content, which holds most of the game's data; about 32 GB);
+- Windows 10 or 11 (64-bit), a graphics card with Vulkan 1.3 and current drivers, 16 GB of RAM (24 GB or more is
+  better), and about 45 GB of free disk space.
+
+**Steps**
+
+1. Download `Aionios-Native-v<version>-Windows-x64.zip` from the releases and unpack it where the 45 GB are free.
+2. Run `Aionios.exe`, choose your `.nup` and press **Build**. The first build unpacks the game, translates and
+   compiles it with the bundled compiler and translates about 23,000 shaders. This is the long part; if you close
+   it, the next Build continues where it stopped.
+3. Press **Play**. In game, **F1** opens the overlay (window size, HDR, controls).
+
+With [RecompLauncher](https://github.com/elripalda/RecompLauncher), add the game, pick your `.nup` when asked and
+press Play: it runs the same setup for you.
+
+The first minutes in a new area can stutter while the game meets shaders it builds at run time. They are translated
+when you quit, so the next session is smooth. Saves are in `recompdata\save`, logs in `recompdata\logs`. More:
+[`tools/build/PACKAGE-README.txt`](tools/build/PACKAGE-README.txt) and [docs/SETTINGS.md](docs/SETTINGS.md).
+
+## Status
+
+A test build. What has been checked, mostly by scripted runs that press buttons, take screenshots and read the log:
+
+- The game boots, plays its title film, reaches the title screen and loads a save.
+- The field and the pause menu draw the same at 1920 x 1080, 2560 x 1440 and 3840 x 2160.
+- Fights run: the Heroes' Vault's missions, which are fights from start to result screen, were played by script.
+- 60 fps is the baseline; higher frame rates are an option, with animation speed kept right.
+- About eleven hours of scripted play in the Heroes' Vault ran without a crash.
+
+What has not been checked: **nobody has verified a complete playthrough**, so expect problems in places the tests
+never reached. Two of the game's compute shaders cannot be translated yet. Bug reports are welcome: the launcher's
+**Make a bug report** button collects what is needed into one zip.
+
+## Features
+
+- **Launcher** (`Aionios.exe`): builds the game from your `.nup`, then starts it. One screen for setup, settings,
+  saves, mods and bug reports.
+- **Display:** window mode and monitor, resolution up to 4K, frame-rate limit above 60 fps, field of view,
+  21:9 and 32:9 ultrawide with the HUD kept in shape, HDR, V-sync.
+- **Graphics:** render quality, the game's own upscaler or NVIDIA DLSS/DLAA with optional frame generation
+  (NVIDIA's files are downloaded on request from NVIDIA's own release, never shipped here), texture filtering,
+  low-latency mode.
+- **Audio and controller:** volume, output device and speaker layout; rumble, dead zones and Nintendo or Xbox
+  button layout.
+- **Saves and mods:** import a save from your Switch; mods are folders in `recompdata\mods`, laid over the game's
+  files.
+- **Heroes' Vault (standalone):** the Switch 2 Edition's mission mode started on its own, with a separate save that
+  never touches the main game. It is hidden until you switch it on in the launcher's advanced settings, and no
+  person has play-tested it yet. See [docs/HEROES_VAULT.md](docs/HEROES_VAULT.md).
+
+Every setting is listed in [docs/SETTINGS.md](docs/SETTINGS.md).
 
 ## Target program
 
@@ -26,19 +83,6 @@ are lifted to C++, compiled natively, and linked against a Switch OS and NVN/NVN
 | **Application ID** | `010074F013262000` |
 | **Recompiled program** | **Program 1** (`040074F013262001`) · version **3.0.0** · `main` build id `d93b70bcb9347c11c815f29b6f18bda0c4acbef1` |
 | **Add-on content** | `010074F013263001` … `3004` (the DLC), `010074F013263009` (the game's data: `bf3.ard`, movies, sound) |
-
-## Status
-
-Early. The game boots, mounts its add-on content, plays the title movie, shows the Extra Content screen and runs the
-opening cutscene at 60 fps (measured headless) on the shader cache built from the player's own archives. Gameplay past
-the opening cutscene has not been tested yet. Two compute shaders cannot be translated yet (`UNKNOWN_59f`).
-
-## Play
-
-Download the release (`Aionios-Native-v<ver>-Windows-x64.zip`) and either add it to RecompLauncher or run
-`Aionios.exe` yourself: pick your own 3.0.0 `.nup`, press Build (about 45 GB of disk; it unpacks the game, lifts and
-compiles it with the bundled Zig and translates about 23,000 shaders), then Play. Details: `tools/build/PACKAGE-README.txt`
-and [tools/setup/README.md](tools/setup/README.md).
 
 ## Build from source
 

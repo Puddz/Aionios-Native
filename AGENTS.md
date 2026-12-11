@@ -52,8 +52,8 @@ pwsh -File third_party\fefw-recomp\tools\textures\scripts\fetch_third_party.ps1 
 `XC2_ENV` (a script that sets up the toolchain), `XC2_PYTHON`, `XC2_ZIG` and `XC2_PRESS` (scripted button presses,
 e.g. `A@40,A@45`) keep their inherited names. A release is `tools\build\make-package.ps1`; see [docs/BUILD.md](docs/BUILD.md).
 
-Status: the game boots, plays the title movie, shows the Extra Content screen and runs the opening cutscene at 60 fps
-headless; gameplay past the cutscene is untested.
+Status: the game boots, loads a save and plays (field, fights, menus) at 60 fps in scripted headless runs; no complete
+playthrough has been verified. The README's Status section says what was checked.
 
 ## Where to look
 
