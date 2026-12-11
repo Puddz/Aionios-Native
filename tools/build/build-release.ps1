@@ -115,9 +115,11 @@ if (-not $SkipHarness) {
     }
     if (-not $dn) { throw 'no .NET SDK found: set $env:DOTNET_ROOT or put the SDK on PATH' }
     $t = [Diagnostics.Stopwatch]::StartNew()
+    # Trimmed: the .NET runtime parts the translator never reaches are left out (82 MB becomes 22 MB). The cache it
+    # writes was compared byte for byte with the untrimmed build's over every shader of the game.
     # No debug files, and deterministic source paths: otherwise every assembly records the builder's checkout folder.
     if (Test-Path $pub) { Get-ChildItem $pub -Filter *.pdb -Recurse | Remove-Item -Force }
-    & $dn publish $proj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false `
+    & $dn publish $proj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:PublishTrimmed=true `
         -p:DebugType=none -p:DebugSymbols=false -p:ContinuousIntegrationBuild=true -p:Deterministic=true -o $pub 2>&1 |
         ForEach-Object { if ($_ -match 'error|-> ') { Write-Host "  $_" } }
     if ($LASTEXITCODE -ne 0) { throw 'the shader harness did not publish' }
