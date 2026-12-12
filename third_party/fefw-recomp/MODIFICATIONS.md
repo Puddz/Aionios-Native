@@ -557,3 +557,7 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   - `runtime/src/gfx/play/play_ui.cpp`: a `card_ini_choice` for `[xc3] grass_distance` (Default, 1.5x, 2x, 3x, 4x) after Field of view, the same key and choices as the launcher's list.
   - Why: the launcher and the menu show the same options.
   - Checked: it compiles. Not checked: the card on screen, a headless run draws no menu.
+- **2026-12-12 (XC3 NS2 fork: the menu offers the pickup draw distance):**
+  - `runtime/src/gfx/play/play_ui.cpp`: a `card_ini_choice` for `[xc3] pickup_distance` (Default, 1.5x, 2x, 3x, 4x) after Grass draw distance, the same key and choices as the launcher's list.
+  - Why: the launcher and the menu show the same options.
+  - Checked: it compiles. Not checked: the card on screen, a headless run draws no menu.

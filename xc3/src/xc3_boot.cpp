@@ -1660,6 +1660,28 @@ int main(int argc, char **argv) {
         }
     }
 
+    // Pickup draw distance (xc3/sites/sites-main.txt): [xc3] pickup_distance = a multiplier on the distance at which
+    // a collectable or dropped item on the field stops being a mote of light and shows its item model, 1..4
+    // (default 1: the game's own 30 m, nothing is hooked). The item's update routine (0x7100bfd5a0) loads the range
+    // (DropItem.bin +0x24) into s0 at 0x7100bfdb70 and compares it with the horizontal distance to the party: inside
+    // it the model fades in, outside it fades out and only the mote is left. Measured in Everblight Plain with 3:
+    // the items between 35 and 87 m, motes at 1, showed their models. Items exist to about 100 m, so 4 covers all.
+    {
+        const double g = nxrt::config_get_double("xc3", "pickup_distance", 1.0);
+        static float s_pickup = 1.0f;
+        s_pickup = static_cast<float>(g < 1 ? 1 : g > 4 ? 4 : g);
+        if (s_pickup > 1.0f) {
+            NXLOG_I("xc3", "pickup distance: x%.2f", s_pickup);
+            nxrt::hook_add_mid(g_main_base + 0xbfdb74, [](Ctx* c, uint64_t, void*) -> int {
+                const float own = c->v[0].f[0];
+                if (own > 0.0f && own < 500.0f) c->v[0].f[0] = own * s_pickup;
+                static std::atomic<int> lines{0};
+                if (lines.fetch_add(1) < 3) NXLOG_I("xc3", "pickup distance: the game's %.1f m, handed on as %.1f m", own, c->v[0].f[0]);
+                return 0;
+            });
+        }
+    }
+
     // Ultrawide ([xc3] aspect = 21:9; default 16:9, nothing is changed). XC3 draws a 16:9 picture into 16:9 targets.
     // The picture is made anamorphic instead of wider: the renderer's view aspect (0x7100fcd1a8, width / height of
     // the 16:9 viewport, about to be stored at render view + 0x5f0) and the screen width the game camera and the

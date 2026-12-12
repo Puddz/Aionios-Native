@@ -33,6 +33,12 @@ entryhook 7101022160   # grass cells in range, layers of kind 1 and 2 (s0 = rang
 entryhook 7101022d00   # the same for layers of kind 3 (the ones in mode 0 replace s0 with a fixed 50 m)
 entryhook 7101023840   # the same for dense layers with a range of 40 m or more
 
+# Pickup draw distance ([xc3] pickup_distance). A collectable or dropped item on the field is a mote of light until
+# the party is within 30 m of it (DropItem.bin +0x24), then its item model fades in. The item's update routine
+# (0x7100bfd5a0) loads that range into s0 just before this address; xc3_boot.cpp scales it there (1 = the game's
+# own range, nothing is hooked).
+midhook 7100bfdb74     # the item's show range is in s0, before it is compared with the distance to the party
+
 # The standalone Heroes' Vault ([xc3] vault, xc3/src/xc3_vault.cpp). Nothing is hooked unless that setting is on.
 entryhook 7100001280   # the app creates the game (x0 = app; start mode at app+0x670)
 entryhook 710027c040   # start a Vault mission (x0 = the Vault component, x1 = {u32 mission, u32 0})

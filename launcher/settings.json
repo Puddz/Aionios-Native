@@ -111,6 +111,17 @@
       ]
     },
     {
+      "id": "pickup_distance", "label": "Pickup draw distance", "group": "Display", "in": "main", "key": "xc3/pickup_distance", "default": "1",
+      "help": "Collectables and dropped items on the field are a mote of light from afar and turn into the item itself up close (within 30 m in the game). This shows the item itself from further away. Takes effect on the next start.",
+      "choices": [
+        { "value": "1", "label": "Default" },
+        { "value": "1.5", "label": "1.5x" },
+        { "value": "2", "label": "2x" },
+        { "value": "3", "label": "3x" },
+        { "value": "4", "label": "4x" }
+      ]
+    },
+    {
       "id": "aspect", "label": "Ultrawide", "group": "Display", "in": "main", "key": "xc3/aspect", "default": "16:9",
       "help": "For 21:9 and 32:9 monitors: the game shows more of the world at the sides instead of bars. The HUD keeps its 16:9 shape in the middle of the screen (see Ultrawide HUD). Takes effect on the next start.",
       "choices": [
