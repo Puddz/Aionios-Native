@@ -3,8 +3,8 @@
 // [audio] device (the default device unless it names another one).
 // The engine, a mastering voice and one source voice are created in open(); write() copies the caller's frames into a small pool
 // of buffers and submits them; the voice callback (OnBufferEnd, on XAudio2's audio thread) returns the buffer to the pool. When the
-// device already holds kMaxQueued buffers, or the pool is empty, write() drops the rest and reports how many frames it accepted, so
-// the caller never blocks. The voice callback also counts underruns (OnVoiceProcessingPassStart with nothing queued). The source
+// device already holds kMaxQueued buffers, write() waits up to kRoomWait for one to finish; if none does, or the pool is empty, it
+// drops the rest and reports how many frames it accepted. The voice callback also counts underruns (OnVoiceProcessingPassStart with nothing queued). The source
 // voice carries the process master volume ([audio] volume), re-applied whenever it changes.
 #include <windows.h>
 #include <objbase.h>
@@ -35,7 +35,8 @@ namespace {
 // the voice, so the pool holds far more buffers than the queue normally needs.
 constexpr uint32_t kSlots = 64;          // buffers in the pool
 constexpr uint32_t kSlotFrames = 1024;   // frames per buffer (about 21 ms at 48 kHz)
-constexpr UINT32 kMaxQueued = 60;        // beyond this many queued buffers write() drops the new frames (below XAUDIO2_MAX_QUEUED_BUFFERS)
+constexpr UINT32 kMaxQueued = 60;        // beyond this many queued buffers write() waits for room (below XAUDIO2_MAX_QUEUED_BUFFERS)
+constexpr std::chrono::milliseconds kRoomWait{50};   // how long write() waits for that room before it drops the rest
 
 // KSDATAFORMAT_SUBTYPE_PCM (ksmedia.h), spelled out so the link needs no ksguid.lib.
 constexpr GUID kSubtypePcm = {0x00000001, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
@@ -312,8 +313,14 @@ uint32_t XAudio2Sink::submit(const int16_t* pcm, uint32_t frames) {
             // (1.9 million frames in one night), which broke the player's A/V sync and stopped it from fetching video
             // frames. Wait for room instead - a few milliseconds buys a continuous timeline, and the guest's own thread
             // is the one waiting, which is what audout's pacing expects.
+            // The wait is measured in time, not in sleeps: it was five sleep_for(1 ms), which is about 8 ms once the
+            // Windows timer runs at 1 ms or finer (the game asks for that itself, sched.cpp), and so shorter than one
+            // queued buffer (10 ms from audout, up to kSlotFrames = 21 ms). Room appears once per buffer played, so every
+            // second write still dropped (measured 2026-12-12: 65,280 of 96,000 frames accepted). kRoomWait covers two
+            // of the longest buffers; a device that stops consuming altogether still ends the wait and drops.
             bool room = false;
-            for (int ms = 0; ms < 5 && accepted < frames; ++ms) {
+            const auto deadline = std::chrono::steady_clock::now() + kRoomWait;
+            while (std::chrono::steady_clock::now() < deadline) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 source_->GetState(&state);
                 if (state.BuffersQueued < kMaxQueued) { room = true; break; }

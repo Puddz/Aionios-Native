@@ -548,3 +548,8 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   - `runtime/src/gfx/nvn/nvn_shaders.cpp` (`dump_missing_block`): a block an earlier run already dumped gets no second row in `manifest.tsv`.
   - Why: every run asked for the blocks `5f722ce1044057c7` and `be38679c314933f6`, the translator refused them, and the dump folder gained two rows per run; past 100 rows the setup log ended with "shaders: translation failed".
   - Checked headless: both translate and pass `spirv-val`; a run no longer logs `no translated shader`; with Vulkan validation on, a Vault run and a field run report nothing about them, 0 traps. Not checked: their output. The one traced field frame dispatched another compute shader, not these.
+- **2026-12-12 (XC3 NS2 fork: a full audio queue waits long enough for room):**
+  - `runtime/src/services/audio_xaudio2.cpp` (`submit`): with 60 buffers queued, the wait for room is 50 ms of clock time (`kRoomWait`) in place of five `sleep_for(1 ms)`.
+  - `runtime/tests/test_svc_xaudio2.cpp`: comment only.
+  - Why: five sleeps are about 8 ms once the Windows timer runs at 1 ms or finer, which the game asks for itself. That is shorter than one queued buffer (10 to 21 ms), so every second write to a full queue still dropped its frames. `svc_xaudio2.xaudio2_overfill_drops_and_does_not_crash` showed it on a PC whose timer was at 0.5 ms: 65,280 of 96,000 frames accepted.
+  - Checked: that test and the other 935 pass on that PC. Not checked: a film in the game with the queue full, so no drop was seen or heard in play before or after.

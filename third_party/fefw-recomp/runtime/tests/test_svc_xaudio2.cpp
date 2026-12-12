@@ -72,8 +72,9 @@ NXTEST(xaudio2_overfill_drops_and_does_not_crash) {
     fill_sine(piece, kPieceFrames, 2, phase);
     uint64_t offered = 0, accepted = 0;
     // 200 x 10 ms = 2 s offered faster than real time. Until 2026-11-21 the queue limit (about 12 buffers) dropped the
-    // rest, which cost 1.9M frames and A/V drift on a long film; submit() now waits up to 5 ms for room instead
-    // (audio_xaudio2.cpp, kMaxQueued). So nothing is dropped - and this write blocks for about the audio's own length.
+    // rest, which cost 1.9M frames and A/V drift on a long film; submit() now waits for room instead (audio_xaudio2.cpp,
+    // kRoomWait). So nothing is dropped - and this write blocks for about the audio's own length. The wait was five
+    // 1 ms sleeps until 2026-12-12, and this test then failed wherever the Windows timer ran at 1 ms or finer.
     for (int i = 0; i < 200; i++) {
         accepted += s->write(piece.data(), kPieceFrames);
         offered += kPieceFrames;
