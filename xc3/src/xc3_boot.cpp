@@ -1633,6 +1633,33 @@ int main(int argc, char **argv) {
         }
     }
 
+    // Grass draw distance (xc3/sites/sites-main.txt): [xc3] grass_distance = a multiplier on how far from the camera
+    // the map's grass is planted, 1..4 (default 1: the game's own, nothing is hooked). The game plants grass in square
+    // cells around the camera, one layer of the map per frame; 0x710101ed40 hands each layer's range in metres (s0)
+    // to one of three routines, hooked at their entry. Measured on Yzana Plains with 4: the 20 m layer reached 85 m
+    // (318 -> 2280 plants) and the three 25 m layers 105 m (40 -> 216 plants each), from a cell pool of 2.9 MB that
+    // was under half used. Layers of kind 3 in mode 0 (the densest ground cover) are not changed: the game replaces
+    // their range with a fixed 50 m after the hook, and doubling that cost 16 fps in the same spot for nothing to see.
+    // The cell bitmap holds 65536 cells a layer, (2 * range / cell + 1) squared: 4 x 25 m over 20 m cells is 121.
+    {
+        const double g = nxrt::config_get_double("xc3", "grass_distance", 1.0);
+        static float s_grass = 1.0f;
+        s_grass = static_cast<float>(g < 1 ? 1 : g > 4 ? 4 : g);
+        if (s_grass > 1.0f) {
+            NXLOG_I("xc3", "grass distance: x%.2f", s_grass);
+            for (const uint32_t off : {0x1022160u, 0x1022d00u, 0x1023840u})
+                nxrt::hook_add_entry(g_main_base + off, [](Ctx* c, uint64_t addr, void*) -> int {
+                    const float own = c->v[0].f[0];
+                    if (own > 0.0f && own < 500.0f) c->v[0].f[0] = own * s_grass;
+                    static std::atomic<int> lines{0};
+                    if (lines.fetch_add(1) < 10)
+                        NXLOG_I("xc3", "grass distance at 0x%llx: layer %d, the game's %.1f m, handed on as %.1f m", static_cast<unsigned long long>(addr),
+                                static_cast<int>(c->x[2]), own, c->v[0].f[0]);
+                    return 0;
+                });
+        }
+    }
+
     // Ultrawide ([xc3] aspect = 21:9; default 16:9, nothing is changed). XC3 draws a 16:9 picture into 16:9 targets.
     // The picture is made anamorphic instead of wider: the renderer's view aspect (0x7100fcd1a8, width / height of
     // the 16:9 viewport, about to be stored at render view + 0x5f0) and the screen width the game camera and the

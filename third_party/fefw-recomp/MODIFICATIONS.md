@@ -553,3 +553,7 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   - `runtime/tests/test_svc_xaudio2.cpp`: comment only.
   - Why: five sleeps are about 8 ms once the Windows timer runs at 1 ms or finer, which the game asks for itself. That is shorter than one queued buffer (10 to 21 ms), so every second write to a full queue still dropped its frames. `svc_xaudio2.xaudio2_overfill_drops_and_does_not_crash` showed it on a PC whose timer was at 0.5 ms: 65,280 of 96,000 frames accepted.
   - Checked: that test and the other 935 pass on that PC. Not checked: a film in the game with the queue full, so no drop was seen or heard in play before or after.
+- **2026-12-12 (XC3 NS2 fork: the menu offers the grass draw distance):**
+  - `runtime/src/gfx/play/play_ui.cpp`: a `card_ini_choice` for `[xc3] grass_distance` (Default, 1.5x, 2x, 3x, 4x) after Field of view, the same key and choices as the launcher's list.
+  - Why: the launcher and the menu show the same options.
+  - Checked: it compiles. Not checked: the card on screen, a headless run draws no menu.

@@ -411,6 +411,48 @@
       "group": "Display"
     },
     {
+      "id": "grass_distance",
+      "label": "Grass draw distance",
+      "help": "Plants the grass and small plants of the field further from the camera, so less of it appears right in front of the party (the game's own reach is 20 to 25 m). The densest ground cover already reaches 50 m and is not changed. Higher values cost some CPU time. Takes effect on the next start.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "Default",
+          "set": {
+            "xc3/grass_distance": "1"
+          }
+        },
+        {
+          "label": "1.5x",
+          "set": {
+            "xc3/grass_distance": "1.5"
+          }
+        },
+        {
+          "label": "2x",
+          "set": {
+            "xc3/grass_distance": "2"
+          }
+        },
+        {
+          "label": "3x",
+          "set": {
+            "xc3/grass_distance": "3"
+          }
+        },
+        {
+          "label": "4x",
+          "set": {
+            "xc3/grass_distance": "4"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/grass_distance": "1"
+      },
+      "group": "Display"
+    },
+    {
       "id": "aspect",
       "label": "Ultrawide",
       "help": "For 21:9 and 32:9 monitors: the game shows more of the world at the sides instead of bars. The HUD keeps its 16:9 shape in the middle of the screen (see Ultrawide HUD). Takes effect on the next start.",

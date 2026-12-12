@@ -962,7 +962,7 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
         }
     }
 
-    {   // [xc3] aspect, hud and fov: read by the game's own hooks at start-up (xc3_boot), the same keys the launcher writes
+    {   // [xc3] aspect, hud, fov and grass_distance: read by the game's own hooks at start-up (xc3_boot), the same keys the launcher writes
         static constexpr const char* kAspect[] = {"16:9", "21:9", "32:9"};
         static constexpr const char* kAspectZh[] = {"关闭 (16:9)", "21:9", "32:9"};
         static constexpr const char* kAspectEn[] = {"Off (16:9)", "21:9", "32:9"};
@@ -984,6 +984,13 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
                         "让 3D 镜头看得更广；过场动画也会变广。默认为游戏原本的视野。重启后生效。",
                         "Shows more of the world around the party. Cutscenes get wider too. Default is the game's own view. Takes effect after a restart.",
                         "xc3", "fov", "0", kFov, kFovZh, kFovEn, 5);
+        static constexpr const char* kGrass[] = {"1", "1.5", "2", "3", "4"};
+        static constexpr const char* kGrassZh[] = {"默认", "1.5 倍", "2 倍", "3 倍", "4 倍"};
+        static constexpr const char* kGrassEn[] = {"Default", "1.5x", "2x", "3x", "4x"};
+        card_ini_choice(p, "grass", "草丛显示距离", "Grass draw distance",
+                        "让原野上的草和小型植物在更远处就出现（游戏原本为 20 至 25 米）。数值越高越占用 CPU。重启后生效。",
+                        "Plants the grass and small plants of the field further from the camera (the game's own reach is 20 to 25 m). Higher values cost some CPU time. Takes effect after a restart.",
+                        "xc3", "grass_distance", "1", kGrass, kGrassZh, kGrassEn, 5);
     }
 
     int wmode = window_mode_index(d.window_mode);
