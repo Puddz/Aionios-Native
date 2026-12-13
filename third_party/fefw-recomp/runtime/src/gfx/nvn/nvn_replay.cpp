@@ -41,6 +41,7 @@
 #include "nvn_mask_clear.h"
 #include "nvn_gpu_internal.h"
 #include "nvn_tess_gen.h"
+#include "nvn_texture_layout.h"
 #include "nxrt/lowlat.h"
 #include "extras/hdr_live.h"
 #include "extras/hdr_nvn.h"
@@ -1253,6 +1254,79 @@ void flush_rt_cpu_readback() {
     g_rt_cpu_readback.clear();
 }
 
+// A whole small texture the game reads from its pool memory after the GPU wrote it, with no NVN call in between
+// (nvnTextureReadTexels, InvalidateTexels and CopyTextureToBuffer are all unused): one created with the IMAGE flag alone, so not
+// a render target of the frame (those carry COMPRESSIBLE), in memory the CPU can read. Xenoblade 3 makes exactly one, the
+// 320x180 RGBA8 picture of a save file, when the menu opens; it then converts those bytes to the RGB of the .tmb file. Without
+// the copy it reads whatever the pool held: a black thumbnail.
+constexpr uint64_t kImgRbMaxBytes = 1u << 20;
+std::vector<be::Ref<Texture>> g_img_cpu_readback;
+
+void note_img_cpu_readback(Texture* t) {
+    if (!t || t->b.flags != NVN_TEXTURE_FLAGS_IMAGE) return;       // the cheap test first: nearly every texture leaves here
+    if (!t->mem || t->overflow || !t->block_linear || !t->fmt || t->fmt->aspect != kAspectColor || t->fmt->compressed) return;
+    if (t->levels != 1 || t->layers != 1 || t->b.depth > 1 || !t->storage_size || t->storage_size > kImgRbMaxBytes) return;
+    if (tex_vk_format(t) != t->fmt->vk || tex_aspect(t) != VK_IMAGE_ASPECT_COLOR_BIT) return;
+    for (const auto& r : g_img_cpu_readback)
+        if (r.get() == t) return;
+    g_img_cpu_readback.push_back(be::Ref<Texture>::share(t));
+}
+
+void flush_img_cpu_readback() {
+    if (g_img_cpu_readback.empty() || !F) return;
+    end_pass();
+    bool any = false;
+    static std::atomic<int> s_logged{0};
+    for (const auto& ref : g_img_cpu_readback) {
+        Texture* t = ref.get();
+        // No test of t->destroyed: the game finalizes the texture right after the draw, before this thread replays it, and reads the
+        // pool memory, which outlives the texture, once the GPU is done.
+        if (!t || !t->mem || !tex_copy_source_ok(t)) continue;
+        // drawn at the render scale like any target: the game's bytes are the NVN size, so the image goes back to it (blitted, for good)
+        if (tex_scale(t) != 1.0f) tex_rescale(t, *F, 1.0f, "read back by the CPU");
+        if (tex_scale(t) != 1.0f || tex_vk_format(t) != t->fmt->vk) continue;
+        const VkImage img = tex_image(t);
+        const be::TexLayout L = be::compute_texture_layout(t->b);
+        if (!img || !L.valid || !L.block_linear || L.levels != 1 || !L.layout.linear_size || L.layout.linear_size > kImgRbMaxBytes) continue;
+        const tegra::LevelLayout& lv = L.layout.levels[0];
+        const VkExtent3D e = tex_image_extent(t, 0);
+        if (e.width != lv.width || e.height != lv.height) continue;
+        auto rb = std::make_shared<gfx::Buffer>();
+        if (device().create_buffer(L.layout.linear_size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, gfx::MemoryUse::Readback, rb.get(),
+                                   "nvn image readback") != VK_SUCCESS)
+            continue;
+        const VkImageLayout prev = tex_layout(t);
+        tex_transition(t, *F, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        VkBufferImageCopy c = {};
+        c.bufferOffset = lv.linear_offset;
+        c.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        c.imageExtent = {lv.width, lv.height, 1};
+        vkCmdCopyImageToBuffer(F->cb, img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, rb->buffer, 1, &c);
+        if (prev != VK_IMAGE_LAYOUT_UNDEFINED) tex_transition(t, *F, prev);
+        any = true;
+        uint8_t* const mem = t->mem;
+        defer_destroy([ref, rb, L, mem]() {                         // runs once the submission is done on the GPU
+            if (rb->mapped && !ref->cpu_dirty.load()) {
+                device().invalidate_buffer(*rb);
+                tegra::tile(L.desc, L.layout, static_cast<const uint8_t*>(rb->mapped), mem);
+                if (s_logged.fetch_add(1) < 4)
+                    NXLOG_I(kTag, "img_cpu_readback: texture %u (%s %dx%d, %llu B) -> pool 0x%llx", ref->id,
+                            ref->fmt && ref->fmt->name ? ref->fmt->name : "?", ref->b.width, ref->b.height,
+                            static_cast<unsigned long long>(L.layout.linear_size),
+                            static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(mem)));
+            }
+            device().destroy_buffer(*rb);
+        });
+    }
+    if (any) {
+        VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+        mb.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        mb.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+        vkCmdPipelineBarrier(F->cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &mb, 0, nullptr, 0, nullptr);
+    }
+    g_img_cpu_readback.clear();
+}
+
 // Starts a pass on the current render targets if none is open for them. False when there is nothing to render to. `writes`: the program
 // writes images or buffers, so a draw without render targets still has an effect; it gets a pass without attachments over its viewports
 // (Fortune's Weave's SSAO deinterleaves depth and stores its occlusion into 2D arrays from such draws).
@@ -1330,6 +1404,7 @@ bool ensure_pass(bool depth_ro = false, bool writes = false, bool depth_general 
         tex_transition(t, *F, cl);
         tex_mark_gpu_written(t);
         note_rt_cpu_readback(t, P.color[i].level, P.color[i].layer);
+        note_img_cpu_readback(t);
         VkImageView v = tex_attachment_view(t, P.color[i].level, P.color[i].layer, P.color[i].layers, P.color[i].view_format, int_outputs_wanted());
         if (!v) continue;
         colors[i].imageView = v;
@@ -2643,6 +2718,7 @@ void prepare_textures(const ProgLayout& pl) {
         tex_ensure_current(t, *F);
         tex_transition(t, *F, VK_IMAGE_LAYOUT_GENERAL);
         tex_mark_gpu_written(t);
+        note_img_cpu_readback(t);
     }
     gstamp("uploads/layouts");
 }
@@ -6757,6 +6833,7 @@ bool try_bypass_upscaled_output_compute(const ShaderInfo& cs, const ProgLayout& 
     tex_transition(src, *F, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     tex_transition(dst, *F, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     tex_mark_gpu_written(dst);
+    note_img_cpu_readback(dst);
     const VkExtent3D de = tex_image_extent(dst, 0);
     if (se.width == de.width && se.height == de.height && tex_vk_format(src) == tex_vk_format(dst)) {
         VkImageCopy c = {};
@@ -8762,6 +8839,7 @@ void replay_begin_submit(Frame& f) {
     g_wm_last_addr = g_wm_last_size = 0;
     g_pending_reports.clear();
     g_rt_cpu_readback.clear();
+    g_img_cpu_readback.clear();
     g_pending_rep_lo = UINT64_MAX;
     g_pending_rep_hi = 0;
     g_key_dummy_binding = 0;
@@ -8918,6 +8996,7 @@ void replay_end_submit(Frame& f) {
     flush_pending_reports();
     end_pass();
     flush_rt_cpu_readback();
+    flush_img_cpu_readback();
     if (mirror_capture_on()) mirror_capture_end(F->cb);   // GPU writes in the copies back to the pools before the serial signals
     mirror_end_submit();
     if ((f.serial & 127) == 0 && !g_fb_clone.empty()) fb_sweep(f.serial);
@@ -8962,6 +9041,7 @@ void replay_abort_submit() {
     g_wm_last_addr = g_wm_last_size = 0;
     g_pending_reports.clear();
     g_rt_cpu_readback.clear();
+    g_img_cpu_readback.clear();
     g_pending_rep_lo = UINT64_MAX;
     g_pending_rep_hi = 0;
     g_vb_dirty_mask = 0xFFFF;
@@ -9007,6 +9087,7 @@ void replay_shutdown() {
     P = Pass();
     g_pending.clear();
     g_rt_cpu_readback.clear();
+    g_img_cpu_readback.clear();
     if (g_rt_rb_buf) { device().destroy_buffer(g_rt_rb_buf); g_rt_rb_buf = gfx::Buffer(); }
     g_rt_rb_cursor = 0;
     out_reset();
