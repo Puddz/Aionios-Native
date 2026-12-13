@@ -65,6 +65,7 @@ struct Job {
     uint64_t digest = 0;
     int state = 0;                          // 0 queued, 1 building, 2 done, 3 taken over by a draw (the worker skips it)
     bool in_queue = false, promoted = false;
+    bool guessed = false;                   // a stream-out key made up from a program's vertex shader (guess_xfb): recorded when a draw takes it
     VkPipeline pipe = VK_NULL_HANDLE;
     std::shared_ptr<PipeUpgrade> up;        // a draw linked the key from parts meanwhile: the whole pipeline goes here and replaces that one
 };
@@ -81,6 +82,18 @@ std::unordered_set<uint64_t> g_digests;                      // recorded keys
 std::deque<std::shared_ptr<Job>> g_queue;                    // a job can sit in it twice (moved ahead): the second visit skips it
 std::unordered_map<uint64_t, std::vector<std::shared_ptr<Job>>> g_jobs;   // by digest; a job leaves when a draw takes it or takes it over
 std::deque<std::function<void()>> g_async;                   // whole pipelines a skipped draw waits for: ahead of the key file's
+// Stream-out (transform feedback) keys hold the vertex shader and the state of the draw, nothing of the other stages (build_key). A game
+// captures a model once and draws the result from then on, so that draw can neither be skipped nor wait 300 ms for the driver; but the state
+// is the same for every such shader of a game (Xenoblade 3: one shape for 16 vertex shaders). Each distinct state met is kept here, with the
+// inputs and outputs of the shader it came with: a program whose vertex shader has the same ones gets the key built when it is set.
+struct XfbShape {
+    uint8_t rest[kRestBytes];
+    uint64_t vs = 0;
+    std::string io;                         // empty: not read yet; "-": the shader is not in the cache
+};
+std::vector<XfbShape> g_xfb_shapes;
+std::unordered_set<uint64_t> g_guess_tried;                  // vertex shaders guess_xfb looked at
+uint64_t g_guessed = 0, g_guess_taken = 0;
 std::vector<std::thread> g_workers;
 std::thread g_saver;
 PrewarmStats g_stats;
@@ -112,6 +125,36 @@ uint64_t digest_of(const Rec& r) {
     for (int k = 0; k < 8; ++k) mix(static_cast<uint8_t>(r.uint_samplers >> (8 * k)));
     for (size_t i = 0; i < kRestBytes; ++i) mix(r.rest[i]);
     return d;
+}
+
+void note_xfb_shape_locked(const Rec& r) {
+    if (r.h[1] || r.h[2] || g_xfb_shapes.size() >= 16) return;
+    GraphicsKey k;
+    std::memset(&k, 0, sizeof k);
+    std::memcpy(reinterpret_cast<uint8_t*>(&k) + kStageBytes, r.rest, kRestBytes);
+    if (!k.xfb) return;
+    for (const XfbShape& s : g_xfb_shapes)
+        if (std::memcmp(s.rest, r.rest, kRestBytes) == 0) return;
+    XfbShape s;
+    std::memcpy(s.rest, r.rest, kRestBytes);
+    s.vs = r.h[0];
+    g_xfb_shapes.push_back(std::move(s));
+}
+
+// What a vertex shader reads and writes, as text: two shaders with the same text take the same vertex attributes and capture the same outputs.
+std::string io_text(const ShaderInfo* s) {
+    std::string o;
+    auto add = [&o](const std::vector<ShaderIo>& v) {
+        for (const ShaderIo& x : v) {
+            char b[64];
+            std::snprintf(b, sizeof b, "%u.%u.%d.%u.%u,", x.location, x.component, static_cast<int>(x.type), x.components, x.array);
+            o += b;
+        }
+        o += '|';
+    };
+    add(s->refl.inputs);
+    add(s->refl.outputs);
+    return o;
 }
 
 // The record of a key; false when it cannot be recorded (tessellation or no shader hash).
@@ -179,6 +222,7 @@ void load_file() {
         for (uint64_t h : r.h)
             if (h) g_by_any.emplace(h, g_recs.size());
         g_recs.push_back(r);
+        note_xfb_shape_locked(r);
     }
     g_stats.loaded = g_recs.size();
 }
@@ -363,7 +407,60 @@ void prewarm_record(const GraphicsKey& key) {
     g_rec_jobs.push_back(nullptr);                              // built or linked at its draw this session
     ++g_stats.recorded;
     append_record(r);
+    note_xfb_shape_locked(r);
 }
+
+namespace {
+// A program was set: when its vertex shader reads and writes what the shader of a known stream-out key does, that key with this shader is
+// queued first in line. A wrong guess costs one background build; a right one is in before the capture draw asks (prewarm_take), which is
+// when it is written to the key file. Game thread; takes g_mu in pieces, the shader cache outside it.
+void guess_xfb(const ShaderInfo* vs) {
+    if (!vs) return;
+    const uint64_t vh = parse_hash(vs->hash);
+    std::vector<XfbShape> shapes;
+    {
+        std::lock_guard<std::mutex> lk(g_mu);
+        if (!g_enabled || g_stop || !vh || g_xfb_shapes.empty() || g_workers.empty() || !g_guess_tried.insert(vh).second) return;
+        shapes = g_xfb_shapes;
+    }
+    const std::string io = io_text(vs);
+    std::vector<Rec> fit;
+    for (XfbShape& s : shapes) {
+        if (s.io.empty()) {
+            const ShaderInfo* of = shader_cache().is_open() ? shader_cache().load_stub(hex16(s.vs)) : nullptr;
+            s.io = of ? io_text(of) : "-";
+        }
+        if (s.io != io || s.vs == vh) continue;
+        Rec r;
+        std::memset(&r, 0, sizeof r);
+        r.h[0] = vh;
+        std::memcpy(r.rest, s.rest, kRestBytes);
+        fit.push_back(r);
+    }
+    size_t queued = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_mu);
+        for (size_t i = 0; i < shapes.size() && i < g_xfb_shapes.size(); ++i)
+            if (g_xfb_shapes[i].io.empty()) g_xfb_shapes[i].io = shapes[i].io;
+        for (const Rec& r : fit) {
+            const uint64_t d = digest_of(r);
+            if (g_digests.count(d) || g_jobs.count(d)) continue;         // recorded (built from boot or at its draw) or guessed already
+            auto j = std::make_shared<Job>();
+            j->rec = r;
+            j->digest = d;
+            j->guessed = true;
+            j->in_queue = true;
+            g_jobs[d].push_back(j);
+            g_queue.push_front(j);
+            ++g_guessed;
+            ++queued;
+        }
+    }
+    if (!queued) return;
+    g_cv.notify_all();
+    NXLOG_D(kTag, "stream-out pipeline of vertex shader %s queued ahead of its draw (it reads and writes what a known stream-out shader does)", vs->hash.c_str());
+}
+}  // namespace
 
 std::shared_ptr<PipeUpgrade> prewarm_build_async(const GraphicsKey& key, const ProgLayout& layout) {
     prewarm_init();
@@ -388,6 +485,7 @@ std::shared_ptr<PipeUpgrade> prewarm_build_async(const GraphicsKey& key, const P
 size_t prewarm_program(const ShaderInfo* const stages[6]) {
     if (!stages || stages[3] || stages[4]) return 0;            // tessellated programs are not recorded
     prewarm_init();
+    guess_xfb(stages[0]);
     std::vector<Rec> ahead;
     {
         std::lock_guard<std::mutex> lk(g_mu);
@@ -438,6 +536,15 @@ bool prewarm_take(const GraphicsKey& key, VkPipeline* out, const std::function<b
             *out = j->pipe;
             j->pipe = VK_NULL_HANDLE;
             ++g_stats.taken;
+            if (j->guessed && g_recs.size() < kMaxRecords && g_digests.insert(j->digest).second) {   // the guess was right: from now on it is built from boot
+                g_recs.push_back(j->rec);
+                g_rec_jobs.push_back(nullptr);
+                ++g_stats.recorded;
+                ++g_guess_taken;
+                append_record(j->rec);
+                NXLOG_I(kTag, "stream-out pipeline of vertex shader %s was ready for its draw (%llu of %llu queued ahead were used so far)", hex16(j->rec.h[0]).c_str(),
+                        static_cast<unsigned long long>(g_guess_taken), static_cast<unsigned long long>(g_guessed));
+            }
             return true;
         }
         if (j->state == 3) return false;
@@ -511,6 +618,9 @@ void prewarm_shutdown() {
     g_rec_jobs.clear();
     g_by_any.clear();
     g_digests.clear();
+    g_xfb_shapes.clear();
+    g_guess_tried.clear();
+    g_guessed = g_guess_taken = 0;
 }
 
 PrewarmStats prewarm_stats() {
