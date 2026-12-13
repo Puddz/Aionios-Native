@@ -561,3 +561,7 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   - `runtime/src/gfx/play/play_ui.cpp`: a `card_ini_choice` for `[xc3] pickup_distance` (Default, 1.5x, 2x, 3x, 4x) after Grass draw distance, the same key and choices as the launcher's list.
   - Why: the launcher and the menu show the same options.
   - Checked: it compiles. Not checked: the card on screen, a headless run draws no menu.
+- **2026-12-13 (XC3 NS2 fork: grass and pickup draw distance apply in the running game):**
+  - `runtime/src/gfx/play/play_ui.cpp`: the two `card_ini_choice` cards for `[xc3] grass_distance` and `[xc3] pickup_distance` pass `restart = false` and say "Applies live" instead of "Takes effect after a restart".
+  - Why: the game's hooks (`xc3/src/xc3_boot.cpp`) now read the two keys again four times a second, and `config_write` already sets the value in the running configuration.
+  - Checked: it compiles; headless, with the values switched between 1 and 4 every 15 s, the log follows each switch and a pickup changes between mote and item and back. Not checked: the cards on screen, a headless run draws no menu.

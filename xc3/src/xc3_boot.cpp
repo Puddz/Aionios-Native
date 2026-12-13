@@ -1634,54 +1634,61 @@ int main(int argc, char **argv) {
     }
 
     // Grass draw distance (xc3/sites/sites-main.txt): [xc3] grass_distance = a multiplier on how far from the camera
-    // the map's grass is planted, 1..4 (default 1: the game's own, nothing is hooked). The game plants grass in square
+    // the map's grass is planted, 1..4 (default 1: the game's own, handed on untouched). The game plants grass in square
     // cells around the camera, one layer of the map per frame; 0x710101ed40 hands each layer's range in metres (s0)
     // to one of three routines, hooked at their entry. Measured on Yzana Plains with 4: the 20 m layer reached 85 m
     // (318 -> 2280 plants) and the three 25 m layers 105 m (40 -> 216 plants each), from a cell pool of 2.9 MB that
     // was under half used. Layers of kind 3 in mode 0 (the densest ground cover) are not changed: the game replaces
     // their range with a fixed 50 m after the hook, and doubling that cost 16 fps in the same spot for nothing to see.
     // The cell bitmap holds 65536 cells a layer, (2 * range / cell + 1) squared: 4 x 25 m over 20 m cells is 121.
-    {
-        const double g = nxrt::config_get_double("xc3", "grass_distance", 1.0);
-        static float s_grass = 1.0f;
-        s_grass = static_cast<float>(g < 1 ? 1 : g > 4 ? 4 : g);
-        if (s_grass > 1.0f) {
-            NXLOG_I("xc3", "grass distance: x%.2f", s_grass);
-            for (const uint32_t off : {0x1022160u, 0x1022d00u, 0x1023840u})
-                nxrt::hook_add_entry(g_main_base + off, [](Ctx* c, uint64_t addr, void*) -> int {
-                    const float own = c->v[0].f[0];
-                    if (own > 0.0f && own < 500.0f) c->v[0].f[0] = own * s_grass;
-                    static std::atomic<int> lines{0};
-                    if (lines.fetch_add(1) < 10)
-                        NXLOG_I("xc3", "grass distance at 0x%llx: layer %d, the game's %.1f m, handed on as %.1f m", static_cast<unsigned long long>(addr),
-                                static_cast<int>(c->x[2]), own, c->v[0].f[0]);
-                    return 0;
-                });
+    //
+    // Both distances are read again four times a second, so a change in the F1 menu shows in the running game. The
+    // hooks are always there; at 1 they hand the game's own value on untouched.
+    static const auto live_mul = [](const char* key, const char* name, std::atomic<float>& cur, std::atomic<int64_t>& next) -> float {
+        const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (now >= next.load(std::memory_order_relaxed)) {
+            next.store(now + 250, std::memory_order_relaxed);
+            double g = nxrt::config_get_double("xc3", key, 1.0);
+            const float v = static_cast<float>(g >= 1 ? (g > 4 ? 4 : g) : 1);          // also 1 for a value that is not a number
+            if (cur.exchange(v, std::memory_order_relaxed) != v) NXLOG_I("xc3", "%s distance: x%.2f", name, v);
         }
+        return cur.load(std::memory_order_relaxed);
+    };
+    {
+        static std::atomic<float> s_grass{1.0f};
+        static std::atomic<int64_t> s_grass_next{0};
+        for (const uint32_t off : {0x1022160u, 0x1022d00u, 0x1023840u})
+            nxrt::hook_add_entry(g_main_base + off, [](Ctx* c, uint64_t addr, void*) -> int {
+                const float mul = live_mul("grass_distance", "grass", s_grass, s_grass_next);
+                if (mul <= 1.0f) return 0;
+                const float own = c->v[0].f[0];
+                if (own > 0.0f && own < 500.0f) c->v[0].f[0] = own * mul;
+                static std::atomic<int> lines{0};
+                if (lines.fetch_add(1) < 10)
+                    NXLOG_I("xc3", "grass distance at 0x%llx: layer %d, the game's %.1f m, handed on as %.1f m", static_cast<unsigned long long>(addr),
+                            static_cast<int>(c->x[2]), own, c->v[0].f[0]);
+                return 0;
+            });
     }
-
     // Pickup draw distance (xc3/sites/sites-main.txt): [xc3] pickup_distance = a multiplier on the distance at which
     // a collectable or dropped item on the field stops being a mote of light and shows its item model, 1..4
-    // (default 1: the game's own 30 m, nothing is hooked). The item's update routine (0x7100bfd5a0) loads the range
+    // (default 1: the game's own 30 m, handed on untouched). The item's update routine (0x7100bfd5a0) loads the range
     // (DropItem.bin +0x24) into s0 at 0x7100bfdb70 and compares it with the horizontal distance to the party: inside
     // it the model fades in, outside it fades out and only the mote is left. Measured in Everblight Plain with 3:
     // the items between 35 and 87 m, motes at 1, showed their models. Items exist to about 100 m, so 4 covers all.
     {
-        const double g = nxrt::config_get_double("xc3", "pickup_distance", 1.0);
-        static float s_pickup = 1.0f;
-        s_pickup = static_cast<float>(g < 1 ? 1 : g > 4 ? 4 : g);
-        if (s_pickup > 1.0f) {
-            NXLOG_I("xc3", "pickup distance: x%.2f", s_pickup);
-            nxrt::hook_add_mid(g_main_base + 0xbfdb74, [](Ctx* c, uint64_t, void*) -> int {
-                const float own = c->v[0].f[0];
-                if (own > 0.0f && own < 500.0f) c->v[0].f[0] = own * s_pickup;
-                static std::atomic<int> lines{0};
-                if (lines.fetch_add(1) < 3) NXLOG_I("xc3", "pickup distance: the game's %.1f m, handed on as %.1f m", own, c->v[0].f[0]);
-                return 0;
-            });
-        }
+        static std::atomic<float> s_pickup{1.0f};
+        static std::atomic<int64_t> s_pickup_next{0};
+        nxrt::hook_add_mid(g_main_base + 0xbfdb74, [](Ctx* c, uint64_t, void*) -> int {
+            const float mul = live_mul("pickup_distance", "pickup", s_pickup, s_pickup_next);
+            if (mul <= 1.0f) return 0;
+            const float own = c->v[0].f[0];
+            if (own > 0.0f && own < 500.0f) c->v[0].f[0] = own * mul;
+            static std::atomic<int> lines{0};
+            if (lines.fetch_add(1) < 3) NXLOG_I("xc3", "pickup distance: the game's %.1f m, handed on as %.1f m", own, c->v[0].f[0]);
+            return 0;
+        });
     }
-
     // Ultrawide ([xc3] aspect = 21:9; default 16:9, nothing is changed). XC3 draws a 16:9 picture into 16:9 targets.
     // The picture is made anamorphic instead of wider: the renderer's view aspect (0x7100fcd1a8, width / height of
     // the 16:9 viewport, about to be stored at render view + 0x5f0) and the screen width the game camera and the

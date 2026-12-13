@@ -962,7 +962,7 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
         }
     }
 
-    {   // [xc3] aspect, hud, fov, grass_distance and pickup_distance: read by the game's own hooks at start-up (xc3_boot), the same keys the launcher writes
+    {   // [xc3] aspect, hud and fov: read by the game's own hooks at start-up (xc3_boot); grass_distance and pickup_distance: read again while the game runs. The same keys the launcher writes
         static constexpr const char* kAspect[] = {"16:9", "21:9", "32:9"};
         static constexpr const char* kAspectZh[] = {"关闭 (16:9)", "21:9", "32:9"};
         static constexpr const char* kAspectEn[] = {"Off (16:9)", "21:9", "32:9"};
@@ -988,13 +988,13 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
         static constexpr const char* kGrassZh[] = {"默认", "1.5 倍", "2 倍", "3 倍", "4 倍"};
         static constexpr const char* kGrassEn[] = {"Default", "1.5x", "2x", "3x", "4x"};
         card_ini_choice(p, "grass", "草丛显示距离", "Grass draw distance",
-                        "让原野上的草和小型植物在更远处就出现（游戏原本为 20 至 25 米）。数值越高越占用 CPU。重启后生效。",
-                        "Plants the grass and small plants of the field further from the camera (the game's own reach is 20 to 25 m). Higher values cost some CPU time. Takes effect after a restart.",
-                        "xc3", "grass_distance", "1", kGrass, kGrassZh, kGrassEn, 5);
+                        "让原野上的草和小型植物在更远处就出现（游戏原本为 20 至 25 米）。数值越高越占用 CPU。修改后实时生效。",
+                        "Plants the grass and small plants of the field further from the camera (the game's own reach is 20 to 25 m). Higher values cost some CPU time. Applies live.",
+                        "xc3", "grass_distance", "1", kGrass, kGrassZh, kGrassEn, 5, false);
         card_ini_choice(p, "pickup", "拾取物显示距离", "Pickup draw distance",
-                        "原野上的采集物和掉落物在远处只是一个光点，靠近后（游戏原本为 30 米内）才显示为物品。此项让物品在更远处就显示。重启后生效。",
-                        "Collectables and dropped items on the field are a mote of light from afar and turn into the item itself up close (within 30 m in the game). This shows the item itself from further away. Takes effect after a restart.",
-                        "xc3", "pickup_distance", "1", kGrass, kGrassZh, kGrassEn, 5);
+                        "原野上的采集物和掉落物在远处只是一个光点，靠近后（游戏原本为 30 米内）才显示为物品。此项让物品在更远处就显示。修改后实时生效。",
+                        "Collectables and dropped items on the field are a mote of light from afar and turn into the item itself up close (within 30 m in the game). This shows the item itself from further away. Applies live.",
+                        "xc3", "pickup_distance", "1", kGrass, kGrassZh, kGrassEn, 5, false);
     }
 
     int wmode = window_mode_index(d.window_mode);

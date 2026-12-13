@@ -413,7 +413,7 @@
     {
       "id": "grass_distance",
       "label": "Grass draw distance",
-      "help": "Plants the grass and small plants of the field further from the camera, so less of it appears right in front of the party (the game's own reach is 20 to 25 m). The densest ground cover already reaches 50 m and is not changed. Higher values cost some CPU time. Takes effect on the next start.",
+      "help": "Plants the grass and small plants of the field further from the camera, so less of it appears right in front of the party (the game's own reach is 20 to 25 m). The densest ground cover already reaches 50 m and is not changed. Higher values cost some CPU time. Changed in the game's F1 menu, it applies straight away.",
       "in": "main",
       "choices": [
         {
@@ -455,7 +455,7 @@
     {
       "id": "pickup_distance",
       "label": "Pickup draw distance",
-      "help": "Collectables and dropped items on the field are a mote of light from afar and turn into the item itself up close (within 30 m in the game). This shows the item itself from further away. Takes effect on the next start.",
+      "help": "Collectables and dropped items on the field are a mote of light from afar and turn into the item itself up close (within 30 m in the game). This shows the item itself from further away. Changed in the game's F1 menu, it applies straight away.",
       "in": "main",
       "choices": [
         {
