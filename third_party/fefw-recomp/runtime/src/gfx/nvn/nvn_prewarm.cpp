@@ -130,6 +130,9 @@ bool rec_of(const GraphicsKey& key, Rec* r) {
 bool stub_key(const Rec& r, GraphicsKey& k, const ProgLayout*& pl) {
     if (!shader_cache().is_open()) return false;
     std::memset(&k, 0, sizeof k);
+    std::memcpy(reinterpret_cast<uint8_t*>(&k) + kStageBytes, r.rest, kRestBytes);
+    // a stream-out key recorded before those were reduced to the vertex stage: no draw asks for it any more
+    if (k.xfb && (r.h[1] || r.h[2])) return false;
     for (int i = 0; i < 3; ++i) {
         if (!r.h[i]) continue;
         k.stage[i] = shader_cache().load_stub(hex16(r.h[i]));

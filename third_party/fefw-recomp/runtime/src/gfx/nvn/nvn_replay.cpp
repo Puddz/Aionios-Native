@@ -4321,6 +4321,21 @@ bool build_key(GraphicsKey& key, VkPrimitiveTopology topo) {
               key.logic_op, key.write_mask[0], key.blend_enable[0]);
     if (S.color.alpha_test != 0 && S.color.alpha_test != NVN_ALPHA_FUNC_ALWAYS) log_once("alpha-test", "alpha test is enabled by the game: not implemented (needs a shader variant)");
     key.uint_samplers = g_draw_uint_samplers;
+    if (key.xfb) {
+        // A stream-out pipeline runs the vertex stage alone (resolve_stage_modules), so nothing that belongs to the other stages may tell two
+        // keys apart: XC3 draws one stream-out vertex shader under many fragment and geometry shaders, and each pair was a new pipeline the
+        // driver compiled at the draw (150 to 310 ms, 31 times in half an hour of play). begin_draw picks the vertex stage's layout to match.
+        key.stage[1] = key.stage[2] = nullptr;
+        key.color_count = P.ncolor;
+        for (uint32_t i = 0; i < 8; ++i) {
+            if (i >= P.ncolor) key.color_format[i] = 0;
+            key.blend_enable[i] = key.blend_src_rgb[i] = key.blend_dst_rgb[i] = key.blend_src_a[i] = key.blend_dst_a[i] = 0;
+            key.blend_op_rgb[i] = key.blend_op_a[i] = key.write_mask[i] = 0;   // no fragment stage: nothing defined to write
+        }
+        key.logic_op_enable = key.logic_op = 0;
+        key.alpha_to_coverage = key.dual_src = key.no_out = key.sdr_tone_map = 0;
+        key.uint_samplers = 0;
+    }
     return true;
 }
 
@@ -5276,7 +5291,11 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
         g_gen_tcs = nullptr;
     }
     if (g_dirty & (kPipe | kDesc)) {
-        const ShaderInfo* stages[6] = {vs, S.stage[kFragment], S.stage[kGeometry], tcs_now(), S.stage[kTessEval], nullptr};
+        // a stream-out draw runs the vertex stage alone (build_key): its layout holds that stage's descriptors only, so the pipeline is the
+        // same whatever fragment and geometry shader the program carries
+        const bool xfb_draw = g_xfb_active && device().features().transform_feedback && xfb_stride(vs);
+        const ShaderInfo* stages[6] = {vs, xfb_draw ? nullptr : S.stage[kFragment], xfb_draw ? nullptr : S.stage[kGeometry], xfb_draw ? nullptr : tcs_now(),
+                                       xfb_draw ? nullptr : S.stage[kTessEval], nullptr};
         // 1024-entry direct-mapped render-thread cache (layouts live until pipeline_shutdown): avoids mutex + std::map on shader switches
         // Two entries per slot: with one, the few hundred programs of a field frame pushed each other out 180 times a frame, and each
         // of those took the layout mutex and walked the map.
@@ -8633,10 +8652,12 @@ void run_list(const CmdList& list, int depth) {
                     g_xfb_slot_written[g_xfb_cur] = false;
                     g_xfb_active = true;
                     g_xfb_have_counter = false;
+                    g_dirty |= kPipe | kDesc;     // the next draw's pipeline and layout are the stream-out ones
                 } else if (r.op() == Op::EndXfb) {
                     xfb_end_in_pass();
                     g_xfb_active = false;
                     g_xfb_have_counter = false;
+                    g_dirty |= kPipe | kDesc;
                 }
                 break;
             }
