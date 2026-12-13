@@ -1228,6 +1228,16 @@ def cmd_play(a):
         print("error: the game is not built yet: run setup first", flush=True)
         return EXIT_MISSING
     L.logs.mkdir(parents=True, exist_ok=True)
+    # A release unpacked over this folder by hand, with no setup run after it: the build in <data> is still the old
+    # release's, and the game would start with the old runtime. RecompLauncher runs the setup itself after an update
+    # it installs; a copied-over folder (its Developer tools, or no launcher at all) gets it here. Only what the new
+    # release changed is built again. Nothing is downloaded: without the compiler or the .nup this stops and says so.
+    if L.load_state().get("complete") != recipe_key(L):
+        print("this release is newer than the build: building again before the game starts", flush=True)
+        a.game, a.force, a.fetch_zig = None, False, False
+        if cmd_prepare(a) != EXIT_OK:
+            print("error: the game needs a new build for this release: run the setup again", flush=True)
+            return EXIT_MISSING
     # DLSS chosen (in the launcher, or in the F1 page last time) but NVIDIA's DLLs not here yet: fetch them first. On failure
     # the runtime says so in its log and upscales with the built-in temporal upscaler instead.
     if (wants_dlss(L) or wants_framegen(L)) and not dlss_ready(L):

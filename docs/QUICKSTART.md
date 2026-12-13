@@ -13,6 +13,9 @@ compiler is downloaded by the first build (about 100 MB, from ziglang.org). You 
   **Build** and wait (it unpacks about 32 GB, lifts and compiles the game and translates about 23,000 shaders; a
   stopped build continues where it left off), then press **Play**.
 
+A newer release unpacked over the same folder needs no extra step: the next start notices it and builds what
+changed before the game opens, which takes longer that one time.
+
 Saves are in `recompdata\save`, logs in `recompdata\logs`. The package's `README.txt` has the details.
 
 Everything below is the source path.

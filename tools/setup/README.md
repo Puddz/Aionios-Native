@@ -29,6 +29,11 @@ run is nearly free and a stopped run continues. `complete` is written last; a re
 runtime DLL rebuilds what changed. Output follows RecompLauncher's protocol: `progress <0..1> <text>` lines,
 `wrong-input game <reason>` for a copy that cannot be used, and the reason printed last before a non-zero exit.
 
+`play` checks the same `complete` mark first. When the release in the app folder is not the one the build was made
+from (a newer zip unpacked over the folder, with no setup run after it), it runs `prepare` itself before starting
+the game, from the remembered `.nup` and without downloading anything. If that cannot finish, it exits with code 4
+and the game does not start on the old build.
+
 | stage | what it does | output |
 |---|---|---|
 | check | reads the `.nup`'s table, checks `exefs/main`'s build id (3.0.0) and the data add-on | — |
