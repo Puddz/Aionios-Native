@@ -1494,6 +1494,10 @@ int main(int argc, char **argv) {
         if (!nxrt::config_has("nvn", "pool_import_granule_mb")) nxrt::config_set("nvn", "pool_import_granule_mb", "128");
         if (!nxrt::config_has("nvn", "mirror_gfx_storage_writeback")) nxrt::config_set("nvn", "mirror_gfx_storage_writeback", "0");
     }
+    // [sched] render_place = spare: the render thread is the busiest thread once the capture took the load off the card. Windows gave it
+    // the ideal processor of console core 0 (the game's main thread) and at times ran it on a slower core: the same Colony 9 frame took it
+    // 10.8 or 14 ms. On the fast cores that hold no console core it stays near 11 ms. Nothing changes on a CPU with fewer than two such cores.
+    if (!nxrt::config_has("sched", "render_place")) nxrt::config_set("sched", "render_place", "spare");
     xc3_vault_config();
     // XC3's control.nacp (SupportedLanguageFlag 0x70DE) has no American English, so default to British English.
     nxrt::config_set("system", "language", "BritishEnglish");

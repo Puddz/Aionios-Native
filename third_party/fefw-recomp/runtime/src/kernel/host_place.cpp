@@ -9,6 +9,10 @@
 //   core5          ideal processor = console core 5's processor (the system-side core: audio and other light threads), affinity the pool;
 //   apart          as core5, and its affinity leaves out the physical core of console core 0 (main's), so the two busiest threads never
 //                  share a core; main's own affinity is unchanged;
+//   spare          affinity = the fastest physical cores (the highest EfficiencyClass) that hold no console core, when there are two or
+//                  more of them; otherwise nothing is changed. Xenoblade 3 NS2's default (xc3_boot.cpp): Windows gave the render thread
+//                  the ideal processor of console core 0 and at times ran it on a slower core, 64 to 99 fps for the same frame; on the
+//                  two spare performance cores of a Core Ultra 9 285HX it was 81 to 97 fps;
 //   <hex mask>     affinity = that mask (ideal = its lowest processor).
 // [sched] place_log = 1 logs every registered host thread's ideal processor once the game runs (diagnostic).
 // A placer thread looks for the named threads in the diag registry every 2 s for the first 120 s (the render thread starts with the
@@ -48,6 +52,30 @@ uint64_t phys_core_of(int p) {
     return 1ull << p;
 }
 
+// The physical cores (all their hardware threads) of processor group 0 in the highest EfficiencyClass, inside the process affinity.
+uint64_t fast_cores() {
+    DWORD_PTR proc = 0, sys = 0;
+    if (!GetProcessAffinityMask(GetCurrentProcess(), &proc, &sys)) return 0;
+    DWORD len = 0;
+    GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &len);
+    if (!len) return 0;
+    std::string buf(len, '\0');
+    if (!GetLogicalProcessorInformationEx(RelationProcessorCore, reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(buf.data()), &len)) return 0;
+    int best = -1;
+    uint64_t mask = 0;
+    for (DWORD off = 0; off < len;) {
+        auto* e = reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(buf.data() + off);
+        off += e->Size;
+        if (e->Relationship != RelationProcessorCore || e->Processor.GroupMask[0].Group != 0) continue;
+        const uint64_t m = static_cast<uint64_t>(e->Processor.GroupMask[0].Mask) & static_cast<uint64_t>(proc);
+        if (!m) continue;
+        const int eff = e->Processor.EfficiencyClass;
+        if (eff > best) { best = eff; mask = 0; }
+        if (eff == best) mask |= m;
+    }
+    return mask;
+}
+
 int low_bit(uint64_t m) {
     for (int b = 0; b < 64; b++)
         if (m >> b & 1) return b;
@@ -82,6 +110,18 @@ void place(const ThreadRecord& r, const std::string& how, const SchedInfo& si) {
                 dedicated = true;
             }
         }
+    } else if (how == "spare") {
+        uint64_t spare = fast_cores();
+        int n = 0;
+        for (int i = 0; i < si.cores; ++i) spare &= ~phys_core_of(low_bit(si.host_masks[i]));
+        for (uint64_t m = spare; m; m &= ~phys_core_of(low_bit(m))) ++n;
+        if (n < 2) {
+            NXLOG_I("sched", "render_place = spare: %d fast core(s) hold no console core, %s is left to Windows", n, r.name.c_str());
+            CloseHandle(h);
+            return;
+        }
+        aff = spare;
+        ideal = low_bit(spare);
     } else {
         const uint64_t m = _strtoui64(how.c_str(), nullptr, 16);
         if (m) aff = m, ideal = low_bit(m);
@@ -104,11 +144,19 @@ void place(const ThreadRecord& r, const std::string& how, const SchedInfo& si) {
     CloseHandle(h);
 }
 
-void placer(std::string how, bool log) {
+std::string read_how() {
+    std::string how = config_get_str("sched", "render_place", "off");
+    for (char& ch : how) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return how;
+}
+
+void placer(bool log) {
     std::unordered_set<uint32_t> done;
     bool logged = false;
     for (int i = 0; i < 60; i++) {
         Sleep(2000);
+        // read here and not at install time: a title's boot code sets its default after the kernel is up (xc3_boot.cpp)
+        const std::string how = read_how();
         const SchedInfo si = sched_info();
         if (!si.active) return;
         const std::vector<ThreadRecord> recs = diag_threads();
@@ -135,11 +183,7 @@ void placer(std::string how, bool log) {
 }  // namespace
 
 void install_host_placement() {
-    std::string how = config_get_str("sched", "render_place", "off");
-    for (char& ch : how) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    const bool log = config_get_bool("sched", "place_log", false);
-    if (how == "off" && !log) return;
-    std::thread(placer, how, log).detach();
+    std::thread(placer, config_get_bool("sched", "place_log", false)).detach();
 }
 
 }  // namespace nxrt::kernel
