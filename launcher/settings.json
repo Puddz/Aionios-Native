@@ -199,7 +199,7 @@
     },
     {
       "id": "mirror_capture", "label": "Frame pipelining (mirror capture)", "group": "Graphics", "in": "main", "key": "nvn/mirror_capture", "default": "auto", "advanced": true,
-      "help": "Keeps a copy of the game's graphics memory in video memory, so the card does not fetch it from system memory for every draw, and lets the game get the next frame ready while the current one is still being drawn. It costs about 0.7 GB of video memory. Automatic turns it on when the card has 6 GB or more. Changed in the game's F1 menu, it applies after a restart.",
+      "help": "Keeps a copy of the game's graphics memory in video memory, so the card does not fetch it from system memory for every draw, and lets the game get the next frame ready while the current one is still being drawn. It costs 0.7 to 3 GB of video memory, more the longer you play, and never over a quarter of what the card has. Automatic turns it on when the card has 6 GB or more. Changed in the game's F1 menu, it applies after a restart.",
       "choices": [
         { "value": "auto", "label": "Automatic (on when the card has room)" },
         { "value": "on", "label": "On" },
