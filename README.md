@@ -42,7 +42,7 @@ With [RecompLauncher](https://github.com/elripalda/RecompLauncher), add the game
 press Play: it runs the same setup for you.
 
 The first minutes in a new area can stutter while the game meets shaders it builds at run time. They are translated
-when you quit, so the next session is smooth. Saves are in `recompdata\save`, logs in `recompdata\logs`. More:
+in the background while you play (what they draw appears about a second later) and kept, so the next session is smooth. Saves are in `recompdata\save`, logs in `recompdata\logs`. More:
 [`tools/build/PACKAGE-README.txt`](tools/build/PACKAGE-README.txt) and [docs/SETTINGS.md](docs/SETTINGS.md).
 
 ## Status

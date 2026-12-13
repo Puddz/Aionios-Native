@@ -325,6 +325,12 @@ public:
     // load_stub. Null if the hash has no usable .spv. Any thread.
     const ShaderInfo* load_stub(const std::string& hash);
     void release_stub_spirv(const ShaderInfo* s);   // frees the words; the caller guarantees nobody is using them (single threaded point)
+    // Translation while the game runs ([nvn] translate_cmd, nvn_shaders.cpp "translation in play"). A block find() had no .spv for is
+    // copied, written to [nvn] dump_missing by a worker thread and translated by the command; translate_gen() then changes and
+    // find_kept(hash) builds the ShaderInfo from the copy (the game may have reused the block's memory by then). Null while the hash
+    // still has no usable .spv. Any thread.
+    const ShaderInfo* find_kept(const std::string& hash);
+    uint64_t translate_gen() const { return translate_gen_.load(std::memory_order_acquire); }
     size_t loaded() const;   // ShaderInfos built so far
     size_t missing() const;  // hashes asked for that have no usable .spv (or do not reflect)
     bool is_open() const;
@@ -389,6 +395,25 @@ private:
     std::string order_path_;
     std::unordered_set<std::string> order_known_;                           // in the order file (lock_)
     std::string order_pending_;                                             // new lines not yet appended (lock_)
+
+    // Translation in play. A Block is a copy of one code block and its control section.
+    struct Block {
+        std::string hash;
+        std::vector<uint8_t> code, control;
+        bool keep = false;                                                  // a block the cache missed (not a [nvn] dump_all copy)
+    };
+    void queue_dump(const std::string& hash, const uint8_t* code, const uint8_t* control, uint32_t code_size, bool keep);
+    void translate_worker();
+    size_t refresh_results();                                               // reads the rows the translator appended; how many kept blocks got one
+    std::mutex tr_mu_;
+    std::condition_variable tr_cv_;
+    std::vector<std::shared_ptr<Block>> tr_queue_;                          // to write (tr_mu_)
+    std::unordered_set<std::string> tr_seen_;                               // queued once per run (tr_mu_)
+    std::unordered_map<std::string, std::shared_ptr<Block>> kept_;          // missed blocks, for find_kept (tr_mu_)
+    bool tr_stop_ = false;
+    std::thread tr_thread_;
+    std::atomic<uint64_t> translate_gen_{0};
+    uint64_t results_bytes_ = 0;                                            // of results.tsv, read so far (worker thread after open())
 
     mutable std::mutex lock_;
     std::string dir_;

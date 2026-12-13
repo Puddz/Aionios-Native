@@ -1297,6 +1297,7 @@ bool ShaderCache::open(const std::string& dir) {
         NXLOG_W("nvn", "shader cache %s: no readable results.tsv", dir.c_str());
         return false;
     }
+    results_bytes_ = text.size();
     results_ = std::move(text);
     int resources_col = -1;
     bool header = true;
@@ -1474,6 +1475,12 @@ ShaderCache::~ShaderCache() {
     }
     pre_cv_.notify_all();
     pack_stop_.store(true);
+    {
+        std::lock_guard lk(tr_mu_);
+        tr_stop_ = true;
+    }
+    tr_cv_.notify_all();
+    if (tr_thread_.joinable()) tr_thread_.join();
     for (std::thread& t : pre_threads_)
         if (t.joinable()) t.join();
     if (pack_prefetch_thread_.joinable()) pack_prefetch_thread_.join();
@@ -1487,6 +1494,170 @@ ShaderCache::~ShaderCache() {
 
 namespace {
 void dump_missing_block(const std::string& hash, const uint8_t* code, const uint8_t* control, uint32_t code_size);
+const std::string& dump_missing_dir() {
+    static const std::string dir = nxrt::config_get_str("nvn", "dump_missing", "");
+    return dir;
+}
+uint32_t control_bytes(const uint8_t* control) {
+    const ShaderControl c = read_control(control);
+    return c.nvn2 ? std::max<uint32_t>(0xd8, rd32(control + 0x30)) : 0x880;
+}
+}
+
+// ---- translation in play ---------------------------------------------------------------------------------------------------
+// XC3 builds some shader blocks at run time; they are in no archive, so the setup cannot translate them ahead. Such a block used to be
+// written to [nvn] dump_missing on the game thread (0.9 s once, with the disk busy) and translated after the game closed, so what it
+// drew was missing until the next start. Now the game thread only copies the block. A worker writes the files and runs
+// [nvn] translate_cmd (the setup's `shaders` command: 0.2 s with nothing to do, 0.6 s for one block), reads the rows it appended to
+// results.tsv and raises translate_gen(); a program that waits for the block links at its next bind (api_program.cpp).
+void ShaderCache::queue_dump(const std::string& hash, const uint8_t* code, const uint8_t* control, uint32_t code_size, bool keep) {
+    if (dump_missing_dir().empty()) return;
+    auto b = std::make_shared<Block>();
+    {
+        std::lock_guard lk(tr_mu_);
+        if (tr_stop_) return;
+        if (!tr_seen_.insert(hash).second) {
+            // a [nvn] dump_all copy of this block went out earlier and was not kept: keep this one for find_kept
+            if (!keep || kept_.count(hash)) return;
+        }
+    }
+    b->hash = hash;
+    b->keep = keep;
+    b->code.assign(code, code + code_size);
+    b->control.assign(control, control + control_bytes(control));
+    {
+        std::lock_guard lk(tr_mu_);
+        if (tr_stop_) return;
+        if (keep && !kept_.emplace(hash, b).second) return;
+        tr_queue_.push_back(std::move(b));
+        if (!tr_thread_.joinable()) tr_thread_ = std::thread([this] { translate_worker(); });
+    }
+    tr_cv_.notify_all();
+}
+
+void ShaderCache::translate_worker() {
+    static const std::string cmd = nxrt::config_get_str("nvn", "translate_cmd", "");
+    for (;;) {
+        std::vector<std::shared_ptr<Block>> batch;
+        {
+            std::unique_lock lk(tr_mu_);
+            tr_cv_.wait(lk, [this] { return tr_stop_ || !tr_queue_.empty(); });
+            if (tr_stop_) return;
+            // a program's stages miss together, and a new effect brings several programs: wait a moment for the rest
+            tr_cv_.wait_for(lk, std::chrono::milliseconds(150), [this] { return tr_stop_; });
+            if (tr_stop_) return;
+            batch.swap(tr_queue_);
+        }
+        size_t missed = 0;
+        for (const auto& b : batch) {
+            dump_missing_block(b->hash, b->code.data(), b->control.data(), static_cast<uint32_t>(b->code.size()));
+            if (b->keep) ++missed;
+        }
+        bool is_open;
+        {
+            std::lock_guard lk(lock_);
+            is_open = open_;
+        }
+        if (cmd.empty() || !missed || !is_open) continue;
+        const uint64_t t0 = now_ms();
+        std::wstring line = widen(cmd);
+        STARTUPINFOW si = {};
+        si.cb = sizeof si;
+        PROCESS_INFORMATION pi = {};
+        if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, nullptr, nullptr, &si, &pi)) {
+            NXLOG_W("nvn", "translation in play: the translator did not start (error %lu); the %zu new shader%s wait for the next start",
+                    static_cast<unsigned long>(GetLastError()), missed, missed == 1 ? "" : "s");
+            continue;
+        }
+        CloseHandle(pi.hThread);
+        bool stopped = false, done = false;
+        while (!done && !stopped && now_ms() - t0 < 180000) {
+            done = WaitForSingleObject(pi.hProcess, 100) == WAIT_OBJECT_0;
+            std::lock_guard lk(tr_mu_);
+            stopped = tr_stop_;
+        }
+        DWORD code = ~0u;
+        if (done) GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hProcess);
+        if (stopped) return;
+        const size_t got = done ? refresh_results() : 0;
+        if (got) translate_gen_.fetch_add(1, std::memory_order_release);
+        NXLOG_I("nvn", "translation in play: %zu shader%s the cache did not have, %zu translated in %llu ms%s%s", missed, missed == 1 ? "" : "s", got,
+                static_cast<unsigned long long>(now_ms() - t0), !done ? " (the translator did not finish in time)" : code ? " (the translator reported a failure)" : "",
+                got ? "; their programs link at the next bind" : "");
+    }
+}
+
+size_t ShaderCache::refresh_results() {
+    std::string tail;
+    {
+        std::ifstream f(dir_ + "/results.tsv", std::ios::binary);
+        if (!f) return 0;
+        f.seekg(0, std::ios::end);
+        const uint64_t size = static_cast<uint64_t>(f.tellg());
+        if (size <= results_bytes_) return 0;   // nothing appended (or the file was rewritten: leave what we have)
+        tail.resize(static_cast<size_t>(size - results_bytes_));
+        f.seekg(static_cast<std::streamoff>(results_bytes_));
+        f.read(tail.data(), static_cast<std::streamsize>(tail.size()));
+        if (static_cast<size_t>(f.gcount()) != tail.size()) return 0;
+        if (const size_t nl = tail.rfind('\n'); nl == std::string::npos) return 0;   // a row still being written: next time
+        else tail.resize(nl + 1);
+        results_bytes_ += tail.size();
+    }
+    std::vector<std::string> kept;
+    {
+        std::lock_guard lk(tr_mu_);
+        for (const auto& k : kept_) kept.push_back(k.first);
+    }
+    size_t got = 0;
+    std::lock_guard lk(lock_);
+    const size_t base = results_.size();
+    if (base && results_.back() != '\n') results_ += '\n';
+    const size_t at = results_.size();
+    results_ += tail;   // every reader copies its line under lock_, so the buffer may move
+    (void)base;
+    for (size_t pos = at; pos < results_.size();) {
+        size_t nl = results_.find('\n', pos);
+        if (nl == std::string::npos) nl = results_.size();
+        size_t end = nl;
+        if (end > pos && results_[end - 1] == '\r') end--;
+        if (end > pos) {
+            std::string_view row(results_.data() + pos, end - pos);
+            std::string hash(row.substr(0, row.find('\t')));
+            if (!hash.empty()) lines_[hash] = std::make_pair(pos, end - pos);
+        }
+        pos = nl + 1;
+    }
+    for (const std::string& h : kept) {
+        if (!lines_.count(h)) continue;
+        if (auto it = by_hash_.find(h); it != by_hash_.end() && !it->second) {   // the "no usable .spv" answer is out of date
+            by_hash_.erase(it);
+            if (missing_) --missing_;
+            ++got;
+        }
+        if (auto it = stubs_.find(h); it != stubs_.end() && !it->second) stubs_.erase(it);
+    }
+    return got;
+}
+
+const ShaderInfo* ShaderCache::find_kept(const std::string& hash) {
+    std::shared_ptr<Block> b;
+    {
+        std::lock_guard lk(tr_mu_);
+        if (auto it = kept_.find(hash); it != kept_.end()) b = it->second;
+    }
+    std::string record;
+    bool have_record = false;
+    {
+        std::lock_guard lk(lock_);
+        if (auto it = by_hash_.find(hash); it != by_hash_.end()) return it->second.get();
+        if (!b || !open_) return nullptr;
+        if (auto ln = lines_.find(hash); ln != lines_.end()) {
+            record = column_text(std::string_view(results_.data() + ln->second.first, ln->second.second), resources_col_);
+            have_record = true;
+        }
+    }
+    return load(hash, b->code.data(), b->control.data(), static_cast<uint32_t>(b->code.size()), have_record ? &record : nullptr);
 }
 
 const ShaderInfo* ShaderCache::find(const uint8_t* code, const uint8_t* control) {
@@ -1513,7 +1684,7 @@ const ShaderInfo* ShaderCache::find(const uint8_t* code, const uint8_t* control)
         }
     }
     if (!is_open) {   // no cache at all: every block is missing, and still goes to [nvn] dump_missing
-        dump_missing_block(hash, code, control, c.code_size);
+        queue_dump(hash, code, control, c.code_size, false);
         return nullptr;
     }
     return load(hash, code, control, c.code_size, have_record ? &record : nullptr);
@@ -1524,16 +1695,13 @@ namespace {
 // the shader corpus (code_<hash>.bin, ctrl_<hash>.bin, manifest.tsv), so `spirv_harness --batch <folder>` can translate it.
 // The stage is the word at control +0x714 (0 vertex, 1 fragment, 2 geometry, 5 compute).
 void dump_missing_block(const std::string& hash, const uint8_t* code, const uint8_t* control, uint32_t code_size) {
-    static const std::string dir = nxrt::config_get_str("nvn", "dump_missing", "");
+    // The translation worker's thread only (ShaderCache::queue_dump hands every block over once): no file I/O on the game thread.
+    const std::string& dir = dump_missing_dir();
     if (dir.empty()) return;
-    static std::mutex mu;
-    static std::unordered_set<std::string> done;
-    std::lock_guard<std::mutex> lk(mu);
-    if (!done.insert(hash).second) return;
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     const ShaderControl c = read_control(control);
-    const uint32_t kCtrlBytes = c.nvn2 ? std::max<uint32_t>(0xd8, rd32(control + 0x30)) : 0x880;
+    const uint32_t kCtrlBytes = control_bytes(control);
     uint32_t stage_word = 0;
     if (c.nvn2) stage_word = static_cast<uint32_t>(c.stage);
     else std::memcpy(&stage_word, control + 0x714, 4);
@@ -1566,7 +1734,7 @@ const ShaderInfo* ShaderCache::load(const std::string& hash, const uint8_t* code
     // One play session then holds the title's, the menu's and the in-game shader set in the corpus layout, so the whole set can be
     // translated and checked in one pass instead of one round trip per missing block (HANDOVER 90: the in-game rain needed 68
     // blocks the title screen never asked for).
-    if (nxrt::config_get_bool("nvn", "dump_all", false)) dump_missing_block(hash, code, control, code_size);
+    if (nxrt::config_get_bool("nvn", "dump_all", false)) queue_dump(hash, code, control, code_size, false);
     // No file I/O under lock_. dir_ is written once, by open(), before the cache is used.
     auto miss = [&](const std::string& why) -> const ShaderInfo* {
         {
@@ -1586,7 +1754,7 @@ const ShaderInfo* ShaderCache::load(const std::string& hash, const uint8_t* code
     } else {
         std::string bytes;
         if (!read_spv(hash, bytes) || bytes.empty() || bytes.size() % 4) {
-            dump_missing_block(hash, code, control, code_size);
+            queue_dump(hash, code, control, code_size, true);
             return miss("no usable " + dir_ + "/" + hash + ".spv");
         }
         words.resize(bytes.size() / 4);

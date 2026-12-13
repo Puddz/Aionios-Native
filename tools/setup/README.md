@@ -46,7 +46,9 @@ and the game does not start on the old build.
 | config | `nxrt.ini`, `save/`, `logs/` | `nxrt.ini` |
 
 About 400 of the game's shaders are built at run time and exist in no file. The runtime dumps them while it runs
-(`[nvn] dump_missing`), and `play` translates them after the game exits.
+(`[nvn] dump_missing`), and `play` has them translated while the game runs: it hands the runtime its own
+`shaders` command (`NXRT_NVN_TRANSLATE_CMD`), which the runtime starts in the background for each new batch, and runs
+`shaders` once more after the game exits.
 
 ## NVIDIA DLSS
 

@@ -297,6 +297,10 @@ struct Program : Obj {
     uint64_t code_hash[6] = {};
     char missing[64] = {};                  // keys of the blocks SetShaders found no translation for (trace: "cs -" dispatches)
     bool linked = false;
+    // Translation in play (api_program.cpp program_relink): the hashes of the blocks SetShaders found no translation for, and the shader
+    // cache's translate_gen() they were last looked up at. Empty: linked, or not linked for a reason a translation does not cure.
+    std::vector<std::string> pending;
+    std::atomic<uint64_t> relink_gen{0};
     uint32_t serial = 0;
     std::atomic<uint8_t> gpl_bound{0};      // 1 once a command buffer was recorded with these shaders (the shader parts are queued first); reset by SetShaders
     std::string label;

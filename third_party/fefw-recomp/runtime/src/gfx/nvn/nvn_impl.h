@@ -28,6 +28,10 @@ void register_api_texture();        // Texture and the builder functions that ne
 void register_api_program();        // Program (api_program.cpp)
 void register_api_dlss();           // NVN2 DLSS network, builder, parameters and nvnCommandBufferEvaluateDlss (api_dlss.cpp)
 
+// A program that waits for a shader translated while the game runs is linked once the translation is there (api_program.cpp).
+namespace be { struct Program; }
+bool program_relink(be::Program* p);
+
 // Registers every implementation above; called by install_backend(). Idempotent.
 void register_all_impls();
 

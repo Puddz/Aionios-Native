@@ -42,7 +42,7 @@ Its game profile is `runtime/games/xc3ns2`. The game reads its data (`bf3.ard`, 
 The game's NVN2 (Ampere) shaders live in `bf3.ard` and the four DLC archives. `tools/shader/cache` extracts them and
 Ryujinx's translator (plus the runtime's own SASS front end) turns them into SPIR-V **offline**, into a cache of
 about 23,000 programs keyed by shader hash. About 400 more are built by the game at run time; the runtime dumps them
-and they are translated after the session. Only the driver's pipeline compile happens on first use. Formats:
+and has them translated in the background while the game runs; their programs link at the next bind. Only the driver's pipeline compile happens on first use. Formats:
 [tools/shader/cache/README.md](../tools/shader/cache/README.md).
 
 ## Repository layout

@@ -151,9 +151,13 @@ NVNboolean nvnProgramSetShaders(NVNprogram* program, int count, const NVNshaderD
     ++p->serial;
     p->linked = false;
     p->gpl_bound.store(0, std::memory_order_relaxed);
+    p->pending.clear();
+    // read before the lookups: a translation that lands during them is then tried at the first bind
+    p->relink_gen.store(shader_cache().translate_gen(), std::memory_order_relaxed);
     if (count > 0 && !shaders) return 0;
 
     bool all_found = true;
+    bool curable = true;          // every failure is a block the translator may still deliver
     bool addresses_ok = true;     // every stage had a code and a control address (the block is just not in the cache)
     for (int k = 0; k < count; ++k) {
         const uint8_t* code = host_ptr(shaders[k].data);
@@ -165,6 +169,9 @@ NVNboolean nvnProgramSetShaders(NVNprogram* program, int count, const NVNshaderD
                 const std::string key = missing_key(code, control);
                 const size_t used = std::strlen(p->missing);
                 std::snprintf(p->missing + used, sizeof p->missing - used, "%s%s", used ? "," : "", key.c_str());
+                p->pending.push_back(key);
+            } else {
+                curable = false;
             }
             all_found = false;
             if (!code || !control) addresses_ok = false;
@@ -175,11 +182,13 @@ NVNboolean nvnProgramSetShaders(NVNprogram* program, int count, const NVNshaderD
             if (first_report("stage:" + si->hash))
                 NXLOG_W("nvn", "nvnProgramSetShaders: block %s is a stage the back end does not run; program not linked", si->hash.c_str());
             all_found = false;
+            curable = false;
             continue;
         }
         p->stage[stage] = si;
         p->code_hash[stage] = parse_hash(si->hash);
     }
+    if (!curable) p->pending.clear();
     p->linked = all_found;
     if (all_found && gpu::active()) gpu::prewarm_program_shaders(p->stage);
     // A block missing from the shader cache leaves the program unlinked (its draws are skipped). The call still reports success: the game treats a
@@ -188,6 +197,42 @@ NVNboolean nvnProgramSetShaders(NVNprogram* program, int count, const NVNshaderD
     static const bool accept_unlinked = config_get_bool("nvn", "accept_unlinked", true);
     return (all_found || (accept_unlinked && addresses_ok)) ? 1 : 0;
 }
+
+// Translation in play (nvn_shaders.cpp): a program left unlinked because the cache had no translation for a block is linked here once
+// the translator delivered every one of them. Called from BindProgram when the cache's translate_gen() moved since the last try, so it
+// costs one load per bind otherwise. The stages are filled in with the vertex stage last: the replay reads Program::stage without a
+// lock, and a program without its vertex stage draws nothing, which is what it did until now.
+}  // namespace
+bool program_relink(be::Program* p) {
+    static std::mutex mu;   // command buffers are recorded on several threads
+    std::lock_guard<std::mutex> lk(mu);
+    const uint64_t gen = shader_cache().translate_gen();
+    if (p->linked || p->pending.empty() || p->relink_gen.load(std::memory_order_relaxed) == gen) return p->linked;
+    p->relink_gen.store(gen, std::memory_order_relaxed);
+    const ShaderInfo* got[6] = {};
+    for (const std::string& hash : p->pending) {
+        const ShaderInfo* si = shader_cache().find_kept(hash);
+        if (!si) return false;                       // still missing: tried again when the next translation lands
+        const int stage = nvn_stage_of(si->stage);
+        if (stage < 0) {
+            p->pending.clear();
+            return false;
+        }
+        got[stage] = si;
+    }
+    for (int st = 5; st >= 0; --st) {
+        if (!got[st]) continue;
+        p->code_hash[st] = parse_hash(got[st]->hash);
+        p->stage[st] = got[st];
+    }
+    NXLOG_I("nvn", "program linked in play: %s translated since it was set", p->missing);
+    p->missing[0] = 0;
+    p->pending.clear();
+    p->linked = true;
+    if (gpu::active()) gpu::prewarm_program_shaders(p->stage);
+    return true;
+}
+namespace {
 
 // The Ext entry: NVNshaderData plus one more word (see the header comment).
 struct ShaderDataExt {

@@ -95,8 +95,9 @@ the DLL and a release ships it for this reason.
 cost is on the CPU side (replay) or the GPU side.
 
 **Stutters, not a low average.** The first minutes in a new area can stutter while the game meets shaders it builds
-at run time. They are dumped while it runs and translated when it exits (`xc3_setup.py play` does this; from a
-checkout, run `build_cache.py --blocks` on `work\missing-xc3`), so the next session is smooth. Look for `hitch:` lines
+at run time. They are dumped and translated in the background while it runs (`xc3_setup.py play` sets
+`[nvn] translate_cmd`; the log says `translation in play` and `program linked in play`), and once more when it exits;
+from a checkout, run `build_cache.py --blocks` on `work\missing-xc3`. The next session is smooth. Look for `hitch:` lines
 for anything else.
 
 **The render thread is the limit (`replay` in the `hitch: per frame` line is most of the frame).** Replaying the game's

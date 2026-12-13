@@ -1246,6 +1246,15 @@ def cmd_play(a):
     argv = [str(L.exe), "--exefs", str(L.exefs), "--link", "host", "--gfx", "headless" if a.headless else "window",
             "--log", str(log)]
     env = game_env(L, a.headless)
+    if not a.no_shaders:
+        # A shader the game builds at run time is in no archive, so the runtime meets it untranslated. It runs this
+        # command in the background when that happens and links the shader's program as soon as the result is there.
+        cmd = [str(L.python), str(Path(__file__).resolve()), "shaders", "--data", str(L.data), "--app", str(L.app),
+               "--jobs", "2"]
+        for opt in ("python", "harness", "spirv_val", "shader_tools"):
+            if getattr(a, opt, None):
+                cmd += ["--" + opt.replace("_", "-"), str(getattr(a, opt))]
+        env["NXRT_NVN_TRANSLATE_CMD"] = subprocess.list2cmdline(cmd)
     if a.vault:
         # The standalone Heroes' Vault: the runtime starts the Vault's own menu and keeps its saves in <save_dir>-vault.
         env["NXRT_XC3_VAULT"] = "1"
