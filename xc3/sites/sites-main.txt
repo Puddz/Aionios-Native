@@ -28,15 +28,18 @@ entryhook 710143c230   # screen width getter (x0)
 # Grass draw distance ([xc3] grass_distance). The map's grass is planted around the camera in square cells, one
 # layer of the map at a time: 0x710101ed40 walks the layers and hands each one's range in metres (s0) to one of
 # three routines that keep the cells within that range and plant the ones that came into it. xc3_boot.cpp scales
-# s0 at their entry (1 = the game's own range, nothing is hooked).
+# s0 at their entry (1 = the game's own range, handed on untouched). Layers of kind 3 in mode 0, the dense carpet
+# of grass, get a fixed 50 m inside their routine instead; [xc3] grass_dense_distance scales that one at the midhook.
+# Both settings are read again while the game runs.
 entryhook 7101022160   # grass cells in range, layers of kind 1 and 2 (s0 = range, w3 = density level)
 entryhook 7101022d00   # the same for layers of kind 3 (the ones in mode 0 replace s0 with a fixed 50 m)
 entryhook 7101023840   # the same for dense layers with a range of 40 m or more
+midhook 7101022dd8     # kind 3: the range is settled in s8 and the cell size in w12 (5 m = mode 0, the dense cover's fixed 50 m)
 
 # Pickup draw distance ([xc3] pickup_distance). A collectable or dropped item on the field is a mote of light until
 # the party is within 30 m of it (DropItem.bin +0x24), then its item model fades in. The item's update routine
 # (0x7100bfd5a0) loads that range into s0 just before this address; xc3_boot.cpp scales it there (1 = the game's
-# own range, nothing is hooked).
+# own range, handed on untouched). The setting is read again while the game runs.
 midhook 7100bfdb74     # the item's show range is in s0, before it is compared with the distance to the party
 
 # The standalone Heroes' Vault ([xc3] vault, xc3/src/xc3_vault.cpp). Nothing is hooked unless that setting is on.

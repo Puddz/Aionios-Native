@@ -962,7 +962,7 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
         }
     }
 
-    {   // [xc3] aspect, hud and fov: read by the game's own hooks at start-up (xc3_boot); grass_distance and pickup_distance: read again while the game runs. The same keys the launcher writes
+    {   // [xc3] aspect, hud and fov: read by the game's own hooks at start-up (xc3_boot); grass_distance, grass_dense_distance and pickup_distance: read again while the game runs. The same keys the launcher writes
         static constexpr const char* kAspect[] = {"16:9", "21:9", "32:9"};
         static constexpr const char* kAspectZh[] = {"关闭 (16:9)", "21:9", "32:9"};
         static constexpr const char* kAspectEn[] = {"Off (16:9)", "21:9", "32:9"};
@@ -988,9 +988,16 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
         static constexpr const char* kGrassZh[] = {"默认", "1.5 倍", "2 倍", "3 倍", "4 倍"};
         static constexpr const char* kGrassEn[] = {"Default", "1.5x", "2x", "3x", "4x"};
         card_ini_choice(p, "grass", "草丛显示距离", "Grass draw distance",
-                        "让原野上的草和小型植物在更远处就出现（游戏原本为 20 至 25 米）。数值越高越占用 CPU。修改后实时生效。",
-                        "Plants the grass and small plants of the field further from the camera (the game's own reach is 20 to 25 m). Higher values cost some CPU time. Applies live.",
+                        "让原野上较稀疏的草丛和小型植物在更远处就出现（游戏原本为 20 至 25 米）；浓密的草地由下面的选项控制。数值越高越占用 CPU。修改后实时生效。",
+                        "Plants the sparser tufts and small plants of the field further from the camera (the game's own reach is 20 to 25 m); the thick carpet of grass has its own setting below. Higher values cost some CPU time. Applies live.",
                         "xc3", "grass_distance", "1", kGrass, kGrassZh, kGrassEn, 5, false);
+        static constexpr const char* kDense[] = {"1", "1.25", "1.5", "2"};
+        static constexpr const char* kDenseZh[] = {"默认", "1.25 倍", "1.5 倍", "2 倍"};
+        static constexpr const char* kDenseEn[] = {"Default", "1.25x", "1.5x", "2x"};
+        card_ini_choice(p, "grass_dense", "浓密草地显示距离", "Dense grass distance",
+                        "浓密的草地离镜头多远仍会出现（游戏原本为 50 米）。此项会降低帧率：测试中 1.5 倍仍为 60 帧，2 倍约 40 帧。修改后实时生效。",
+                        "How far from the camera the thick carpet of grass is planted (50 m in the game). This costs frame rate: in testing 1.5x kept 60 fps and 2x dropped to about 40. Applies live.",
+                        "xc3", "grass_dense_distance", "1", kDense, kDenseZh, kDenseEn, 4, false);
         card_ini_choice(p, "pickup", "拾取物显示距离", "Pickup draw distance",
                         "原野上的采集物和掉落物在远处只是一个光点，靠近后（游戏原本为 30 米内）才显示为物品。此项让物品在更远处就显示。修改后实时生效。",
                         "Collectables and dropped items on the field are a mote of light from afar and turn into the item itself up close (within 30 m in the game). This shows the item itself from further away. Applies live.",

@@ -41,6 +41,7 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | FPS counter; corner and detail (advanced) | `controls.ini` | `[fps] show`, `corner`, `detail` | `0` (F10 shows it), `top_left`, `1` |
 | Field of view | `nxrt.ini` | `[xc3] fov` | `0` (the game's own; 5, 10, 15, 20 degrees wider) |
 | Grass draw distance | `nxrt.ini` | `[xc3] grass_distance` | `1` (the game's own; 1.5, 2, 3, 4 times as far). Changed in the F1 menu, it applies in the running game |
+| Dense grass distance | `nxrt.ini` | `[xc3] grass_dense_distance` | `1` (the game's own 50 m; 1.25, 1.5, 2 times as far). Costs frame rate at 2. Changed in the F1 menu, it applies in the running game |
 | Pickup draw distance | `nxrt.ini` | `[xc3] pickup_distance` | `1` (the game's own 30 m; 1.5, 2, 3, 4 times as far). Changed in the F1 menu, it applies in the running game |
 | Ultrawide | `nxrt.ini` | `[xc3] aspect` | `16:9` (off); `21:9`, `32:9` |
 | Ultrawide HUD | `nxrt.ini` | `[xc3] hud` | `fit` (16:9 shape, centred); `stretch` |

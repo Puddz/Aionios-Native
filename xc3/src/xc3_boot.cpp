@@ -1639,17 +1639,17 @@ int main(int argc, char **argv) {
     // to one of three routines, hooked at their entry. Measured on Yzana Plains with 4: the 20 m layer reached 85 m
     // (318 -> 2280 plants) and the three 25 m layers 105 m (40 -> 216 plants each), from a cell pool of 2.9 MB that
     // was under half used. Layers of kind 3 in mode 0 (the densest ground cover) are not changed: the game replaces
-    // their range with a fixed 50 m after the hook, and doubling that cost 16 fps in the same spot for nothing to see.
+    // their range with a fixed 50 m after the hook; [xc3] grass_dense_distance, below, scales that one.
     // The cell bitmap holds 65536 cells a layer, (2 * range / cell + 1) squared: 4 x 25 m over 20 m cells is 121.
     //
-    // Both distances are read again four times a second, so a change in the F1 menu shows in the running game. The
+    // All three distances (this, the dense grass and the pickups below) are read again four times a second, so a change in the F1 menu shows in the running game. The
     // hooks are always there; at 1 they hand the game's own value on untouched.
-    static const auto live_mul = [](const char* key, const char* name, std::atomic<float>& cur, std::atomic<int64_t>& next) -> float {
+    static const auto live_mul = [](const char* key, const char* name, std::atomic<float>& cur, std::atomic<int64_t>& next, float hi) -> float {
         const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
         if (now >= next.load(std::memory_order_relaxed)) {
             next.store(now + 250, std::memory_order_relaxed);
             double g = nxrt::config_get_double("xc3", key, 1.0);
-            const float v = static_cast<float>(g >= 1 ? (g > 4 ? 4 : g) : 1);          // also 1 for a value that is not a number
+            const float v = static_cast<float>(g >= 1 ? (g > hi ? hi : g) : 1);        // also 1 for a value that is not a number
             if (cur.exchange(v, std::memory_order_relaxed) != v) NXLOG_I("xc3", "%s distance: x%.2f", name, v);
         }
         return cur.load(std::memory_order_relaxed);
@@ -1659,7 +1659,7 @@ int main(int argc, char **argv) {
         static std::atomic<int64_t> s_grass_next{0};
         for (const uint32_t off : {0x1022160u, 0x1022d00u, 0x1023840u})
             nxrt::hook_add_entry(g_main_base + off, [](Ctx* c, uint64_t addr, void*) -> int {
-                const float mul = live_mul("grass_distance", "grass", s_grass, s_grass_next);
+                const float mul = live_mul("grass_distance", "grass", s_grass, s_grass_next, 4.0f);
                 if (mul <= 1.0f) return 0;
                 const float own = c->v[0].f[0];
                 if (own > 0.0f && own < 500.0f) c->v[0].f[0] = own * mul;
@@ -1669,6 +1669,27 @@ int main(int argc, char **argv) {
                             static_cast<int>(c->x[2]), own, c->v[0].f[0]);
                 return 0;
             });
+    }
+    // Dense grass distance: [xc3] grass_dense_distance, 1..2 (default 1). The thick carpet of grass is a layer of kind 3
+    // in mode 0: 0x7101022d00 throws the range it was handed away and plants it within a fixed 50 m, in 5 m cells. At
+    // 0x7101022dd8 the range is settled in s8 and the cell size in w12 for all three modes; this scales s8 when the
+    // cells are 5 m. The routine walks every cell of the square each frame on the game's main thread, so the cost
+    // grows with the square of the range: measured in Everblight Plain, 60 fps to 75 m (1.5), 42 fps at 100 m (2),
+    // 30 fps at 150 m. That is why this is its own setting and stops at 2.
+    {
+        static std::atomic<float> s_dense{1.0f};
+        static std::atomic<int64_t> s_dense_next{0};
+        nxrt::hook_add_mid(g_main_base + 0x1022dd8, [](Ctx* c, uint64_t, void*) -> int {
+            if (static_cast<uint32_t>(c->x[12]) != 5) return 0;
+            const float mul = live_mul("grass_dense_distance", "dense grass", s_dense, s_dense_next, 2.0f);
+            if (mul <= 1.0f) return 0;
+            const float own = c->v[8].f[0];
+            if (own > 0.0f && own < 500.0f) c->v[8].f[0] = own * mul;
+            static std::atomic<int> lines{0};
+            if (lines.fetch_add(1) < 3)
+                NXLOG_I("xc3", "dense grass distance: layer %d, the game's %.1f m, planted to %.1f m", static_cast<int>(c->x[22]), own, c->v[8].f[0]);
+            return 0;
+        });
     }
     // Pickup draw distance (xc3/sites/sites-main.txt): [xc3] pickup_distance = a multiplier on the distance at which
     // a collectable or dropped item on the field stops being a mote of light and shows its item model, 1..4
@@ -1680,7 +1701,7 @@ int main(int argc, char **argv) {
         static std::atomic<float> s_pickup{1.0f};
         static std::atomic<int64_t> s_pickup_next{0};
         nxrt::hook_add_mid(g_main_base + 0xbfdb74, [](Ctx* c, uint64_t, void*) -> int {
-            const float mul = live_mul("pickup_distance", "pickup", s_pickup, s_pickup_next);
+            const float mul = live_mul("pickup_distance", "pickup", s_pickup, s_pickup_next, 4.0f);
             if (mul <= 1.0f) return 0;
             const float own = c->v[0].f[0];
             if (own > 0.0f && own < 500.0f) c->v[0].f[0] = own * mul;
