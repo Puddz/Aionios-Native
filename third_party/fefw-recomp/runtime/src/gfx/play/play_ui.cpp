@@ -1443,9 +1443,10 @@ void tab_graphics(const LiveStatus& live, Page& p, float bottom_h) {
         for (int i = 0; i < 3; ++i)
             if (g3d.capture == kCapKeys[i]) ci = i;
         if (card_choice("mirror_cap", "帧流水线 (Mirror Capture)", "Frame pipelining (mirror capture)",
-                        "让游戏在当前画面还在绘制时就准备好下一帧，画面更流畅，也能消除部分显卡上的闪烁。代价：多占用约 2–3.5 GB 显存。重启后生效。",
-                        "Lets the game get the next frame ready while the current one is still being drawn, for smoother play. It also "
-                        "removes flicker on some graphics cards. The cost: about 2-3.5 GB of extra video memory. Takes effect after a restart.",
+                        "在显存中保留一份游戏图形内存的副本，显卡不必每次绘制都从系统内存读取，游戏也能在当前画面还在绘制时准备下一帧。代价：多占用约 0.7 GB 显存。自动：显存 6 GB 及以上时开启。重启后生效。",
+                        "Keeps a copy of the game's graphics memory in video memory, so the card does not fetch it from system memory "
+                        "for every draw, and lets the game get the next frame ready while the current one is still being drawn. It costs "
+                        "about 0.7 GB of video memory. Automatic turns it on when the card has 6 GB or more. Takes effect after a restart.",
                         &ci, kCapZh, kCapEn, 3, true)) {
             g3d.capture = kCapKeys[ci];
             mark(p);

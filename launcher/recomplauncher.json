@@ -765,6 +765,37 @@
       "advanced": true
     },
     {
+      "id": "mirror_capture",
+      "label": "Frame pipelining (mirror capture)",
+      "help": "Keeps a copy of the game's graphics memory in video memory, so the card does not fetch it from system memory for every draw, and lets the game get the next frame ready while the current one is still being drawn. It costs about 0.7 GB of video memory. Automatic turns it on when the card has 6 GB or more. Changed in the game's F1 menu, it applies after a restart.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "Automatic (on when the card has room)",
+          "set": {
+            "nvn/mirror_capture": "auto"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "nvn/mirror_capture": "on"
+          }
+        },
+        {
+          "label": "Off (saves video memory)",
+          "set": {
+            "nvn/mirror_capture": "off"
+          }
+        }
+      ],
+      "defaults": {
+        "nvn/mirror_capture": "auto"
+      },
+      "group": "Graphics",
+      "advanced": true
+    },
+    {
       "id": "anisotropy",
       "label": "Texture filtering",
       "help": "Keeps ground and far textures sharp at an angle. It costs very little; lower it only on a weak GPU.",

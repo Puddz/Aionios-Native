@@ -26,7 +26,7 @@ option is added or its choices change, change both `launcher/settings.json` and 
 
 Only in the menu, because they are tuning or need the game running: window size, key bindings, stick centre and outer
 range, the controller prompt style, texture LOD bias, ASTC quality, the two GPU memory switches, the spatial
-sharpener, HDR highlight boost, UI brightness and test patterns, mirror capture, the counter hotkey. Only in the
+sharpener, HDR highlight boost, UI brightness and test patterns, the counter hotkey. Only in the
 launcher: the output device list of this PC, and the launcher's own two options.
 
 What the launcher offers today (`launcher.ini` is the launcher's own file):
@@ -49,6 +49,7 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Render quality, upscaler | `nxrt.ini` | `[upscale] render_quality`, `[dlss] upscaler` | `native`, `taau` |
 | Frame generation | `nxrt.ini` | `[dlss] frame_gen` | `0` |
 | DLSS model (advanced) | `nxrt.ini` | `[dlss] preset` | `default` |
+| Frame pipelining (mirror capture) (advanced) | `nxrt.ini` | `[nvn] mirror_capture` | `auto` |
 | Texture filtering | `controls.ini` | `[display] anisotropy` | `16` |
 | HDR (`auto`, `on`, `off`); peak and paper white (advanced) | `controls.ini` | `[hdr] mode`, `peak_nits`, `paper_white_nits` | `auto`, `0`, `0` (from the monitor) |
 | HDR style, format, debanding (advanced) | `controls.ini` | `[hdr] style`, `format`, `deband` | `accurate`, `auto`, `1` |
