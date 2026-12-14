@@ -1,4 +1,4 @@
-"""The query optimisation should invalidate only the matching main object."""
+"""Each specialised header should invalidate only its matching main object."""
 import sys
 import tempfile
 import unittest
@@ -11,19 +11,23 @@ import xc3_setup as setup
 
 class QueryBuildTests(unittest.TestCase):
     def test_scoped_rebuild(self):
+        self.check_unit("c_016c", "xc3_query.h", ["-O3"])
+        self.check_unit("c_014d", "xc3_vector.h", [])
+
+    def check_unit(self, unit, filename, flags_prefix):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             layout = SimpleNamespace(lift=root / "lift", stub_dir=root / "src")
             layout.stub_dir.mkdir()
-            header = layout.stub_dir / "xc3_query.h"
+            header = layout.stub_dir / filename
             header.write_bytes(b"// original")
-            keys = ("main/c_016c", "main/c_016d", "sdk/c_016c")
+            keys = (f"main/{unit}", "main/c_016d", f"sdk/{unit}")
             for key in keys:
                 src = layout.lift / (key + ".cpp")
                 src.parent.mkdir(parents=True, exist_ok=True)
                 src.write_bytes(b"// unchanged")
-                flags = setup.query_flags(layout, src)
-                self.assertEqual(flags, ["-O3", "-include", str(header)] if key == keys[0] else [])
+                flags = setup.unit_flags(layout, src)
+                self.assertEqual(flags, flags_prefix + ["-include", str(header)] if key == keys[0] else [])
             before = setup.source_hashes(layout)
             header.write_bytes(b"// changed")
             after = setup.source_hashes(layout)

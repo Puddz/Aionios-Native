@@ -514,16 +514,16 @@ def nxrecomp_signature(L):
 
 OBJ_MANIFEST = "sources.json"      # in cache/build/obj: which source bytes each object was compiled from
 
-# XC3 3.0.0, main+0x11186c0 in the lifter's 0xc000-byte buckets. Keep the
-# extra optimisation local so existing installs only rebuild one object.
-QUERY_UNIT = "main/c_016c"
-QUERY_FLAGS = ["-O3", "-include", "xc3_query.h"]
+# XC3 3.0.0, 0xc000-byte lift units. Keep header changes local to each object.
+UNIT_FLAGS = {
+    "main/c_016c": ["-O3", "-include", "xc3_query.h"],
+    "main/c_014d": ["-include", "xc3_vector.h"],
+}
 
 
-def query_flags(L, source):
-    if "%s/%s" % (source.parent.name, source.stem) == QUERY_UNIT:
-        return QUERY_FLAGS[:-1] + [str(L.stub_dir / QUERY_FLAGS[-1])]
-    return []
+def unit_flags(L, source):
+    flags = UNIT_FLAGS.get(f"{source.parent.name}/{source.stem}")
+    return flags[:-1] + [str(L.stub_dir / flags[-1])] if flags else []
 
 
 def source_hashes(L):
@@ -540,9 +540,10 @@ def source_hashes(L):
             h.update(extra)
             h.update(s.read_bytes())
             rel = "%s/%s" % (d.name, s.stem)
-            if rel == QUERY_UNIT:
-                h.update("\0".join(QUERY_FLAGS).encode())
-                h.update((L.stub_dir / QUERY_FLAGS[-1]).read_bytes())
+            if rel in UNIT_FLAGS:
+                flags = UNIT_FLAGS[rel]
+                h.update("\0".join(flags).encode())
+                h.update((L.stub_dir / flags[-1]).read_bytes())
             out[rel] = h.hexdigest()
     return out
 
@@ -572,7 +573,8 @@ def seed_obj_manifest(L, r, state):
         if not (o.is_file() and o.stat().st_mtime >= s.stat().st_mtime):
             return
     files = source_hashes(L)
-    files.pop(QUERY_UNIT, None)  # legacy objects predate the fast dispatch header
+    for unit in UNIT_FLAGS:  # legacy objects predate these headers
+        files.pop(unit, None)
     man.write_text(json.dumps({"key": compile_key(L, cpu), "files": files}), encoding="utf-8")
     r.log("compile: the objects of the earlier build are kept (%s written)" % OBJ_MANIFEST)
 
@@ -662,7 +664,7 @@ def stage_compile(L, r, state, jobs):
     def one(item):
         s, o = item
         o.parent.mkdir(parents=True, exist_ok=True)
-        p = subprocess.run([str(L.zig), "c++"] + flags + query_flags(L, s) + [
+        p = subprocess.run([str(L.zig), "c++"] + flags + unit_flags(L, s) + [
                             "-I" + str(L.include), "-I" + str(s.parent), "-c", str(s),
                             "-o" + str(o)], capture_output=True, text=True, errors="replace", env=env,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -897,7 +899,8 @@ def stage_config(L, r):
 
 def check_tools(L):
     """What the release itself must contain. Zig is not in this list: prepare fetches it (ensure_zig)."""
-    missing = [str(p) for p in (L.python, L.harness, L.rtlib(), L.stub_dir / "xc3_stub.cpp", L.stub_dir / "xc3_query.h",
+    missing = [str(p) for p in (L.python, L.harness, L.rtlib(), L.stub_dir / "xc3_stub.cpp",
+                                *(L.stub_dir / flags[-1] for flags in UNIT_FLAGS.values()),
                                 L.include / "nxrecomp" / "cxx.h", L.shader_tools / "build_cache.py")
                if not Path(p).exists()]
     return missing

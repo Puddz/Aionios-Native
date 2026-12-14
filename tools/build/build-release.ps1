@@ -196,6 +196,7 @@ $flags = @('-target', 'x86_64-windows-gnu', "-mcpu=$($variants[$Cpu].mcpu)", '-s
            '-fno-exceptions', '-fno-rtti', '-fno-strict-aliasing', '-ffp-contract=off', '-fno-math-errno',
            '-fno-threadsafe-statics', '-DNX_INLINE_INDIRECT')
 $queryHeader = Get-Item -LiteralPath (Join-Path $root 'src\xc3_query.h') -ErrorAction Stop
+$vectorHeader = Get-Item -LiteralPath (Join-Path $root 'src\xc3_vector.h') -ErrorAction Stop
 $todo = @()
 foreach ($m in $modules) {
     $dir = Join-Path $LiftDir $m
@@ -204,12 +205,16 @@ foreach ($m in $modules) {
     New-Item -ItemType Directory -Force -Path $od | Out-Null
     foreach ($s in Get-ChildItem $dir -Filter '*.cpp') {
         $o = Join-Path $od ($s.BaseName + '.o')
-        # Match xc3_setup.py's flags for the spatial query in main.
+        # Match xc3_setup.py's flags for the two specialised main units.
         $extra = @()
         $changed = $s.LastWriteTime
         if ($m -eq 'main' -and $s.BaseName -eq 'c_016c') {
             $extra = @('-O3', '-include', $queryHeader.FullName)
             if ($queryHeader.LastWriteTime -gt $changed) { $changed = $queryHeader.LastWriteTime }
+        }
+        if ($m -eq 'main' -and $s.BaseName -eq 'c_014d') {
+            $extra = @('-include', $vectorHeader.FullName)
+            if ($vectorHeader.LastWriteTime -gt $changed) { $changed = $vectorHeader.LastWriteTime }
         }
         if ((Test-Path $o) -and ((Get-Item $o).LastWriteTime -gt $changed)) { continue }
         $todo += [pscustomobject]@{ Src = $s.FullName; Obj = $o; Dir = $dir; Extra = $extra }
