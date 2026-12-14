@@ -206,6 +206,7 @@ Write-Host ("cpu: {0} (-mcpu={1}){2}" -f $Cpu, $variants[$Cpu].mcpu,
 $flags = @('-target', 'x86_64-windows-gnu', "-mcpu=$($variants[$Cpu].mcpu)", '-std=c++20', '-O1', '-w',
            '-fno-exceptions', '-fno-rtti', '-fno-strict-aliasing', '-ffp-contract=off', '-fno-math-errno',
            '-fno-threadsafe-statics', '-DNX_INLINE_INDIRECT')
+$queryHeader = Get-Item -LiteralPath (Join-Path $root 'src\xc3_query.h') -ErrorAction Stop
 $todo = @()
 foreach ($m in $modules) {
     $dir = Join-Path $LiftDir $m
@@ -214,15 +215,23 @@ foreach ($m in $modules) {
     New-Item -ItemType Directory -Force -Path $od | Out-Null
     foreach ($s in Get-ChildItem $dir -Filter '*.cpp') {
         $o = Join-Path $od ($s.BaseName + '.o')
-        if ((Test-Path $o) -and ((Get-Item $o).LastWriteTime -gt $s.LastWriteTime)) { continue }
-        $todo += [pscustomobject]@{ Src = $s.FullName; Obj = $o; Dir = $dir }
+        # Match xc3_setup.py's flags for the spatial query in main.
+        $extra = @()
+        $changed = $s.LastWriteTime
+        if ($m -eq 'main' -and $s.BaseName -eq 'c_016c') {
+            $extra = @('-O3', '-include', $queryHeader.FullName)
+            if ($queryHeader.LastWriteTime -gt $changed) { $changed = $queryHeader.LastWriteTime }
+        }
+        if ((Test-Path $o) -and ((Get-Item $o).LastWriteTime -gt $changed)) { continue }
+        $todo += [pscustomobject]@{ Src = $s.FullName; Obj = $o; Dir = $dir; Extra = $extra }
     }
 }
 Write-Host ("compile: {0} translation unit(s) with zig, {1} at a time" -f $todo.Count, $Jobs)
 if ($todo.Count) {
     $t = [Diagnostics.Stopwatch]::StartNew()
     $res = $todo | ForEach-Object -ThrottleLimit $Jobs -Parallel {
-        $o = & $using:Zig c++ @using:flags "-I$($using:inc)" "-I$($_.Dir)" -c $_.Src "-o$($_.Obj)" 2>&1 | Out-String
+        $unitFlags = $_.Extra
+        $o = & $using:Zig c++ @using:flags @unitFlags "-I$($using:inc)" "-I$($_.Dir)" -c $_.Src "-o$($_.Obj)" 2>&1 | Out-String
         [pscustomobject]@{ Src = $_.Src; Exit = $LASTEXITCODE; Log = $o }
     }
     $bad = @($res | Where-Object { $_.Exit -ne 0 })

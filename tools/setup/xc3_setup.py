@@ -38,7 +38,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 # The build recipe. Bump it whenever a release changes what prepare produces, so every install rebuilds once.
-RECIPE = 1
+RECIPE = 2
 
 PROGRAM_ID = "040074F013262001"        # Program 1 of the NS2 Edition: exefs + an almost empty romfs
 APP_ID = 0x010074F013262000            # the application id add-on ids are counted from
@@ -514,6 +514,17 @@ def nxrecomp_signature(L):
 
 OBJ_MANIFEST = "sources.json"      # in cache/build/obj: which source bytes each object was compiled from
 
+# XC3 3.0.0, main+0x11186c0 in the lifter's 0xc000-byte buckets. Keep the
+# extra optimisation local so existing installs only rebuild one object.
+QUERY_UNIT = "main/c_016c"
+QUERY_FLAGS = ["-O3", "-include", "xc3_query.h"]
+
+
+def query_flags(L, source):
+    if "%s/%s" % (source.parent.name, source.stem) == QUERY_UNIT:
+        return QUERY_FLAGS[:-1] + [str(L.stub_dir / QUERY_FLAGS[-1])]
+    return []
+
 
 def source_hashes(L):
     """{'main/c_0001': hash} for every translated source. A module's funcs.h is all declarations; what else it holds
@@ -528,7 +539,11 @@ def source_hashes(L):
             h = hashlib.blake2b(digest_size=12)
             h.update(extra)
             h.update(s.read_bytes())
-            out["%s/%s" % (d.name, s.stem)] = h.hexdigest()
+            rel = "%s/%s" % (d.name, s.stem)
+            if rel == QUERY_UNIT:
+                h.update("\0".join(QUERY_FLAGS).encode())
+                h.update((L.stub_dir / QUERY_FLAGS[-1]).read_bytes())
+            out[rel] = h.hexdigest()
     return out
 
 
@@ -556,7 +571,9 @@ def seed_obj_manifest(L, r, state):
         o = L.obj / s.parent.name / (s.stem + ".o")
         if not (o.is_file() and o.stat().st_mtime >= s.stat().st_mtime):
             return
-    man.write_text(json.dumps({"key": compile_key(L, cpu), "files": source_hashes(L)}), encoding="utf-8")
+    files = source_hashes(L)
+    files.pop(QUERY_UNIT, None)  # legacy objects predate the fast dispatch header
+    man.write_text(json.dumps({"key": compile_key(L, cpu), "files": files}), encoding="utf-8")
     r.log("compile: the objects of the earlier build are kept (%s written)" % OBJ_MANIFEST)
 
 
@@ -645,7 +662,8 @@ def stage_compile(L, r, state, jobs):
     def one(item):
         s, o = item
         o.parent.mkdir(parents=True, exist_ok=True)
-        p = subprocess.run([str(L.zig), "c++"] + flags + ["-I" + str(L.include), "-I" + str(s.parent), "-c", str(s),
+        p = subprocess.run([str(L.zig), "c++"] + flags + query_flags(L, s) + [
+                            "-I" + str(L.include), "-I" + str(s.parent), "-c", str(s),
                             "-o" + str(o)], capture_output=True, text=True, errors="replace", env=env,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return s, p.returncode, (p.stderr or "")[-600:]
@@ -879,7 +897,7 @@ def stage_config(L, r):
 
 def check_tools(L):
     """What the release itself must contain. Zig is not in this list: prepare fetches it (ensure_zig)."""
-    missing = [str(p) for p in (L.python, L.harness, L.rtlib(), L.stub_dir / "xc3_stub.cpp",
+    missing = [str(p) for p in (L.python, L.harness, L.rtlib(), L.stub_dir / "xc3_stub.cpp", L.stub_dir / "xc3_query.h",
                                 L.include / "nxrecomp" / "cxx.h", L.shader_tools / "build_cache.py")
                if not Path(p).exists()]
     return missing
