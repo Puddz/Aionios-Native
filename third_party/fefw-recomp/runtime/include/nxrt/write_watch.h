@@ -53,6 +53,13 @@ bool region_is_vamm(const Region* r);
 // poll). The pages STAY armed and valid: the caller copies their bytes now and keeps the copy current. A reservation that cannot be queried
 // (unmapped) drops its armed pages the old way (written, not valid) instead of appending them.
 void capture_poll(Region* r, std::vector<uint64_t>& out);
+// The caller keeps all regions alive and gives each a separate result vector. Returns false without polling
+// when there is too little independent work or ranges overlap. On success replaces every result before returning.
+struct CapturePoll {
+    Region* region;
+    std::vector<uint64_t>* pages;
+};
+bool try_capture_parallel(const std::vector<CapturePoll>& polls);
 // Any thread: a page capture_poll returned that the caller does not copy: not armed, not valid, written (as a write fault would leave it).
 void release_written(Region* r, uint64_t page);
 // Statistics since the last call (then reset): tracked pages dropped by forget (Map/UnmapPhysicalMemory), reservations capture_poll could

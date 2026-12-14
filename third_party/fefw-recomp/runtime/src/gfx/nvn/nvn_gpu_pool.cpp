@@ -631,6 +631,7 @@ struct Mirror {
         if (b < stamp) b = stamp;
     }
     std::vector<uint64_t> gpu_wr;       // serial of the submission that last wrote the page on the GPU (0: never): CPU snapshots wait for it
+    std::vector<uint64_t> capture_pages;   // submit-time scratch, protected by g_cap_mu
     uint64_t cap_id = 0;                // [nvn] mirror_capture: unique id (a game-thread capture names its mirror by pointer and id)
     // [nvn] mirror_gfx_subpage: render-thread index of live vertex buffer ranges (bucketed by 1 MiB) so graphics-stage
     // written SSBOs that overlap a VB (e.g. XC2 facial morph vertex buffers) write back their unaligned < 4 KiB head/tail
@@ -1632,18 +1633,29 @@ std::shared_ptr<void> mirror_capture_take() {
     const auto t0 = std::chrono::steady_clock::now();
     auto cap = std::make_shared<MirrorCapture>();
     cap->done = completed_serial();
-    static thread_local std::vector<uint64_t> pages;
     std::lock_guard<std::mutex> lk(g_cap_mu);
     CapArena* a = nullptr;
-    int64_t poll_ns = 0, copy_ns = 0;
+    int64_t copy_ns = 0;
+    const auto start = std::chrono::steady_clock::now();
+    static thread_local std::vector<mem::ww::CapturePoll> polls;
+    polls.clear();
+    for (Mirror* m : g_mirrors)
+        if (mem::ww::region_is_vamm(m->ww)) polls.push_back({m->ww, &m->capture_pages});
+    // The lock pins mirrors until all polls and copies finish. Only polling can run concurrently;
+    // arena allocation, guest reads and run emission stay on the submitting thread in mirror order.
+    const bool ready = mem::ww::try_capture_parallel(polls);
+    int64_t poll_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count();
     for (Mirror* mp : g_mirrors) {
         Mirror& m = *mp;
-        if (!m.ww || !mem::ww::region_is_vamm(m.ww)) continue;   // heap pools: the replay (their pages must be armed again)
-        pages.clear();
-        const auto tp0 = std::chrono::steady_clock::now();
-        mem::ww::capture_poll(m.ww, pages);
+        if (!mem::ww::region_is_vamm(m.ww)) continue;
+        auto& pages = m.capture_pages;
+        if (!ready) {
+            const auto tp0 = std::chrono::steady_clock::now();
+            pages.clear();
+            mem::ww::capture_poll(m.ww, pages);
+            poll_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - tp0).count();
+        }
         const auto tp1 = std::chrono::steady_clock::now();
-        poll_ns += std::chrono::duration_cast<std::chrono::nanoseconds>(tp1 - tp0).count();
         if (pages.empty()) continue;
         if (!std::is_sorted(pages.begin(), pages.end())) std::sort(pages.begin(), pages.end());
         for (size_t i = 0; i < pages.size();) {

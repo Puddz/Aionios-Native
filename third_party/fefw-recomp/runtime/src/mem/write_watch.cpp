@@ -23,6 +23,7 @@
 #include <atomic>
 #include <bit>
 #include <chrono>
+#include <execution>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -746,6 +747,35 @@ std::atomic<uint64_t> g_cap_forgot{0}, g_cap_pollfail{0};
 void capture_stats(uint64_t* f, uint64_t* p) { *f = g_cap_forgot.exchange(0); *p = g_cap_pollfail.exchange(0); }
 void set_capture_owns_vamm(bool on) { g_capture_owns_vamm.store(on); }
 bool region_is_vamm(const Region* r) { return r && r->vamm; }
+
+bool try_capture_parallel(const std::vector<CapturePoll>& polls) {
+    // Large geometry pools need hundreds of 64 KiB queries apiece. Bound the work submitted to the
+    // host thread pool, and keep small captures on the submitter. No worker takes the mirror mutex.
+    constexpr uint64_t large = (64ull << 20) / kPage;
+    const CapturePoll* jobs[4];
+    size_t n = 0;
+    for (const auto& poll : polls) {
+        if (poll.region->npages >= large && n < 4) jobs[n++] = &poll;
+    }
+    if (n < 2) return false;
+    // GetWriteWatch resets the OS record. Two mirrors covering the same page must retain their
+    // original poll/copy order, even if only one of them would have gone to a worker.
+    for (size_t i = 0; i < polls.size(); ++i) {
+        const Region* a = polls[i].region;
+        for (size_t j = 0; j < i; ++j) {
+            const Region* b = polls[j].region;
+            if (a->base < b->base + b->npages * kPage && b->base < a->base + a->npages * kPage) return false;
+        }
+    }
+    auto run = [](const CapturePoll* p) {
+        p->pages->clear();
+        capture_poll(p->region, *p->pages);
+    };
+    std::for_each(std::execution::par, jobs, jobs + n, run);
+    for (const auto& poll : polls)
+        if (std::find(jobs, jobs + n, &poll) == jobs + n) run(&poll);
+    return true;
+}
 
 void capture_poll(Region* r, std::vector<uint64_t>& out) {
     if (!r || !r->vamm) return;

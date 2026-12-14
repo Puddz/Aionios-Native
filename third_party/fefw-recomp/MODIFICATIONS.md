@@ -21,6 +21,7 @@ This directory is a **modified fork** of `Goldoire/fefw-recomp` (the original Gi
 
 | `file` | date | change |
 |---|---|---|
+| `runtime/src/gfx/nvn/nvn_gpu_pool.cpp`, `runtime/src/mem/write_watch.cpp`, `runtime/include/nxrt/write_watch.h`, `runtime/tests/test_svc_memory.cpp` | 2026-12-14 | Poll disjoint geometry pools concurrently at submit and test write detection, reset, overlap and unmapping. |
 | `runtime/src/gfx/nvn/{nvn_gpu.cpp,nvn_pipeline.cpp,nvn_pipeline.h,nvn_replay.cpp,nvn_dynamic_uniforms.h}`, `runtime/tests/gfx/test_nvn_dynamic_uniforms.cpp` | 2026-12-14 | Reduce persistent texture descriptor pool size, bind eligible uniform buffer offsets dynamically and test binding order, limits and rebinding. |
 | `runtime/src/gfx/nvn/{nvn_gpu.cpp,nvn_gpu_internal.h,nvn_gpu_pool.cpp,nvn_replay.cpp,nvn_submission_cache.h}`, `runtime/tests/gfx/test_nvn_submission_cache.cpp` | 2026-12-14 | Batch ordered geometry uploads and reuse descriptor allocations after the submission slot completes. Cover batching and recycling rules in unit tests. |
 | `runtime/tests/{test_svc_am.cpp,test_svc_common.cpp,test_svc_settings.cpp,test_svc_info.cpp}` | 2026-12-11 | four cases no longer depend on the PC that runs them: the three default-language cases give the title American English only, so a Windows display language other than US English still answers `en-US`; the GetInfo SystemResourceSizeTotal case expects the registered game's own value (`game::Info::title_defaults`) instead of 0. |

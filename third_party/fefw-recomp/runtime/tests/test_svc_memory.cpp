@@ -6,6 +6,7 @@
 #include "nxrt/kernel.h"
 #include "nxrt/memory.h"
 #include "nxrt/svc.h"
+#include "nxrt/write_watch.h"
 
 #include <windows.h>
 
@@ -439,6 +440,44 @@ NXTEST(map_physical_memory_large_unmap_maps_again) {
     CHECK_EQ(svc(0x2C, addr, size).rc, 0u);         // mapped again: the deferred releases are done first
     CHECK_EQ(*word_at(addr + size - kPg), 0u);      // fresh pages read as zero
     CHECK_EQ(svc(0x2D, addr, size).rc, 0u);
+    teardown();
+}
+
+NXTEST(capture_parallel_tracks_each_pool_and_preserves_overlapping_polls) {
+    setup();
+    namespace ww = nxrt::mem::ww;
+    const uint64_t base = mem::alias_base() + 4 * kMiB, stride = 64 * kMiB;
+    // Sparse pools, each with a write on either side of a Windows reservation boundary.
+    ww::Region* regions[5]{};
+    std::vector<uint64_t> pages[5];
+    std::vector<ww::CapturePoll> polls;
+    for (unsigned i = 0; i < 5; ++i) {
+        const uint64_t addr = base + i * stride;
+        CHECK_EQ(svc(0x2C, addr + 15 * kPg, 2 * kPg).rc, 0u);
+        regions[i] = ww::region_create(addr, stride);
+        CHECK(ww::region_is_vamm(regions[i]));
+        CHECK(ww::arm(regions[i], 15, 2));
+        polls.push_back({regions[i], &pages[i]});
+        *word_at(addr + (15 + i % 2) * kPg) = i + 1;
+    }
+    std::vector<uint64_t> extra;
+    polls.push_back({regions[0], &extra});
+    CHECK(!ww::try_capture_parallel(polls));   // must consume no writes
+    polls.pop_back();
+    CHECK(ww::try_capture_parallel(polls));
+    for (unsigned i = 0; i < 5; ++i) {
+        CHECK_EQ(pages[i].size(), 1u);
+        if (!pages[i].empty()) CHECK_EQ(pages[i][0], 15u + i % 2);
+    }
+    CHECK(ww::try_capture_parallel(polls));
+    for (auto& v : pages) CHECK(v.empty());
+    *word_at(base + 15 * kPg) = 42;
+    CHECK_EQ(svc(0x2D, base + stride + 15 * kPg, 2 * kPg).rc, 0u);
+    CHECK(ww::try_capture_parallel(polls));
+    CHECK_EQ(pages[0].size(), 1u);
+    CHECK(pages[1].empty());
+    CHECK(!ww::page_valid(regions[1], 16));
+    for (auto* r : regions) ww::region_destroy(r);
     teardown();
 }
 
