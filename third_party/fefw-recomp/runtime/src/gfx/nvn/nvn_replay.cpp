@@ -3853,7 +3853,7 @@ VkDescriptorSet build_set(const ProgLayout& pl, uint32_t set, PushSet0* out_push
         RsScope rs_alloc(kRsAlloc);
         VkDescriptorSet ds = keep ? set_keep_alloc(pl.sets[set]) : VK_NULL_HANDLE;
         const bool kept = ds != VK_NULL_HANDLE;
-        if (!ds) ds = F->alloc_set(pl.sets[set]);
+        if (!ds) ds = tpl_idx == nb ? F->reusable_set(pl.sets[set]) : F->alloc_set(pl.sets[set]);
         if (!ds) return VK_NULL_HANDLE;
         g_rs.set_writes += tpl_idx;
         vkUpdateDescriptorSetWithTemplate(vkdev(), ds, pl.templates[set], tpl_slots);

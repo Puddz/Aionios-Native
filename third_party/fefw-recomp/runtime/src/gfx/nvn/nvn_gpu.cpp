@@ -34,6 +34,7 @@
 #include "nxrt/lowlat.h"
 #include "vk_gauges.h"
 #include "nvn_gpu_internal.h"
+#include "nvn_submission_cache.h"
 #include "nvn_impl.h"
 #include "nvn_pipeline.h"
 #include "nvn_present_pass.h"
@@ -56,11 +57,20 @@ nxrt::GaugeCounter g_gauge_render_queue("nvn.render_queue");     // jobs queued 
 nxrt::GaugeCounter g_gauge_barriers_mem("nvn.cnt.barriers_mem");   // full memory barriers recorded (cumulative; per frame = delta / frames)
 nxrt::GaugeCounter g_gauge_barriers_img("nvn.cnt.barriers_img");   // image layout barriers recorded (cumulative)
 
+auto emit_geometry(VkCommandBuffer cb) {
+    return [cb](VkBuffer src, VkBuffer dst, unsigned count, const VkBufferCopy* regions) {
+        vkCmdCopyBuffer(cb, src, dst, count, regions);
+        memory_barrier(cb);
+    };
+}
+
 struct Slot {
+    GeometryBatch geometry;
     VkCommandPool pool = VK_NULL_HANDLE;
     VkCommandBuffer cb = VK_NULL_HANDLE;
     std::vector<VkDescriptorPool> dpools;
     size_t dpool_cur = 0;
+    ReusableSets descriptors;
     gfx::Buffer upload;
     VkDeviceSize upload_off = 0;
     std::vector<gfx::Buffer> upload_overflow;  // reusable 16 MiB chunks borrowed from g->upload_pool (returned on slot reset, never freed per frame!)
@@ -535,10 +545,15 @@ Slot& acquire_slot() {
     vkResetCommandPool(g->dev->device(), s.pool, 0);
     s.pro_next = 0;
     s.pro_cur = s.pro_final = VK_NULL_HANDLE;
-    for (VkDescriptorPool p : s.dpools) vkResetDescriptorPool(g->dev->device(), p, 0);
-    vk_gauge_descriptor_sets().sub(static_cast<int64_t>(s.sets_live));   // the reset freed them
-    s.sets_live = 0;
-    s.dpool_cur = 0;
+    // The slot's timeline wait and command pool reset above make its sets
+    // writable again. Bound retention on layout churn, pool overflow and
+    // transient allocations (effects and non-template updates).
+    if (!s.descriptors.rewind(prog_layout_gen(), s.dpool_cur, s.sets_live)) {
+        for (VkDescriptorPool p : s.dpools) vkResetDescriptorPool(g->dev->device(), p, 0);
+        vk_gauge_descriptor_sets().sub(static_cast<int64_t>(s.sets_live));
+        s.sets_live = 0;
+        s.dpool_cur = 0;
+    }
     s.upload_off = 0;
     s.overflow_off = 0;
     constexpr size_t kUploadPoolMax = 8;
@@ -557,6 +572,17 @@ Slot& acquire_slot() {
 
 // ---- Frame ---------------------------------------------------------------------------------------------------------------
 VkCommandBuffer Frame::prologue() {
+    Slot& s = *static_cast<Slot*>(slot);
+    s.geometry.flush(emit_geometry(s.pro_cur));
+    return geometry_prologue();
+}
+
+void Frame::geometry_copy(VkBuffer src, VkBuffer dst, const VkBufferCopy& region) {
+    Slot& s = *static_cast<Slot*>(slot);
+    s.geometry.append(emit_geometry(s.pro_cur), src, dst, region);
+}
+
+VkCommandBuffer Frame::geometry_prologue() {
     Slot& s = *static_cast<Slot*>(slot);
     if (s.pro_cur) return s.pro_cur;
     if (s.pro_next >= s.pros.size()) {
@@ -671,6 +697,12 @@ UploadAlloc Frame::adopt_staging(gfx::Buffer b) {
 void Frame::defer(std::function<void()> fn) {
     g->deferred.push_back({serial, std::move(fn)});
     g_gauge_deferred.add(1);
+}
+
+VkDescriptorSet Frame::reusable_set(VkDescriptorSetLayout layout) {
+    if (g->dev->device_lost()) return VK_NULL_HANDLE;
+    Slot& s = *static_cast<Slot*>(slot);
+    return s.descriptors.take(layout, [&] { return alloc_set(layout); });
 }
 
 VkDescriptorSet Frame::alloc_set(VkDescriptorSetLayout layout) {
@@ -940,6 +972,7 @@ namespace {
 VkCommandBuffer end_prologue(Slot& s) {
     VkCommandBuffer c = s.pro_cur;
     if (!c) return VK_NULL_HANDLE;
+    s.geometry.flush(emit_geometry(c));
     s.pro_cur = VK_NULL_HANDLE;
     return vkEndCommandBuffer(c) == VK_SUCCESS ? c : VK_NULL_HANDLE;
 }
@@ -1003,6 +1036,7 @@ uint64_t submit_on_render_thread(const std::function<void(Frame&)>& record, uint
                 static_cast<unsigned long long>(serial), e.what());
         replay_abort_submit();
         vkResetCommandPool(g->dev->device(), s.pool, 0);
+        s.geometry.count = 0;
         s.pro_next = 0;
         s.pro_cur = s.pro_final = VK_NULL_HANDLE;
         vkBeginCommandBuffer(s.cb, &bi);

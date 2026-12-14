@@ -1318,7 +1318,6 @@ bool cap_ensure(Mirror& m, uint64_t first, uint64_t last) {
 }
 bool cap_ensure_slow(Mirror& m, uint64_t first, uint64_t last) {
     if (!g_cur_frame) { g_cap_esc[kEscNoFrame]++; return false; }
-    bool any_copied = false;
     for (uint64_t p = first; p <= last;) {
         if (page_valid(m, p)) { ++p; continue; }
         uint64_t q = p + 1;
@@ -1326,7 +1325,7 @@ bool cap_ensure_slow(Mirror& m, uint64_t first, uint64_t last) {
         if (mem::ww::page_banned(m.ww, p) || !arm_timed(m.ww, p, q - p)) { g_cap_esc[kEscUntracked]++; return false; }
         const uint64_t len = (q - p) * kPageBytes;
         UploadAlloc u = g_cur_frame->upload(len, 256);
-        VkCommandBuffer pc = u ? g_cur_frame->prologue() : VK_NULL_HANDLE;
+        VkCommandBuffer pc = u ? g_cur_frame->geometry_prologue() : VK_NULL_HANDLE;
         if (!pc) { mem::ww::invalidate(m.ww, p, q - p); g_cap_esc[kEscUpload]++; return false; }
         std::memcpy(u.ptr, m.pg->base + p * kPageBytes, static_cast<size_t>(len));
         if (pc != g_cap_pc) { memory_barrier(pc); g_cap_pc = pc; }   // earlier work on the copy (previous parts) first
@@ -1338,9 +1337,8 @@ bool cap_ensure_slow(Mirror& m, uint64_t first, uint64_t last) {
             if (c_hi <= copy_lo || c_lo >= copy_hi) continue;
             const uint64_t sub_lo = std::max(copy_lo, c_lo), sub_hi = std::min(copy_hi, c_hi);
             const VkBufferCopy c{u.offset + (sub_lo - copy_lo), sub_lo - c_lo, sub_hi - sub_lo};
-            vkCmdCopyBuffer(pc, u.buffer, m.chunks[ci].buffer, 1, &c);
+            g_cur_frame->geometry_copy(u.buffer, m.chunks[ci].buffer, c);
         }
-        any_copied = true;
         g_cap_first += static_cast<int64_t>(len);
         const uint32_t now_p = presents_now();
         const uint32_t stamp = now_p ? now_p : 1;
@@ -1352,7 +1350,6 @@ bool cap_ensure_slow(Mirror& m, uint64_t first, uint64_t last) {
         }
         p = q;
     }
-    if (any_copied && g_cap_pc) memory_barrier(g_cap_pc);         // one barrier covering all copied runs before the part's commands
     return true;
 }
 

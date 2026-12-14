@@ -98,7 +98,12 @@ struct Frame {
     // [nvn] tex_prologue: a command buffer that goes to the queue right before this submission's current one (opened on first use). First
     // uploads of textures no command of the submission has touched yet are recorded here, so the replay need not end a render pass for them.
     VkCommandBuffer prologue();
-    // A descriptor set of this submission's pool (freed when the slot is reused). Null on failure.
+    VkCommandBuffer geometry_prologue();
+    void geometry_copy(VkBuffer src, VkBuffer dst, const VkBufferCopy& region);
+    // For complete template writes only: reuse a matching allocation from
+    // this slot's previous, completed submission.
+    VkDescriptorSet reusable_set(VkDescriptorSetLayout layout);
+    // A fresh set from this slot. Null on failure.
     VkDescriptorSet alloc_set(VkDescriptorSetLayout layout);
 };
 
