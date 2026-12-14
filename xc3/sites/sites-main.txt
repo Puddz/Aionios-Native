@@ -36,6 +36,10 @@ entryhook 7101022d00   # the same for layers of kind 3 (the ones in mode 0 repla
 entryhook 7101023840   # the same for dense layers with a range of 40 m or more
 midhook 7101022dd8     # kind 3: the range is settled in s8 and the cell size in w12 (5 m = mode 0, the dense cover's fixed 50 m)
 
+# Field model draw distance. The camera test compares horizontal distance squared with s4. The hook
+# selects the two passes from 0x710056f530 called by 0x7100577b20, leaving other object types alone.
+midhook 710056e82c     # after the saved link register is restored, before the radius comparisons
+
 # Pickup draw distance ([xc3] pickup_distance). A collectable or dropped item on the field is a mote of light until
 # the party is within 30 m of it (DropItem.bin +0x24), then its item model fades in. The item's update routine
 # (0x7100bfd5a0) loads that range into s0 just before this address; xc3_boot.cpp scales it there (1 = the game's

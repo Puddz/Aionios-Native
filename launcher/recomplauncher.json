@@ -489,6 +489,42 @@
       "group": "Display"
     },
     {
+      "id": "field_model_distance",
+      "label": "Field model draw distance",
+      "help": "Shows distant field models such as the machines on Yzana Plains sooner and keeps them visible for longer. Higher values can cost performance. This does not change all enemies or terrain. Applies live in the F1 menu.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "Default",
+          "set": {
+            "xc3/field_model_distance": "1"
+          }
+        },
+        {
+          "label": "1.25x",
+          "set": {
+            "xc3/field_model_distance": "1.25"
+          }
+        },
+        {
+          "label": "1.5x",
+          "set": {
+            "xc3/field_model_distance": "1.5"
+          }
+        },
+        {
+          "label": "2x",
+          "set": {
+            "xc3/field_model_distance": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/field_model_distance": "1"
+      },
+      "group": "Display"
+    },
+    {
       "id": "pickup_distance",
       "label": "Pickup draw distance",
       "help": "Collectables and dropped items on the field are a mote of light from afar and turn into the item itself up close (within 30 m in the game). This shows the item itself from further away. Changed in the game's F1 menu, it applies straight away.",

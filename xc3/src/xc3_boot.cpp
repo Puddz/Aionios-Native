@@ -1650,7 +1650,7 @@ int main(int argc, char **argv) {
     // their range with a fixed 50 m after the hook; [xc3] grass_dense_distance, below, scales that one.
     // The cell bitmap holds 65536 cells a layer, (2 * range / cell + 1) squared: 4 x 25 m over 20 m cells is 121.
     //
-    // All three distances (this, the dense grass and the pickups below) are read again four times a second, so a change in the F1 menu shows in the running game. The
+    // The draw distances are read again four times a second, so a change in the F1 menu shows in the running game. The
     // hooks are always there; at 1 they hand the game's own value on untouched.
     static const auto live_mul = [](const char* key, const char* name, std::atomic<float>& cur, std::atomic<int64_t>& next, float hi) -> float {
         const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -1696,6 +1696,27 @@ int main(int argc, char **argv) {
             static std::atomic<int> lines{0};
             if (lines.fetch_add(1) < 3)
                 NXLOG_I("xc3", "dense grass distance: layer %d, the game's %.1f m, planted to %.1f m", static_cast<int>(c->x[22]), own, c->v[8].f[0]);
+            return 0;
+        });
+    }
+    // Field models (including the four machines on Yzana Plains). The common test at 0x710056e690
+    // also runs for other systems. Its epilogue restored LR at +0x190, with the 0x50-byte frame still
+    // live. Only the two calls in 0x710056f530 have a parent LR at sp + 0x50 + 0x28 that we inspect.
+    // The model manager calls that pair at 0x7100577b20. Scale both squared limits (100/120 m for
+    // these machines), keeping the gap between appearing and disappearing, height and angle tests.
+    {
+        static std::atomic<float> s_model{1.0f};
+        static std::atomic<int64_t> s_model_next{0};
+        nxrt::hook_add_mid(g_main_base + 0x56e82c, [](Ctx* c, uint64_t, void*) -> int {
+            if (c->x[30] != g_main_base + 0x56f560 && c->x[30] != g_main_base + 0x56f56c) return 0;
+            uint64_t caller;
+            std::memcpy(&caller, reinterpret_cast<const void*>(c->x[31] + 0x78), sizeof caller);
+            if (caller != g_main_base + 0x577b24) return 0;
+            uint32_t origin;
+            std::memcpy(&origin, reinterpret_cast<const void*>(c->x[19] + 0x18), sizeof origin);
+            if (origin != 1) return 0;   // camera only, never party proximity
+            const float mul = live_mul("field_model_distance", "field model", s_model, s_model_next, 2.0f);
+            if (mul > 1.0f && c->v[4].f[0] > 0.0f) c->v[4].f[0] *= mul * mul;
             return 0;
         });
     }
