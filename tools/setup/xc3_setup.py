@@ -518,12 +518,33 @@ OBJ_MANIFEST = "sources.json"      # in cache/build/obj: which source bytes each
 UNIT_FLAGS = {
     "main/c_016c": ["-O3", "-include", "xc3_query.h"],
     "main/c_014d": ["-include", "xc3_vector.h"],
+    "main/c_0168": ["-O3"],  # recursive visibility traversal
 }
 
 
 def unit_flags(L, source):
     flags = UNIT_FLAGS.get(f"{source.parent.name}/{source.stem}")
-    return flags[:-1] + [str(L.stub_dir / flags[-1])] if flags else []
+    if flags and "-include" in flags:
+        return flags[:-1] + [str(L.stub_dir / flags[-1])]
+    return flags or []
+
+
+def plane_code(data):
+    """Specialise only the two stack-based visibility calls in the 3.0.0 lift.
+
+    Both build paths compile a private copy beside the object. Leave other
+    callers and the original lift intact. An unfamiliar lift runs unchanged.
+    """
+    calls = [b"0x7100fa" + lr + b"ULL; f_7100f9fff0(c);" for lr in (b"03b8", b"05b8")]
+    if all(data.count(call) == 1 for call in calls):
+        for call in calls:
+            data = data.replace(call, call.replace(b"f_7100f9fff0(c)", b"xc3_planes(c, f_7100f9fff0)"))
+    return data
+
+
+def plane_source(source, output):
+    output.write_bytes(plane_code(source.read_bytes()))
+    return output
 
 
 def source_hashes(L):
@@ -538,12 +559,14 @@ def source_hashes(L):
         for s in sorted(d.glob("*.cpp")):
             h = hashlib.blake2b(digest_size=12)
             h.update(extra)
-            h.update(s.read_bytes())
             rel = "%s/%s" % (d.name, s.stem)
+            data = s.read_bytes()
+            h.update(plane_code(data) if rel == "main/c_014d" else data)
             if rel in UNIT_FLAGS:
                 flags = UNIT_FLAGS[rel]
                 h.update("\0".join(flags).encode())
-                h.update((L.stub_dir / flags[-1]).read_bytes())
+                if "-include" in flags:
+                    h.update((L.stub_dir / flags[-1]).read_bytes())
             out[rel] = h.hexdigest()
     return out
 
@@ -664,8 +687,9 @@ def stage_compile(L, r, state, jobs):
     def one(item):
         s, o = item
         o.parent.mkdir(parents=True, exist_ok=True)
+        src = plane_source(s, o.with_suffix(".cpp")) if (s.parent.name, s.stem) == ("main", "c_014d") else s
         p = subprocess.run([str(L.zig), "c++"] + flags + unit_flags(L, s) + [
-                            "-I" + str(L.include), "-I" + str(s.parent), "-c", str(s),
+                            "-I" + str(L.include), "-I" + str(s.parent), "-c", str(src),
                             "-o" + str(o)], capture_output=True, text=True, errors="replace", env=env,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return s, p.returncode, (p.stderr or "")[-600:]
@@ -900,7 +924,7 @@ def stage_config(L, r):
 def check_tools(L):
     """What the release itself must contain. Zig is not in this list: prepare fetches it (ensure_zig)."""
     missing = [str(p) for p in (L.python, L.harness, L.rtlib(), L.stub_dir / "xc3_stub.cpp",
-                                *(L.stub_dir / flags[-1] for flags in UNIT_FLAGS.values()),
+                                *(L.stub_dir / flags[-1] for flags in UNIT_FLAGS.values() if "-include" in flags),
                                 L.include / "nxrecomp" / "cxx.h", L.shader_tools / "build_cache.py")
                if not Path(p).exists()]
     return missing

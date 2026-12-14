@@ -205,7 +205,7 @@ foreach ($m in $modules) {
     New-Item -ItemType Directory -Force -Path $od | Out-Null
     foreach ($s in Get-ChildItem $dir -Filter '*.cpp') {
         $o = Join-Path $od ($s.BaseName + '.o')
-        # Match xc3_setup.py's flags for the two specialised main units.
+        # Match xc3_setup.py's flags for the specialised main units.
         $extra = @()
         $changed = $s.LastWriteTime
         if ($m -eq 'main' -and $s.BaseName -eq 'c_016c') {
@@ -216,8 +216,21 @@ foreach ($m in $modules) {
             $extra = @('-include', $vectorHeader.FullName)
             if ($vectorHeader.LastWriteTime -gt $changed) { $changed = $vectorHeader.LastWriteTime }
         }
+        if ($m -eq 'main' -and $s.BaseName -eq 'c_0168') {
+            $extra = @('-O3')
+            if ($PSCommandPath -and (Get-Item $PSCommandPath).LastWriteTime -gt $changed) {
+                $changed = (Get-Item $PSCommandPath).LastWriteTime
+            }
+        }
         if ((Test-Path $o) -and ((Get-Item $o).LastWriteTime -gt $changed)) { continue }
-        $todo += [pscustomobject]@{ Src = $s.FullName; Obj = $o; Dir = $dir; Extra = $extra }
+        $src = $s.FullName
+        if ($m -eq 'main' -and $s.BaseName -eq 'c_014d') {
+            $src = Join-Path $od $s.Name
+            $py = if ($env:XC2_PYTHON) { $env:XC2_PYTHON } else { 'python' }
+            & $py -B -c 'import sys; sys.path.insert(0,sys.argv[1]); from pathlib import Path; from xc3_setup import plane_source; plane_source(Path(sys.argv[2]),Path(sys.argv[3]))' (Join-Path $repo 'tools/setup') $s.FullName $src
+            if ($LASTEXITCODE) { throw 'could not prepare the visibility tests' }
+        }
+        $todo += [pscustomobject]@{ Src = $src; Obj = $o; Dir = $dir; Extra = $extra }
     }
 }
 Write-Host ("compile: {0} translation unit(s) with zig, {1} at a time" -f $todo.Count, $Jobs)

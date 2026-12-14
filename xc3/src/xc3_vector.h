@@ -33,3 +33,50 @@ static NX_INLINE void xc3_unary(V128* dst, const V128* src, int op, int dbl, int
 }
 
 #define v_f1v xc3_unary
+
+// The two visibility tests rebuild six planes on the guest stack for
+// every node. The fourth lane of each normal is read before it is written.
+// Match those six words as well as the five input triples, bit for bit.
+static NX_INLINE void xc3_planes(Ctx* c, void (*build)(Ctx*)) {
+    struct Entry {
+        uint32_t key[21];
+        uint32_t planes[6][5];
+        V128 low[8], high[10];
+        uint64_t x8, fn;
+        bool valid;
+    };
+    // The full key resolves collisions. Stack lanes vary with recursion depth.
+    static thread_local Entry cache[16]{};
+    const auto src = c->x[0], dst = c->x[1];
+    if (dst != c->x[31] || (src <= dst ? dst - src < 76 : src - dst < 180)) {
+        build(c);
+        return;
+    }
+    uint32_t key[21];
+    for (unsigned i = 0; i < 5; ++i)
+        std::memcpy(key + 3 * i, reinterpret_cast<const void*>(src + 16 * i), 12);
+    uint32_t hash = 0;
+    for (unsigned i = 0; i < 6; ++i) {
+        std::memcpy(key + 15 + i, reinterpret_cast<const void*>(dst + 32 * i + 12), 4);
+        hash = hash * 31 + key[15 + i];
+    }
+    auto& e = cache[(hash * 2654435761u) >> 28];
+    if (e.valid && std::memcmp(e.key, key, sizeof key) == 0) {
+        for (unsigned i = 0; i < 6; ++i)
+            std::memcpy(reinterpret_cast<void*>(dst + 32 * i), e.planes[i], 20);
+        std::memcpy(c->v, e.low, sizeof e.low);
+        std::memcpy(c->v + 16, e.high, sizeof e.high);
+        c->x[8] = e.x8;
+        c->fn = e.fn;
+        return;
+    }
+    build(c);
+    std::memcpy(e.key, key, sizeof key);
+    for (unsigned i = 0; i < 6; ++i)
+        std::memcpy(e.planes[i], reinterpret_cast<const void*>(dst + 32 * i), 20);
+    std::memcpy(e.low, c->v, sizeof e.low);
+    std::memcpy(e.high, c->v + 16, sizeof e.high);
+    e.x8 = c->x[8];
+    e.fn = c->fn;
+    e.valid = true;
+}

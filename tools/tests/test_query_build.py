@@ -14,6 +14,29 @@ class QueryBuildTests(unittest.TestCase):
         self.check_unit("c_016c", "xc3_query.h", ["-O3"])
         self.check_unit("c_014d", "xc3_vector.h", [])
 
+    def test_traversal_flags(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            layout = SimpleNamespace(lift=Path(tmp))
+            src = layout.lift / "main/c_0168.cpp"
+            src.parent.mkdir()
+            src.touch()
+            self.assertEqual(setup.unit_flags(layout, src), ["-O3"])
+            self.assertEqual(setup.unit_flags(layout, layout.lift / "sdk/c_0168.cpp"), [])
+            self.assertIn("main/c_0168", setup.source_hashes(layout))
+
+    def test_plane_calls_are_scoped_and_fall_back_together(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "lift.cpp"
+            output = Path(tmp) / "private.cpp"
+            calls = [f"0x7100fa{lr}ULL; f_7100f9fff0(c);" for lr in ("03b8", "05b8", "086c")]
+            for lines, count in [(calls, 2), (calls[1:], 0), (calls + calls, 0)]:
+                text = "\n".join(lines)
+                source.write_text(text)
+                setup.plane_source(source, output)
+                self.assertEqual(source.read_text(), text)
+                self.assertEqual(output.read_text().count("xc3_planes("), count)
+                self.assertIn(calls[-1], output.read_text())
+
     def check_unit(self, unit, filename, flags_prefix):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
