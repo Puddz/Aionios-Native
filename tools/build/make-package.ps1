@@ -178,6 +178,7 @@ if (-not $NoZip) {
     try { & tar.exe -a -c -f $zip $name } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { throw "zip failed ($LASTEXITCODE)" }
     $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-    Set-Content -LiteralPath "$zip.sha256" -Value "$hash  $name.zip" -Encoding ascii
+    # LF, not CRLF: sha256sum -c takes the CR as part of the file name.
+    Set-Content -LiteralPath "$zip.sha256" -Value "$hash  $name.zip`n" -NoNewline -Encoding ascii
     Write-Host ("zip: {0:N0} MB  {1}" -f ((Get-Item $zip).Length / 1MB), $zip)
 }
