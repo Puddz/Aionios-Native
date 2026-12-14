@@ -1278,6 +1278,27 @@ NXTEST(texprep_background_upload) {
             tile_into_storage(many[i]);
             gpu::texture_bound(many[i].t.get());
         }
+        // A byte-limited submission must not consume the offers that did not fit.
+        // Each texture can be offered once, even when it exceeds the budget alone.
+        tp::wait_idle_for_test();
+        const uint64_t bytes = many.front().t->storage_size;
+        std::vector<Ref<Texture>> batch;
+        std::vector<Texture*> seen;
+        auto collect = [&](size_t limit, uint64_t budget, size_t expected) {
+            batch.clear();
+            tp::ready_textures(batch, limit, budget);
+            CHECK_EQ(batch.size(), expected);
+            for (const auto& t : batch) {
+                CHECK(std::find(seen.begin(), seen.end(), t.get()) == seen.end());
+                seen.push_back(t.get());
+            }
+        };
+        collect(12, bytes - 1, 1);
+        collect(12, 3 * bytes - 1, 2);
+        collect(3, 10 * bytes, 3);
+        collect(24, 18 * bytes, 18);
+        collect(24, 24 * bytes, 0);
+        for (const auto& tex : many) CHECK(std::find(seen.begin(), seen.end(), tex.t.get()) != seen.end());
         for (size_t i = 0; i < many.size(); ++i) upload_and_compare(many[i], "burst of 24 textures");
         // 6. a big texture comes with an upload buffer that the job already filled
         Tex big;

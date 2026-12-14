@@ -657,15 +657,21 @@ void reopen_staging() {
     if (g_state) S().quiesced.store(false);
 }
 
-void ready_textures(std::vector<Ref<Texture>>& out, size_t max) {
+void ready_textures(std::vector<Ref<Texture>>& out, size_t max, uint64_t max_bytes) {
     if (!g_state || !enabled()) return;
     std::lock_guard<std::mutex> lk(S().mu);
     for (auto& kv : S().map) {
         if (out.size() >= max) break;
         Entry& e = kv.second;
         if (e.st == Entry::Done && e.res && e.keep && !e.offered) {
-            e.offered = true;
+            // Only mark entries that fit. Leave the first deferred texture for the
+            // next submission, where even an oversized first item can make progress.
+            const uint64_t bytes = e.keep->storage_size;
+            if (!out.empty() && bytes > max_bytes) break;
             out.push_back(e.keep);
+            e.offered = true;
+            if (bytes >= max_bytes) break;
+            max_bytes -= bytes;
         }
     }
 }

@@ -65,10 +65,10 @@ bool hash_storage(const Texture& t, uint64_t& h);
 void release_staging();
 void reopen_staging();
 
-// Render thread: up to `max` textures whose background result is finished (Done) and not taken yet. A job starts when a texture is bound in
-// a command list or registered big, so these are about to be drawn: the replay uploads them at the start of a submission, outside every
-// pass ([nvn] tex_preupload), instead of breaking a render pass for each one at its first draw. take() still checks the result is current.
-void ready_textures(std::vector<Ref<Texture>>& out, size_t max);
+// Select at most `max` prepared textures for upload outside render passes at submission start.
+// Allow one oversized texture by itself. Results beyond the byte budget stay eligible for the
+// next submission. take() still checks that each result is current before using it.
+void ready_textures(std::vector<Ref<Texture>>& out, size_t max, uint64_t max_bytes);
 
 // Counters for the log line and the tests.
 struct Stats {

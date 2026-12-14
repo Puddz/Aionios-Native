@@ -8804,19 +8804,16 @@ void replay_begin_submit(Frame& f) {
             ready.clear();
             static const size_t max_pre_n = static_cast<size_t>(std::clamp<int64_t>(nxrt::config_get_int("nvn", "tex_preupload_max", 12), 1, 1024));
             static const uint64_t max_pre_bytes = static_cast<uint64_t>(std::clamp<int64_t>(nxrt::config_get_int("nvn", "tex_preupload_kb", 4096), 256, 524288)) << 10;
-            texprep::ready_textures(ready, max_pre_n);
+            texprep::ready_textures(ready, max_pre_n, max_pre_bytes);
             if (!ready.empty()) {
                 NXFT("tex.preupload");
                 uint32_t n = 0;
-                uint64_t bytes = 0;
                 for (const Ref<Texture>& rt : ready) {
                     Texture* t = rt.get();
                     if (!t || t->destroyed.load() || !tex_gpu(t)) continue;
-                    if (n > 0 && bytes + t->storage_size > max_pre_bytes) break;
                     out_texture_read(t);
                     tex_ensure_current(t, f);
                     tex_transition(t, f, tex_sampled_layout(t));
-                    bytes += t->storage_size;
                     ++n;
                 }
                 static uint64_t total = 0, calls = 0;
