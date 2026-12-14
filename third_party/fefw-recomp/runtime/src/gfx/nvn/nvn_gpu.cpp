@@ -331,7 +331,8 @@ bool create_slot(Slot& s) {
 
 VkDescriptorPool new_dpool() {
     const VkDescriptorPoolSize sizes[] = {
-        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1u << 16},
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1u << 15},
+        {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1u << 15},
         {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1u << 13},
         {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1u << 16},
         {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1u << 12},

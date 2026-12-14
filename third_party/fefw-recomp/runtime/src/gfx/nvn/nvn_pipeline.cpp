@@ -766,6 +766,10 @@ const ProgLayout* prog_layout(const ShaderInfo* const stages[6]) {
         }
         pl.ubo_only = ubo_only;
     }
+    if (!pl.push_set0 && pl.has_set[0]) {
+        pl.uniforms.configure(lbs[0], device().properties().limits.maxDescriptorSetUniformBuffersDynamic);
+        if (pl.uniforms.count) sig.append("dynamic0", 8);
+    }
     // the pool arrays: the shared layout of kPoolSet (pool_set_layout), whatever arrays the program's stages use
     for (const BindingDesc& d : pl.bindings) pl.has_set[kPoolSet] |= d.set == kPoolSet;
     VkDescriptorSetLayout pool_layout = VK_NULL_HANDLE;
@@ -810,6 +814,7 @@ const ProgLayout* prog_layout(const ShaderInfo* const stages[6]) {
                     const VkDescriptorSetLayoutBinding& lb = lbs[set][i];
                     if (lb.descriptorCount != 1 ||
                         (lb.descriptorType != VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER &&
+                         lb.descriptorType != VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC &&
                          lb.descriptorType != VK_DESCRIPTOR_TYPE_STORAGE_BUFFER &&
                          lb.descriptorType != VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER &&
                          lb.descriptorType != VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)) {

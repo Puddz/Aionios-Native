@@ -217,7 +217,7 @@ SetCache g_set_cache;
 // their pools are destroyed once the frames that may still use them have finished. While something destroys views every few frames
 // (loading, streaming) nothing is kept: making the pools again would cost more than the sets.
 struct SetKeep {
-    static constexpr uint32_t kPoolSets = 8192, kKeepMax = 4 * kPoolSets, kQuietFrames = 30;
+    static constexpr uint32_t kPoolSets = 1024, kKeepMax = 32768, kQuietFrames = 30;
     SetCache cache{2048};        // small on purpose: the same few hundred sets every frame, so its slots stay in the processor's cache
     std::vector<VkDescriptorPool> pools;
     uint64_t gen = 0;            // gfx::view_destroy_generation() the kept sets were made under
@@ -278,6 +278,7 @@ VkDescriptorSet set_keep_alloc(VkDescriptorSetLayout layout) {
 VkCommandBuffer g_bound_ds_cb = VK_NULL_HANDLE;
 VkPipelineLayout g_bound_ds_layout = VK_NULL_HANDLE;
 VkDescriptorSet g_bound_ds[5] = {};
+BoundUniformOffsets g_bound_uniforms;
 VkDescriptorSetLayout g_bound_ds_set_layout[5] = {};
 uint32_t g_bound_ds_push_bytes = 0;
 VkShaderStageFlags g_bound_ds_push_stages = 0;
@@ -3278,7 +3279,7 @@ struct PushSet0 {
     bool ready = false;
 };
 
-VkDescriptorSet build_set(const ProgLayout& pl, uint32_t set, PushSet0* out_push0 = nullptr) {
+VkDescriptorSet build_set(const ProgLayout& pl, uint32_t set, PushSet0* out_push0, uint32_t* offsets) {
     const std::vector<uint32_t>& sidx = pl.set_binding_idx[set];
     const size_t nb = sidx.size();
     const bool use_push0 = (set == 0 && pl.push_set0 && out_push0 != nullptr && nb <= 32);
@@ -3315,7 +3316,8 @@ VkDescriptorSet build_set(const ProgLayout& pl, uint32_t set, PushSet0* out_push
     uint64_t key = 1469598103934665603ull + set;
     auto mix = [&](uint64_t v) { key = (key ^ v) * 1099511628211ull; };
     if (!use_push0) mix(reinterpret_cast<uint64_t>(pl.layout));
-    for (uint32_t bi_idx : sidx) {
+    for (size_t slot = 0; slot < nb; ++slot) {
+        const uint32_t bi_idx = sidx[slot];
         const BindingDesc& d = pl.bindings[bi_idx];
         const DescriptorBinding& b = d.shader->refl.bindings[d.index];
         VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
@@ -3565,6 +3567,10 @@ VkDescriptorSet build_set(const ProgLayout& pl, uint32_t set, PushSet0* out_push
                             d.shader ? d.shader->hash.c_str() : "?", b.set, b.binding);
                     note_unsupported("shader buffer binding of an unknown NVN source");
                     break;
+            }
+            if (set == 0 && pl.uniforms.count && d.type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) {
+                offsets[pl.uniforms.rank[slot]] = DynamicUniforms::split(bi);
+                w.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
             }
             if (use_push0) {
                 const uint32_t pi = out_push0->count++;
@@ -4114,12 +4120,13 @@ void push_set0(VkPipelineBindPoint bp, const ProgLayout& pl, const VkWriteDescri
 
 void bind_sets(const ProgLayout& pl, VkPipelineBindPoint bp) {
     VkDescriptorSet ds[kPoolSet + 1] = {};
+    uint32_t offsets[DynamicUniforms::capacity];
     PushSet0 push0;
     // Only invalidate set 0 when the new pipeline layout is incompatible for set 0 (different set-0 layout or push constant range).
     if (bp == VK_PIPELINE_BIND_POINT_GRAPHICS && g_pushed0.layout != pl.layout && !g_pushed0.compatible_with(pl)) g_pushed0.cb = VK_NULL_HANDLE;
     for (uint32_t set = 0; set < 4; ++set) {
         if (!pl.has_set[set]) continue;
-        ds[set] = build_set(pl, set, set == 0 && pl.push_set0 ? &push0 : nullptr);
+        ds[set] = build_set(pl, set, set == 0 && pl.push_set0 ? &push0 : nullptr, offsets);
     }
     if (pl.has_set[kPoolSet]) ds[kPoolSet] = pool_set(S.tpool.get(), S.spool.get(), *F);   // the texture and sampler pools as arrays (nvn_pipeline.cpp)
     if (push0.ready && push0.count) {   // a push of no writes is not allowed
@@ -4148,9 +4155,11 @@ void bind_sets(const ProgLayout& pl, VkPipelineBindPoint bp) {
             g_bound_ds_push_stages = pl.push_stages;
             for (uint32_t i = 0; i <= kPoolSet; ++i) g_bound_ds_set_layout[i] = pl.sets[i];
         }
+        // The same descriptor handle with a different offset is a new binding.
+        const bool moved = ds[0] && g_bound_uniforms.update(offsets, pl.uniforms.count);
         VkDescriptorSet to_bind[kPoolSet + 1] = {};
         for (uint32_t i = 0; i <= kPoolSet; ++i) {
-            if (ds[i] && ds[i] != g_bound_ds[i]) {
+            if (ds[i] && (ds[i] != g_bound_ds[i] || (i == 0 && moved))) {
                 to_bind[i] = ds[i];
                 g_bound_ds[i] = ds[i];
             }
@@ -4159,7 +4168,7 @@ void bind_sets(const ProgLayout& pl, VkPipelineBindPoint bp) {
             if (!to_bind[i]) { ++i; continue; }
             uint32_t j = i + 1;
             while (j <= kPoolSet && to_bind[j]) ++j;
-            vkCmdBindDescriptorSets(F->cb, bp, pl.layout, i, j - i, to_bind + i, 0, nullptr);
+            vkCmdBindDescriptorSets(F->cb, bp, pl.layout, i, j - i, to_bind + i, i == 0 ? pl.uniforms.count : 0, offsets);
             i = j;
         }
     } else {
@@ -4167,7 +4176,7 @@ void bind_sets(const ProgLayout& pl, VkPipelineBindPoint bp) {
             if (!ds[i]) { ++i; continue; }
             uint32_t j = i + 1;
             while (j <= kPoolSet && ds[j]) ++j;
-            vkCmdBindDescriptorSets(F->cb, bp, pl.layout, i, j - i, ds + i, 0, nullptr);
+            vkCmdBindDescriptorSets(F->cb, bp, pl.layout, i, j - i, ds + i, i == 0 ? pl.uniforms.count : 0, offsets);
             i = j;
         }
     }
@@ -5743,7 +5752,7 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
             ++g_rs.draws_ubo;
             const VkCommandBuffer cb0 = F->cb;
             PushSet0 push0;
-            build_set(*pl, 0, &push0);            // leaves set 0's writes in push0 (push_set0)
+            build_set(*pl, 0, &push0, nullptr);            // leaves set 0's writes in push0 (push_set0)
             if (F->cb == cb0) {
                 if (push0.ready && push0.count) push_set0(VK_PIPELINE_BIND_POINT_GRAPHICS, *pl, push0.writes, push0.count);
                 for (int st = 0; st < 6; ++st) g_ubo_dirty_mask[st] &= ~pl->ubo_mask[st];
