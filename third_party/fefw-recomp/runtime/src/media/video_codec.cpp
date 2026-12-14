@@ -120,7 +120,7 @@ constexpr size_t kBacklog = 1;   // decoded pictures waiting for a buffer before
 bool g_log = false;
 int g_threads = 4;
 thread_local bool t_on_worker = false;   // the decode worker: the only thread allowed to take a hardware decoder
-bool g_hwdec = true;   // [media] hwdec: hardware decoding through FFmpeg's hwaccel (video_ffmpeg.cpp)
+bool g_hwdec = false;   // [media] hwdec: hardware decoding through FFmpeg's hwaccel (video_ffmpeg.cpp)
 // [media] hwdec_nvdec (off by default): our own nvcuvid backend (video_nvdec.cpp). The driver's parser rejects one temporal
 // unit per packet - the first packet died inside nvcuvid.dll+0x2fcc7 on an RTX 4060 (handover 63 §232) - and a crash in there
 // kills the process, so it must never be what a player falls into after FFmpeg's hwaccel declines. Kept behind a switch for
@@ -1961,7 +1961,7 @@ bool install_video_codec_hle() {
     int64_t want_threads = config_get_int("media", "video_decoder_threads", def_threads);
     if (want_threads <= 0) want_threads = def_threads;
     g_threads = static_cast<int>(std::clamp<int64_t>(want_threads, 1, 16));
-    g_hwdec = config_get_bool("media", "hwdec", true);
+    g_hwdec = config_get_bool("media", "hwdec", false);
     g_nvdec = config_get_bool("media", "hwdec_nvdec", false);
     // ffdec_prewarm() is deferred to worker_loop when the first movie decoder is created: running av_hwdevice_ctx_create(VULKAN)
     // on a detached thread at t=0.001s raced the main thread's gfx::Device::create() inside amdvlk64.dll on RX 9070 XT (#42).

@@ -28,7 +28,7 @@ RenderGpuInfo render_gpu_info() {
 
 void prewarm_hwdec_async() {
     static std::once_flag once;
-    if (!nxrt::config_get_bool("media", "hwdec", true)) return;
+    if (!nxrt::config_get_bool("media", "hwdec", false)) return;
     if (nxrt::config_get_str("media", "video_decoder", "library") == "off") return;
     std::call_once(once, [] {
         std::thread([] { nxrt::media::ffdec_prewarm(); }).detach();
@@ -79,6 +79,61 @@ extern "C" {
 namespace nxrt::media {
 namespace {
 constexpr const char* kTag = "ffdec";
+
+// The launcher verifies the optional libraries and passes their absolute directory.
+// Resolve the API once, before prewarming or creating a decoder. Keep the modules
+// alive for the process lifetime, including shutdown of the shared hardware device.
+static_assert(LIBAVCODEC_VERSION_MAJOR == 62 && LIBAVUTIL_VERSION_MAJOR == 60);
+#define FF_SYMBOLS(X) \
+    X(util, av_buffer_ref) \
+    X(util, av_buffer_unref) \
+    X(util, av_frame_alloc) \
+    X(util, av_frame_free) \
+    X(util, av_frame_unref) \
+    X(util, av_hwdevice_ctx_create) \
+    X(util, av_hwframe_transfer_data) \
+    X(codec, av_new_packet) \
+    X(codec, av_packet_alloc) \
+    X(codec, av_packet_free) \
+    X(codec, av_packet_unref) \
+    X(codec, avcodec_alloc_context3) \
+    X(codec, avcodec_find_decoder) \
+    X(codec, avcodec_find_decoder_by_name) \
+    X(codec, avcodec_flush_buffers) \
+    X(codec, avcodec_free_context) \
+    X(codec, avcodec_open2) \
+    X(codec, avcodec_receive_frame) \
+    X(codec, avcodec_send_packet)
+#define FF_DECLARE(module, name) decltype(&::name) name = nullptr;
+FF_SYMBOLS(FF_DECLARE)
+#undef FF_DECLARE
+
+bool load_ffmpeg() {
+    static const bool ready = [] {
+        const wchar_t* path = _wgetenv(L"XC3_FFMPEG_DIR");
+        if (!path || !*path) return false;
+        const std::filesystem::path dir(path);
+        if (!dir.is_absolute()) return false;
+        // Preload the two dependencies explicitly. Never search the working directory or PATH.
+        auto load = [&](const wchar_t* dll) {
+            return LoadLibraryExW((dir / dll).c_str(), nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        };
+        HMODULE util = load(L"avutil-60.dll");
+        if (!util || !load(L"swresample-6.dll")) return false;
+        HMODULE codec = load(L"avcodec-62.dll");
+        if (!codec) return false;
+#define FF_BIND(module, name) \
+        name = reinterpret_cast<decltype(name)>(GetProcAddress(module, #name)); \
+        if (!name) return false;
+        FF_SYMBOLS(FF_BIND)
+#undef FF_BIND
+#undef FF_SYMBOLS
+        NXLOG_I(kTag, "loaded optional FFmpeg libraries");
+        return true;
+    }();
+    return ready;
+}
+
 unsigned long long s_calls = 0, s_pics = 0;   // for the "packets N, pictures M" line every 30 packets
 
 AVHWDeviceType to_av_type(HwDecBackend b) {
@@ -239,10 +294,17 @@ AVBufferRef* shared_device() {
     return nullptr;
 }
 
-enum AVPixelFormat pick_fmt(AVCodecContext*, const enum AVPixelFormat* fmts) {
-    for (const enum AVPixelFormat* p = fmts; *p != AV_PIX_FMT_NONE; ++p)
-        if (*p == AV_PIX_FMT_D3D11 || *p == AV_PIX_FMT_VULKAN || *p == AV_PIX_FMT_CUDA) return *p;
-    return fmts[0];
+enum AVPixelFormat pick_fmt(AVCodecContext* ctx, const enum AVPixelFormat* fmts) {
+    // A codec may advertise several hardware APIs. Only the device we opened can
+    // use its matching format. Let the existing CPU decoder handle the rest.
+    if (!ctx->hw_device_ctx) return AV_PIX_FMT_NONE;
+    const auto type = reinterpret_cast<const AVHWDeviceContext*>(ctx->hw_device_ctx->data)->type;
+    for (auto p = fmts; *p != AV_PIX_FMT_NONE; ++p) {
+        if ((type == AV_HWDEVICE_TYPE_D3D11VA && *p == AV_PIX_FMT_D3D11) ||
+            (type == AV_HWDEVICE_TYPE_VULKAN && *p == AV_PIX_FMT_VULKAN) ||
+            (type == AV_HWDEVICE_TYPE_CUDA && *p == AV_PIX_FMT_CUDA)) return *p;
+    }
+    return AV_PIX_FMT_NONE;
 }
 }  // namespace
 
@@ -256,12 +318,14 @@ struct FfDec {
 };
 
 bool ffdec_available(std::string* why) {
+    if (!load_ffmpeg()) { if (why) *why = "optional FFmpeg libraries unavailable"; return false; }
     if (!avcodec_find_decoder(AV_CODEC_ID_AV1)) { if (why) *why = "avcodec has no AV1 decoder"; return false; }
-    if (!shared_device()) { if (why) *why = "no D3D11VA device"; return false; }
+    if (!shared_device()) { if (why) *why = "no hardware video device"; return false; }
     return true;
 }
 
 FfDec* ffdec_create(int codec, std::string* why) {
+    if (!load_ffmpeg()) { if (why) *why = "optional FFmpeg libraries unavailable"; return nullptr; }
     // By name: avcodec_find_decoder(AV_CODEC_ID_AV1) can answer with libdav1d, which has no hardware decoding at all.
     // The native "av1" decoder is the one with the D3D11VA hwaccel; "vp9"/"vp8" likewise.
     const char* want = codec == 10 ? "av1" : codec == 9 ? "vp9" : "vp8";
@@ -275,11 +339,12 @@ FfDec* ffdec_create(int codec, std::string* why) {
     if (!shared) {
         avcodec_free_context(&d->ctx);
         delete d;
-        if (why) *why = "D3D11VA device creation failed";
+        if (why) *why = "hardware video device creation failed";
         return nullptr;
     }
     d->hw = av_buffer_ref(shared);
-    d->ctx->hw_device_ctx = av_buffer_ref(d->hw);
+    if (d->hw) d->ctx->hw_device_ctx = av_buffer_ref(d->hw);
+    if (!d->ctx->hw_device_ctx) { ffdec_destroy(d); return nullptr; }
     d->ctx->get_format = pick_fmt;
     d->ctx->thread_count = 0;
     // One picture per packet is what the movie library's pool expects (the dav1d path decodes with max_frame_delay 1);
@@ -295,11 +360,12 @@ FfDec* ffdec_create(int codec, std::string* why) {
     d->frame = av_frame_alloc();
     d->sw = av_frame_alloc();
     d->pkt = av_packet_alloc();
+    if (!d->frame || !d->sw || !d->pkt) { ffdec_destroy(d); return nullptr; }
     NXLOG_I(kTag, "libavcodec %s on %s", c->name, ffdec_hw_name());
     return d;
 }
 
-bool ffdec_prewarm() { return shared_device() != nullptr; }
+bool ffdec_prewarm() { return load_ffmpeg() && shared_device() != nullptr; }
 const char* ffdec_hw_name() { return backend_name(g_used_type); }
 
 bool ffdec_decode(FfDec* d, const uint8_t* data, size_t size, int64_t pts, std::vector<FfDecPicture>* out) {

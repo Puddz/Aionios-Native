@@ -1240,6 +1240,24 @@ def game_env(L, headless=False):
     return env
 
 
+def configure_ffmpeg(L, env, log):
+    # An inherited search path must never bypass verification or the user's choice.
+    env.pop("XC3_FFMPEG_DIR", None)
+    if ini_get(L.ini, "media", "hwdec").lower() not in ("1", "on", "yes", "true"):
+        return
+    try:
+        # The embedded Python uses an isolated ._pth without the script directory.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("ffmpeg_cache", Path(__file__).with_name("ffmpeg_cache.py"))
+        cache = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cache)
+        directory = L.data / "cache" / "ffmpeg" / cache.BUILD
+        cache.install(directory, log)
+        env["XC3_FFMPEG_DIR"] = str(directory)
+    except Exception as exc:
+        log("Optional FFmpeg unavailable (%s). Using CPU video decoding." % exc)
+
+
 def cmd_play(a):
     L = Layout(a)
     if not L.exe.is_file() or not L.ini.is_file():
@@ -1264,6 +1282,7 @@ def cmd_play(a):
     argv = [str(L.exe), "--exefs", str(L.exefs), "--link", "host", "--gfx", "headless" if a.headless else "window",
             "--log", str(log)]
     env = game_env(L, a.headless)
+    configure_ffmpeg(L, env, Reporter(L.logs / "setup.log").log)
     if not a.no_shaders:
         # A shader the game builds at run time is in no archive, so the runtime meets it untranslated. It runs this
         # command in the background when that happens and links the shader's program as soon as the result is there.

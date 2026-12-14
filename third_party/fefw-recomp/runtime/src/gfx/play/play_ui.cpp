@@ -1203,6 +1203,16 @@ void tab_graphics(const LiveStatus& live, Page& p, float bottom_h) {
                 mark(p);
             }
         }
+        {
+            static constexpr const char* modes[] = {"off", "on"};
+            static constexpr const char* zh[] = {"关闭", "开启"};
+            static constexpr const char* en[] = {"Off", "On"};
+            card_ini_choice(p, "hwdec", "硬件视频解码", "Hardware video decoding",
+                            "使用显卡播放过场动画。下次启动时将下载 FFmpeg（78 MiB），不可用时使用 CPU 解码。",
+                            "Use the GPU for cutscenes. On next launch, download FFmpeg from FFmpeg-Builds (78 MiB) once. "
+                            "Falls back to CPU decoding if unavailable.",
+                            "media", "hwdec", "off", modes, zh, en, 2);
+        }
         {   // [dlss] frame_gen in nxrt.ini, the launcher's Frame generation
             static constexpr const char* kFg[] = {"0", "1", "dynamic"};
             static constexpr const char* kFgZh[] = {"关闭", "开启 (RTX 40 及更新)", "需要时 (RTX 40 及更新)"};

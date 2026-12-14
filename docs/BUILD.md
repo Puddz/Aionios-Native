@@ -89,8 +89,7 @@ Writes `xc3\build\release\`:
 
 - `dll\xc3_rt.dll` (CMake + clang-cl, project `xc3/release`) with its import library and `xc3_rt.map` (its linker map,
   the only table that names a frame inside the DLL in a crash report);
-- `xc3_boot.exe` (Zig: the stub plus every lifted translation unit), `xc3_boot.names`, and the FFmpeg DLLs the runtime
-  imports at load time;
+- `xc3_boot.exe` (Zig: the stub plus every lifted translation unit), `xc3_boot.names`;
 - without `-SkipPython`, `tools\python`: an embeddable Python with `capstone`, `lz4`, `zstandard` and nxrecomp inside,
   which a release ships;
 - without `-SkipHarness`, the self-contained shader harness in
@@ -106,8 +105,11 @@ looks for them: `VCPKG_ROOT`, the usual vcpkg roots, or an explicit `NXRT_LIBVPX
 a literal install path to a CMakeLists. A runtime without libvpx leaves VP9 movies out; **a runtime without libvorbis
 is worse than silent**: the film's audio track never reports end of stream, so an inserted film never finishes and the
 scene forces its hand-back about 35 s later. `xc3/release` refuses to configure without it; pass
-`-DNXRT_ALLOW_NO_VORBIS=ON` only for a deliberately silent test build. FFmpeg (the hardware film decoders) is found
-through `NXRT_FFMPEG_DIR`; without it the build warns and decodes films on the CPU.
+`-DNXRT_ALLOW_NO_VORBIS=ON` only for a deliberately silent test build. The release build fetches a SHA-256 pinned FFmpeg-Builds archive for its headers, cached in
+`tools/ffmpeg` in the build output. The release ZIP contains no FFmpeg DLLs. Hardware video decoding is off by default.
+When enabled, Play downloads the 78 MiB archive, verifies its checksum and extracts three verified libraries and the
+licence to `recompdata/cache/ffmpeg`. Subsequent launches verify the local DLLs offline. If the download or hardware
+decoder fails, the game uses its CPU decoders.
 
 ### 4.3 profile-guided build
 

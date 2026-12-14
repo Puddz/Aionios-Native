@@ -88,6 +88,35 @@ void check_i420_case(uint32_t src_w, uint32_t src_h, ptrdiff_t sy, ptrdiff_t su,
 
 }  // namespace
 
+// Optional integration test. Supply a single 8-bit 640x360 VP9 keyframe (raw packet, no IVF headers)
+// and set XC3_FFMPEG_DIR to the verified cache. The normal suite runs without external codecs.
+NXTEST(optional_ffmpeg_decodes_vp9) {
+    const char* path = std::getenv("NXRT_TEST_FFMPEG_VP9");
+    if (!path || !*path) {
+        nxtest::skip("NXRT_TEST_FFMPEG_VP9 is not set");
+        return;
+    }
+    FILE* f = std::fopen(path, "rb");
+    CHECK(f != nullptr);
+    if (!f) return;
+    std::vector<uint8_t> data(1024 * 1024);
+    const size_t size = std::fread(data.data(), 1, data.size(), f);
+    std::fclose(f);
+    std::string why;
+    auto* dec = media::ffdec_create(9, &why);
+    CHECK_MSG(dec != nullptr, why.c_str());
+    if (!dec) return;
+    std::vector<media::FfDecPicture> pictures;
+    CHECK(media::ffdec_decode(dec, data.data(), size, 1, &pictures));
+    CHECK_EQ(pictures.size(), 1u);
+    if (!pictures.empty()) {
+        CHECK_EQ(pictures[0].w, 640);
+        CHECK_EQ(pictures[0].h, 360);
+        CHECK_EQ(pictures[0].nv12.size(), 640u * 360u * 3u / 2u);
+    }
+    media::ffdec_destroy(dec);
+}
+
 NXTEST(hwdec_ladder_keeps_the_known_good_path_first) {
     // NVIDIA keeps Vulkan Video first: that is what ships, and it decoded 4K AV1 on the RTX 4060 laptop we could test
     // (3da072e). CUDA follows as the rescue for the cards where the second Vulkan device takes the process down

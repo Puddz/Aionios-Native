@@ -47,6 +47,7 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Ultrawide HUD | `nxrt.ini` | `[xc3] hud` | `fit` (16:9 shape, centred); `stretch` |
 | V-sync | `nxrt.ini` | `[gfx] present_mode` | `fifo` |
 | Render quality, upscaler | `nxrt.ini` | `[upscale] render_quality`, `[dlss] upscaler` | `native`, `taau` |
+| Hardware video decoding (optional 78 MiB download on next launch) | `nxrt.ini` | `[media] hwdec` | `off` |
 | Frame generation | `nxrt.ini` | `[dlss] frame_gen` | `0` |
 | DLSS model (advanced) | `nxrt.ini` | `[dlss] preset` | `default` |
 | Frame pipelining (mirror capture) (advanced) | `nxrt.ini` | `[nvn] mirror_capture` | `auto` |

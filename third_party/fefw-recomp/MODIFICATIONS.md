@@ -603,3 +603,7 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - **2026-12-14 (XC3 NS2 fork, texture upload scheduling)**
   - In `runtime/src/gfx/nvn/nvn_texprep.cpp`, `nvn_texprep.h` and `nvn_replay.cpp`, select prepared textures within the submission byte budget before marking them as offered. Previously, a texture past the limit lost its chance to upload early and could interrupt a draw later. One oversized texture can still upload by itself.
   - Extended `runtime/tests/gfx/test_nvn_texgpu.cpp` to check byte and count limits, oversized textures, deferred offers and readback of all 24 textures.
+- **2026-12-14 (XC3 NS2 fork, optional hardware movie decoding)**
+  - `runtime/CMakeLists.txt` and `runtime/src/media/video_ffmpeg.cpp` use the pinned FFmpeg 8.1 headers and resolve the verified libraries only on demand. Match the hardware pixel format to the device and decline unsupported formats so the CPU decoder can take over.
+  - `runtime/src/media/video_codec.cpp`, `runtime/src/gfx/play/play_ui.cpp` and `runtime/docs/CONFIG.md` make hardware decoding opt-in. The launcher retrieves the separate download on the next play.
+  - `runtime/tests/test_media_vcodec.cpp` checks VP9 decoding with an optional test packet. Tested on Windows with Vulkan Video, CUDA and D3D11VA.
