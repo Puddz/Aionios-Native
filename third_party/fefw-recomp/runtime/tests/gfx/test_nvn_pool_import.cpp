@@ -100,6 +100,17 @@ void free_page_aligned(void* p) {
 
 }  // namespace
 
+NXTEST(capture_host_stride_preserves_overrides_and_other_import_paths) {
+    constexpr uint64_t size = 128 * MiB;
+    CHECK(gpu::pool_host_stride(size, false, true, 0x10DE, false) == 32 * MiB);
+    CHECK(gpu::pool_host_stride(size, true, true, 0x10DE, false) == size);
+    CHECK(gpu::pool_host_stride(size, false, false, 0x10DE, false) == size);
+    CHECK(gpu::pool_host_stride(size, false, true, 0x10DE, true) == size);
+    CHECK(gpu::pool_host_stride(size, false, true, 0x1002, false) == size);
+    CHECK(gpu::pool_host_stride(0, false, true, 0x10DE, false) == 0);
+    CHECK(gpu::pool_host_stride(64 * MiB, false, true, 0x10DE, false) == 64 * MiB);
+}
+
 NXTEST(chunk_unviewed_auto_enables_for_nvidia_and_mirror_capture) {
     // NVIDIA always allows unviewed chunking (even without mirror_capture).
     CHECK(gpu::pool_chunk_unviewed_auto(0x10DE, false));

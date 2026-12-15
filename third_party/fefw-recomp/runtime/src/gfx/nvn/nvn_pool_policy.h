@@ -10,6 +10,15 @@ namespace nxrt::nvn::be::gpu {
 
 constexpr uint32_t kVendorNvidia = 0x10DE;
 
+// Capture uploads come from snapshots and write-back splits at both boundaries.
+// Large skinning buffers can keep their 128 MiB mirrors without pinning 128 MiB
+// of host memory for a small write. Only use this on the tested NVIDIA path.
+inline uint64_t pool_host_stride(uint64_t stride, bool viewed, bool capture, uint32_t vendor_id, bool explicit_chunk) {
+    if (!viewed && capture && vendor_id == kVendorNvidia && stride == (128ull << 20) && !explicit_chunk)
+        return 32ull << 20;
+    return stride;
+}
+
 // Auto decision for unviewed (VAMM / MapPhysicalMemory) chunking when [nvn] pool_chunk_unviewed is unset.
 // NVIDIA always chunks; non-NVIDIA (AMD/Intel) chunks under mirror_capture using disjoint 32 MiB host slices. Combined
 // with 12 MiB mirror overlap (covering 4K NV12 0xBDD800 SSBOs with 0 escapes) and cross-chunk transfer/SSBO handling,

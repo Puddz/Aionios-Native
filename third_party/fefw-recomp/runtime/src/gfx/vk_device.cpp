@@ -728,7 +728,7 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     queue_family_ = cands[pick].qfam;
     NXLOG_I(kTag, "using GPU %zu: %s%s", pick, gpus_[pick].name.c_str(), gpu_want.empty() ? " (default rule)" : " (override)");
     vkGetPhysicalDeviceProperties(physical_, &props_);
-    note_render_gpu_info(static_cast<int>(pick), gpus_[pick].vendor_id, gpus_[pick].name.c_str());
+    note_render_gpu_info(static_cast<int>(pick), gpus_[pick].vendor_id, gpus_[pick].name.c_str(), gpus_[pick].driver_version);
 
     extras::streamline_check_framegen(physical_);   // before device/swapchain hooks can allocate FG resources
 
@@ -1027,7 +1027,7 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
             headless ? "headless" : "window surface");
     // Do NOT call prewarm_hwdec_async() here: creating a second FFmpeg Vulkan device concurrently with
     // initial swapchain / NVN pipeline bring-up deadlocks nvoglv64.dll / amdvlk64.dll on boot (#91, #42).
-    // Hardware video decode initializes lazily on the decoder worker thread when the first cutscene opens.
+    // Only the late pipeline-cache worker may request a warm-up after boot. Otherwise the decoder creates it on demand.
     return true;
 }
 

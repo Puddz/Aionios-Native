@@ -113,14 +113,22 @@ bool init() {
     if (!g_loaded) {
         rh_set_switch_gen(2);
         g_gen.store(2, std::memory_order_relaxed);
+        const auto start = std::chrono::steady_clock::now();
+        NXLOG_I("hdrumble", "loading RenHDrum");
         g_loaded = rh_load() != 0;
+        NXLOG_I("hdrumble", "library initialisation %.2f ms",
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
         if (!g_loaded) {
             NXLOG_I("hdrumble", "not in use: %s", rh_status_line());
             return false;
         }
     }
     rh_set_enabled(g_want ? 1 : 0);
+    const auto start = std::chrono::steady_clock::now();
     for (void* pad : g_pads) rh_attach(pad);
+    if (!g_pads.empty())
+        NXLOG_I("hdrumble", "attached %zu controller(s) in %.2f ms", g_pads.size(),
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
     g_attached = true;
     refresh_on();
     NXLOG_I("hdrumble", "%s", rh_status_line());

@@ -12,12 +12,12 @@ namespace nxrt::gfx {
 struct RenderGpuInfo {
     int vulkan_index = -1;       // index in vkEnumeratePhysicalDevices (-1 before Device::create)
     uint32_t vendor_id = 0;      // PCI vendor ID (0x10DE NVIDIA, 0x1002 AMD, 0x8086 Intel)
+    uint32_t driver_version = 0;
     char name[256] = {};
 };
-void note_render_gpu_info(int index, uint32_t vendor_id, const char* name);
+void note_render_gpu_info(int index, uint32_t vendor_id, const char* name, uint32_t driver_version);
 RenderGpuInfo render_gpu_info();
-// Asynchronously prewarm the FFmpeg hardware video device (Vulkan Video / D3D11VA) once gfx::Device::create() has finished,
-// avoiding both the #42 driver-init race at t=0.001s and the ~100 ms cold-start hitch on the first cutscene.
+// Request a late video warm-up on a previously successful driver. Never call during graphics bring-up (#42, #91).
 void prewarm_hwdec_async();
 
 struct Tuning {

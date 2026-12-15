@@ -18,6 +18,7 @@
 #include <array>
 
 #include "nxrt/diag.h"
+#include "nxrt/gfx_tuning.h"
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -318,6 +319,7 @@ void saver_main() {
     log_set_thread_name("nvn-cache-save");
     std::unique_lock<std::mutex> lk(g_mu);
     uint64_t logged = 0;
+    bool video_pending = true;
     auto next_summary = std::chrono::steady_clock::now() + std::chrono::seconds(30);
     auto next_cache_save = std::chrono::steady_clock::now() + std::chrono::seconds(30);
     while (!g_stop) {
@@ -334,6 +336,17 @@ void saver_main() {
                     static_cast<unsigned long long>(g_stats.promoted), static_cast<unsigned long long>(g_stats.built), static_cast<unsigned long long>(g_stats.failed),
                     static_cast<unsigned long long>(g_stats.taken), static_cast<unsigned long long>(g_stats.waited), g_stats.wait_ms,
                     static_cast<unsigned long long>(g_stats.linked_meanwhile), static_cast<unsigned long long>(g_stats.claimed));
+        }
+        // The driver can deadlock if FFmpeg creates another Vulkan device during
+        // swapchain creation (#42, #91). Wait for actual game presents and a drained
+        // boot queue. Never hold the prewarm lock while starting the video worker.
+        if (video_pending && counters().presents.load(std::memory_order_relaxed) >= 600 &&
+            g_queue.empty() && g_async.empty() && compiles_in_flight().load(std::memory_order_relaxed) == 0) {
+            video_pending = false;
+            lk.unlock();
+            gfx::prewarm_hwdec_async();
+            lk.lock();
+            if (g_stop) break;
         }
         gpl_progress_log();
         if (now_tp >= next_summary) {

@@ -85,7 +85,7 @@ std::mutex g_live_mu;
 std::unordered_set<PoolGpu*> g_live;
 nxrt::GaugeCounter g_gauge_pools_live("nvn.pools_live");   // pools imported and not yet destroyed (g_live)
 
-// [nvn] pool_import_granule_mb (default 32, 4..256): the granularity of a pool import and of a device-local mirror chunk. Import strides
+// [nvn] pool_import_granule_mb (default 32, 4..256): the granularity of a pool import and of a device-local mirror chunk. Outside capture, import strides
 // are a multiple of it (so a mirror chunk always lies wholly in one import chunk). Every import pins the memory it covers in the driver
 // (about a quarter of a millisecond per MiB), so a 32 MiB chunk costs ~8 ms and avoids allocating 64 MiB VRAM per sparse buffer pool.
 uint64_t granule_bytes() {
@@ -256,7 +256,8 @@ PoolGpu* import_pool(MemoryPool* p) {
     VkDeviceSize size = end - start;
     static const bool use_view = config_get_bool("nvn", "pool_view", true);      // [nvn] pool_view = 0: import the pool's own address (slow)
     const bool viewed = use_view && mem::heap_has_section() && start >= mem::kHeapBase && start + size <= mem::kHeapBase + mem::heap_reserved();
-    const uint64_t stride = import_stride();
+    const uint64_t stride = pool_host_stride(import_stride(), viewed, mirror_capture_on(), dev.properties().vendorID,
+                                             config_has("nvn", "pool_import_chunk_mb"));
     const uint64_t ov = (!viewed && mirror_capture_on()) ? 0 : import_overlap();
     // Chunks overlap on viewed pools (private views); unviewed pools under mirror_capture stay disjoint (0 overlap) so two
     // chunks never import the same host virtual pages concurrently with in-flight GPU work.
@@ -1214,7 +1215,8 @@ VkBuffer mirror_chunk(Mirror& m, uint64_t page) {
 }
 
 // The pool import the copies of mirror chunk `page` belongs to read from (imported now if it is not yet), and in *base the pool offset of its
-// byte 0. A mirror chunk lies wholly in one import chunk: import strides are multiples of granule_bytes(). Null: the pool part cannot be imported.
+// byte 0. Outside capture a mirror chunk fits in one import. Capture write-backs
+// split at both boundaries. Null means the pool part cannot be imported.
 VkBuffer mirror_src(Mirror& m, uint64_t page, uint64_t* base) {
     const PoolChunk* c = pool_chunk(m.pg, page * kPageBytes / m.pg->stride);
     if (!c) return VK_NULL_HANDLE;
@@ -2064,6 +2066,8 @@ bool mirror_fill(VkCommandBuffer cb, uint64_t gpu_address, uint64_t size, uint64
     const uint64_t first = poff / kPageBytes, last = (poff + size - 1) / kPageBytes;
     const uint64_t chunk_pages = granule_bytes() / kPageBytes;
     if (last >= m.npages || last - first + 1 > max_bind_pages() || first / chunk_pages != last / chunk_pages) return false;
+    // This optional fill uses one source buffer, including the last whole page.
+    if (first * kPageBytes / pg->stride != last * kPageBytes / pg->stride) return false;
     const VkBuffer chunk = mirror_chunk(m, first);
     if (!chunk) return false;
     uint64_t src_base = 0;

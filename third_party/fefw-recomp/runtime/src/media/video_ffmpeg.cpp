@@ -8,16 +8,19 @@
 #include "nxrt/config.h"
 #include "nxrt/gfx_tuning.h"
 
+namespace nxrt::media { static void warm_known_device(); }
+
 namespace nxrt::gfx {
 namespace {
 std::mutex g_render_gpu_mu;
 RenderGpuInfo g_render_gpu;
 }  // namespace
 
-void note_render_gpu_info(int index, uint32_t vendor_id, const char* name) {
+void note_render_gpu_info(int index, uint32_t vendor_id, const char* name, uint32_t driver_version) {
     std::lock_guard<std::mutex> lk(g_render_gpu_mu);
     g_render_gpu.vulkan_index = index;
     g_render_gpu.vendor_id = vendor_id;
+    g_render_gpu.driver_version = driver_version;
     std::snprintf(g_render_gpu.name, sizeof g_render_gpu.name, "%s", name ? name : "");
 }
 
@@ -31,7 +34,7 @@ void prewarm_hwdec_async() {
     if (!nxrt::config_get_bool("media", "hwdec", false)) return;
     if (nxrt::config_get_str("media", "video_decoder", "library") == "off") return;
     std::call_once(once, [] {
-        std::thread([] { nxrt::media::ffdec_prewarm(); }).detach();
+        std::thread(nxrt::media::warm_known_device).detach();
     });
 }
 }  // namespace nxrt::gfx
@@ -239,7 +242,23 @@ void hwdec_guard_write(int v) {
 std::mutex g_dev_mu;
 AVBufferRef* g_dev = nullptr;
 
-AVBufferRef* shared_device() {
+// Avoid moving first-use driver failures (#142, #152, #160) to startup. A new
+// GPU or driver must first succeed at normal movie playback. A missing, partial
+// or stale record simply leaves device creation to the decoder worker.
+bool known_vulkan_device(const gfx::RenderGpuInfo& gpu, bool remember) {
+    if (gpu.vendor_id != 0x10de || !gpu.driver_version || !gpu.name[0]) return false;
+    const auto path = hwdec_guard_path() + ".vulkan";
+    const auto key = std::to_string(gpu.driver_version) + " " + gpu.name + "\n";
+    FILE* file = std::fopen(path.c_str(), remember ? "wb" : "rb");
+    if (!file) return false;
+    char line[320]{};
+    const bool ok = remember ? std::fwrite(key.data(), 1, key.size(), file) == key.size()
+                             : std::fgets(line, sizeof line, file) && key == line;
+    std::fclose(file);
+    return ok;
+}
+
+AVBufferRef* shared_device(bool warm = false) {
     std::lock_guard<std::mutex> lk(g_dev_mu);
     if (g_dev) return g_dev;
     const auto t0 = std::chrono::steady_clock::now();
@@ -251,6 +270,7 @@ AVBufferRef* shared_device() {
         pref.explicit_choice ? std::vector<HwDecBackend>{pref.backend} : hwdec_ladder(rgpu.vendor_id);
     const int steps = static_cast<int>(ladder.size());
     const int start = std::max(0, std::min(hwdec_guard_read(), steps));
+    if (warm && (start || ladder.front() != HwDecBackend::Vulkan || !known_vulkan_device(rgpu, false))) return nullptr;
     if (start > 0 && start < steps) {
         NXLOG_W(kTag, "hardware decode: the last start did not finish creating %s (hwdec.guard = %d), so this one starts at step %d of %d. Delete %s to try from the top again",
                 backend_name(to_av_type(ladder[start - 1])), start, start + 1, steps, hwdec_guard_path().c_str());
@@ -278,6 +298,7 @@ AVBufferRef* shared_device() {
             continue;
         }
         hwdec_guard_write(0);
+        if (!warm && t == AV_HWDEVICE_TYPE_VULKAN) known_vulkan_device(rgpu, true);
         g_used_type = t;
         g_dev = hw;   // process lifetime: each decoder holds its own reference to it
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
@@ -363,6 +384,10 @@ FfDec* ffdec_create(int codec, std::string* why) {
     if (!d->frame || !d->sw || !d->pkt) { ffdec_destroy(d); return nullptr; }
     NXLOG_I(kTag, "libavcodec %s on %s", c->name, ffdec_hw_name());
     return d;
+}
+
+static void warm_known_device() {
+    if (gfx::render_gpu_info().vendor_id == 0x10de && load_ffmpeg()) shared_device(true);
 }
 
 bool ffdec_prewarm() { return load_ffmpeg() && shared_device() != nullptr; }
@@ -511,6 +536,7 @@ void ffdec_destroy(FfDec* d) {
 }  // namespace nxrt::media
 #else
 namespace nxrt::media {
+static void warm_known_device() {}
 bool ffdec_prewarm() { return false; }
 const char* ffdec_hw_name() { return "none"; }
 bool ffdec_available(std::string* why) { if (why) *why = "built without FFmpeg"; return false; }

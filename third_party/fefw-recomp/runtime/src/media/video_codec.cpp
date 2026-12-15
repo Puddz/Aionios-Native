@@ -1963,7 +1963,7 @@ bool install_video_codec_hle() {
     g_threads = static_cast<int>(std::clamp<int64_t>(want_threads, 1, 16));
     g_hwdec = config_get_bool("media", "hwdec", false);
     g_nvdec = config_get_bool("media", "hwdec_nvdec", false);
-    // ffdec_prewarm() is deferred to worker_loop when the first movie decoder is created: running av_hwdevice_ctx_create(VULKAN)
+    // Leave creation to the decoder worker or the post-boot cache worker: running av_hwdevice_ctx_create(VULKAN)
     // on a detached thread at t=0.001s raced the main thread's gfx::Device::create() inside amdvlk64.dll on RX 9070 XT (#42).
         // Diagnostic: the player drops a frame whose timestamp is more than a frame or so behind its own movie clock, and a software 4K
         // AV1 decode plus the pool->VideoFrame copies put every frame ~85 ms behind, so it dropped all but the first. Reporting the

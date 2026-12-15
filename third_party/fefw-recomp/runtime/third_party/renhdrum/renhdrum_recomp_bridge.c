@@ -2923,7 +2923,10 @@ int rh_load(void) {
 #ifndef LOAD_LIBRARY_SEARCH_SYSTEM32
 #define LOAD_LIBRARY_SEARCH_SYSTEM32 0x00000800
 #endif
+    const ULONGLONG load_start = GetTickCount64();
     rh.dll = LoadLibraryExW(dll_path, NULL, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+    const ULONGLONG load_ms = GetTickCount64() - load_start;
+    if (load_ms >= 100) hos_log("renhdrum: LoadLibraryExW took %llu ms", (unsigned long long)load_ms);
     if (!rh.dll) {
         hos_log("renhdrum: off (renhdrum.dll not found beside exe)");
         snprintf(rh_load_err, sizeof(rh_load_err), "renhdrum.dll not found beside exe: normal rumble");

@@ -21,6 +21,9 @@ This directory is a **modified fork** of `Goldoire/fefw-recomp` (the original Gi
 
 | `file` | date | change |
 |---|---|---|
+| `runtime/include/nxrt/gfx_tuning.h`, `runtime/src/gfx/vk_device.cpp`, `runtime/src/gfx/nvn/nvn_prewarm.cpp`, `runtime/src/media/{video_codec.cpp,video_ffmpeg.cpp}` | 2026-12-15 | Warm opt-in Vulkan Video after graphics startup on a previously successful NVIDIA GPU and driver. Preserve first-use fallback and the crash guard. |
+| `runtime/src/gfx/nvn/{nvn_gpu_pool.cpp,nvn_pool_policy.h}`, `runtime/tests/gfx/test_nvn_pool_import.cpp` | 2026-12-15 | Split automatic NVIDIA host imports during mirror capture while keeping 128 MiB mirrors. Test override and non-capture paths. |
+| `runtime/src/gfx/hd_rumble.cpp`, `runtime/third_party/renhdrum/renhdrum_recomp_bridge.c` | 2026-12-15 | Log library initialisation, slow Windows DLL loads and controller attachment separately. |
 | `runtime/src/gfx/play/play_ui.cpp` | 2026-12-14 | Add a live field model draw distance choice beside the grass settings. |
 | `runtime/src/gfx/nvn/nvn_gpu_pool.cpp`, `runtime/src/mem/write_watch.cpp`, `runtime/include/nxrt/write_watch.h`, `runtime/tests/test_svc_memory.cpp` | 2026-12-14 | Poll disjoint geometry pools concurrently at submit and test write detection, reset, overlap and unmapping. |
 | `runtime/src/gfx/nvn/{nvn_gpu.cpp,nvn_pipeline.cpp,nvn_pipeline.h,nvn_replay.cpp,nvn_dynamic_uniforms.h}`, `runtime/tests/gfx/test_nvn_dynamic_uniforms.cpp` | 2026-12-14 | Reduce persistent texture descriptor pool size, bind eligible uniform buffer offsets dynamically and test binding order, limits and rebinding. |
