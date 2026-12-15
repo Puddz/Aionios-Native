@@ -1207,6 +1207,26 @@ int main(int argc, char **argv) {
     nxrt::InitOptions opt;
     opt.log_path = logp;
     if (!nxrt::init(opt)) die("runtime start-up failed (address-space layout)");
+
+    // The watchdog can query VRAM as soon as the NVN backend exists, even during
+    // play::start. Its first mirror_capture_on() call caches the policy for the process.
+    // [nvn] mirror_capture (auto since v0.1.34: on when a quarter of the video memory is 1536 MiB or more, so from about 6 GB): every GPU
+    // access to a memory pool goes through its device-local copy. XC3 skins on the GPU:
+    // one pass of vertex shaders writes the skinned vertices into a 100 MiB storage buffer and the depth, shadow and G-buffer passes read
+    // them back, about 345 bindings a frame, each "from this offset to the end of the buffer". Without the capture those bindings are the
+    // pool in host memory, so the card writes and reads them over PCIe: on an RTX 5070 Ti in an external enclosure (PCIe 3.0 x4) that is
+    // 1.4 GB/s on the link and half of the GPU time of a field frame (10 ms, 95 fps; with the capture 4.8 ms, 133 fps). The capture only
+    // takes such a binding when its limit and the chunk size hold 100 MiB, and what the vertex shaders write must stay in the copy
+    // (written back, it was 2.4 GB/s and 25 fps), so those three follow the capture unless the ini or the environment sets them.
+    // Colony 9 at 2560x1440 native on the same card (2026-12-13): GPU time 14 ms a frame without it, 4.5 ms with it. With the capture on
+    // an acquire no longer waits for the card ([nvn] acquire_wait = auto): each submission owns the bytes of its submit call.
+    if (!nxrt::config_has("nvn", "mirror_capture")) nxrt::config_set("nvn", "mirror_capture", "auto");
+    if (nxrt::config_get_bool("nvn", "mirror_capture", false) || nxrt::config_get_str("nvn", "mirror_capture", "0") == "auto") {
+        if (!nxrt::config_has("nvn", "mirror_max_bind_mb")) nxrt::config_set("nvn", "mirror_max_bind_mb", "256");
+        if (!nxrt::config_has("nvn", "pool_import_granule_mb")) nxrt::config_set("nvn", "pool_import_granule_mb", "128");
+        if (!nxrt::config_has("nvn", "mirror_gfx_storage_writeback")) nxrt::config_set("nvn", "mirror_gfx_storage_writeback", "0");
+    }
+
     // Load play settings BEFORE creating the window, Vulkan device/renderer and NVN back end (nxrt/play.h start-up order),
     // so controls.ini's HDR, low latency, keep_aspect, ASTC quality and windowed size all take effect at boot.
     nxrt::play::load();
@@ -1477,22 +1497,6 @@ int main(int argc, char **argv) {
     {
         const double pi = nxrt::config_get_double("nvn", "present_interval_hz", 60.0);
         g_fast_frames = pi <= 0 || pi > 60.5;
-    }
-    // [nvn] mirror_capture (auto since v0.1.34: on when a quarter of the video memory is 1536 MiB or more, so from about 6 GB): every GPU
-    // access to a memory pool goes through its device-local copy. XC3 skins on the GPU:
-    // one pass of vertex shaders writes the skinned vertices into a 100 MiB storage buffer and the depth, shadow and G-buffer passes read
-    // them back, about 345 bindings a frame, each "from this offset to the end of the buffer". Without the capture those bindings are the
-    // pool in host memory, so the card writes and reads them over PCIe: on an RTX 5070 Ti in an external enclosure (PCIe 3.0 x4) that is
-    // 1.4 GB/s on the link and half of the GPU time of a field frame (10 ms, 95 fps; with the capture 4.8 ms, 133 fps). The capture only
-    // takes such a binding when its limit and the chunk size hold 100 MiB, and what the vertex shaders write must stay in the copy
-    // (written back, it was 2.4 GB/s and 25 fps), so those three follow the capture unless the ini or the environment sets them.
-    // Colony 9 at 2560x1440 native on the same card (2026-12-13): GPU time 14 ms a frame without it, 4.5 ms with it. With the capture on
-    // an acquire no longer waits for the card ([nvn] acquire_wait = auto): each submission owns the bytes of its submit call.
-    if (!nxrt::config_has("nvn", "mirror_capture")) nxrt::config_set("nvn", "mirror_capture", "auto");
-    if (nxrt::config_get_bool("nvn", "mirror_capture", false) || nxrt::config_get_str("nvn", "mirror_capture", "0") == "auto") {
-        if (!nxrt::config_has("nvn", "mirror_max_bind_mb")) nxrt::config_set("nvn", "mirror_max_bind_mb", "256");
-        if (!nxrt::config_has("nvn", "pool_import_granule_mb")) nxrt::config_set("nvn", "pool_import_granule_mb", "128");
-        if (!nxrt::config_has("nvn", "mirror_gfx_storage_writeback")) nxrt::config_set("nvn", "mirror_gfx_storage_writeback", "0");
     }
     // [sched] render_place = spare: the render thread is the busiest thread once the capture took the load off the card. Windows gave it
     // the ideal processor of console core 0 (the game's main thread) and at times ran it on a slower core: the same Colony 9 frame took it
