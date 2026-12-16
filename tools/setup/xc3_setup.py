@@ -1412,6 +1412,7 @@ def cmd_play(a):
     if a.vault:
         # The standalone Heroes' Vault: the runtime starts the Vault's own menu and keeps its saves in <save_dir>-vault.
         env["NXRT_XC3_VAULT"] = "1"
+        env["NXRT_XC3_IRIS"] = "0"  # Vault has no combat package. Leave the main game preference intact.
     print("starting %s%s (log %s)" % (L.exe.name, " as the standalone Heroes' Vault" if a.vault else "", log), flush=True)
     p = subprocess.Popen(argv, cwd=str(L.data), env=env)
     try:
