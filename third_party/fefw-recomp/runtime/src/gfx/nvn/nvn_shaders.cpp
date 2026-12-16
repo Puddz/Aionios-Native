@@ -1018,13 +1018,15 @@ std::string column_text(std::string_view line, int col) {
 
 // ---- the preload pack ---------------------------------------------------------------------------------------------
 // <dir>.preload.pack (shader_cache/spirv.preload.pack: beside the cache directory, not in it; under Wine a file name that is not there
-// costs a case-insensitive scan of its whole directory, 3 s for the 99k-file cache on a microSD card) holds the .spv files of the order
-// file in one file, in that order, each one zstd frame. Read as thousands of
+// costs a case-insensitive scan of its whole directory, 3 s for the 99k-file cache on a microSD card) holds the .spv files of the cache
+// in one file, those of the order file first and in that order, each one zstd frame. The others are in it because the game thread reads
+// them in play, the first time the player goes where they are used: on Windows the first open of a separate file waits for the virus
+// scanner (measured: 3 ms each, up to 27), and an area brings dozens of them in one frame. Read as thousands of
 // separate files from a microSD card (the Steam Deck), the boot preload ran at ~15 MB/s and the game sat on a black screen for a minute
 // or more; the pack is ~4x smaller and is read front to back (pack_prefetch).
 // Layout, little endian: PackHeader, the frames, then `count` PackDiskEntry. line_hash is FNV-1a 64 of the shader's results.tsv line when
 // the entry was written: an entry whose line has changed since (the shader was translated again) is not used, its .spv file is.
-// The runtime writes the pack itself: when a run's boot preload is done and the order file lists shaders the pack lacks, a background
+// The runtime writes the pack itself: when a run's boot preload is done and the cache has shaders the pack lacks, a background
 // thread (lowest priority) writes <dir>.preload.pack.new from the pack's own frames and the missing .spv files; the next start renames it to
 // preload.pack before opening it (the open pack is never replaced under a running game). [nvn] shader_pack = 0: no pack, read or written.
 constexpr char kPackMagic[8] = {'N', 'X', 'S', 'P', 'A', 'C', 'K', '1'};
@@ -1035,7 +1037,7 @@ struct PackHeader {
     uint32_t version;
     uint32_t count;
     uint64_t index_offset;
-    uint64_t reserved;
+    uint64_t absent;        // results.tsv rows without a usable .spv when it was written: not a reason to write it again (0 in older packs)
 };
 struct PackDiskEntry {
     char hash[16];
@@ -1130,6 +1132,7 @@ void ShaderCache::pack_open() {
     }
     pack_file_ = f;
     pack_data_end_ = h.index_offset;
+    pack_absent_ = h.absent;
     NXLOG_I("nvn", "shader pack: preload.pack has %zu shaders (%llu MiB of SPIR-V in %llu MiB)%s", pack_.size(),
             static_cast<unsigned long long>(bytes >> 20), static_cast<unsigned long long>(h.index_offset >> 20),
             stale ? (", " + std::to_string(stale) + " translated again since and read from their .spv files").c_str() : "");
@@ -1190,9 +1193,9 @@ void ShaderCache::preload_done() {
             static_cast<unsigned long long>(pre_from_files_.load()));
 }
 
-// Started with the preload when the pack lacks shaders of the order file; writes once the preload is done (or after 90 s: workers wait
+// Started with the preload when the pack lacks shaders of the cache; writes once the preload is done (or after 90 s: workers wait
 // while the prepared shaders the game has not taken fill [nvn] shader_preload_mb, and may then never end), so the boot reads come first.
-void ShaderCache::pack_build(size_t missing) {
+void ShaderCache::pack_build(std::vector<std::string> rest, size_t missing) {
     log_set_thread_name("nvn-pack-write");
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
     while (pre_live_.load() > 0 && now_ms() - pre_start_ms_ < 90000) {
@@ -1202,7 +1205,8 @@ void ShaderCache::pack_build(size_t missing) {
     const uint64_t t0 = now_ms();
     const std::string tmp_path = pack_path(dir_, ".tmp");
     const std::wstring tmp = widen(tmp_path), out = widen(pack_path(dir_, ".new"));
-    NXLOG_I("nvn", "shader pack: writing preload.pack.new (%zu shaders of the order file, %zu not in preload.pack yet)", pre_list_.size(), missing);
+    NXLOG_I("nvn", "shader pack: writing preload.pack.new (%zu shaders of the order file and %zu others, %zu not in preload.pack yet)", pre_list_.size(),
+            rest.size(), missing);
     HANDLE f = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (f == INVALID_HANDLE_VALUE) {
         NXLOG_W("nvn", "shader pack: cannot create %s (error %lu)", tmp_path.c_str(), static_cast<unsigned long>(GetLastError()));
@@ -1218,12 +1222,14 @@ void ShaderCache::pack_build(size_t missing) {
     bool ok = put(&h, sizeof h);     // count and index_offset are filled in at the end
     uint64_t off = sizeof h, raw_total = 0;
     std::vector<PackDiskEntry> idx;
-    idx.reserve(pre_list_.size());
+    const size_t total = pre_list_.size() + rest.size();
+    idx.reserve(total);
     std::unordered_set<std::string> seen;
     std::string raw, comp;
     size_t reused = 0, compressed = 0, skipped = 0;
     ZSTD_CCtx* cc = ZSTD_createCCtx();
-    for (const std::string& hash : pre_list_) {
+    for (size_t i = 0; i < total; ++i) {
+        const std::string& hash = i < pre_list_.size() ? pre_list_[i] : rest[i - pre_list_.size()];
         if (!ok || !cc) break;
         if (pack_stop_.load(std::memory_order_relaxed)) {
             ok = false;
@@ -1252,6 +1258,7 @@ void ShaderCache::pack_build(size_t missing) {
         } else {
             if (!read_file(dir_ + "/" + hash + ".spv", raw) || raw.empty() || raw.size() % 4 || raw.size() > (64u << 20)) {
                 skipped++;
+                h.absent++;
                 continue;
             }
             comp.resize(ZSTD_compressBound(raw.size()));
@@ -1361,19 +1368,31 @@ void ShaderCache::start_preload() {
     }
     const int64_t threads = std::clamp<int64_t>(nxrt::config_get_int("nvn", "shader_preload_threads", 6), 0, 16);
     pre_budget_ = static_cast<size_t>(std::max<int64_t>(64, nxrt::config_get_int("nvn", "shader_preload_mb", 1024))) << 20;
-    if (pre_list_.empty() || threads == 0) return;
+    const bool preload = !pre_list_.empty() && threads != 0;
+    pre_start_ms_ = now_ms();
+    pre_live_.store(preload ? static_cast<int>(threads) : 0);
+    if (pack_enabled()) {
+        size_t listed = 0, missing = 0;                        // not in the pack: of the order file, of the whole cache
+        for (const std::string& h : pre_list_)
+            if (!pack_.count(h)) listed++;
+        std::vector<std::pair<size_t, std::string>> others;    // in the order of results.tsv, so two runs write the same pack
+        for (const auto& l : lines_) {
+            if (!pack_.count(l.first)) missing++;
+            if (!order_known_.count(l.first)) others.emplace_back(l.second.first, l.first);
+        }
+        // A handful of new shaders is not worth rewriting a few hundred MB on the card: they are read from their files until more come.
+        if (missing >= 32 + pack_absent_ || (listed && listed * 50 >= pre_list_.size() && missing > pack_absent_)) {
+            std::sort(others.begin(), others.end());
+            std::vector<std::string> rest;
+            rest.reserve(others.size());
+            for (auto& o : others) rest.push_back(std::move(o.second));
+            pack_build_thread_ = std::thread([this, missing, rest = std::move(rest)]() mutable { pack_build(std::move(rest), missing); });
+        }
+    }
+    if (!preload) return;
     NXLOG_I("nvn", "shader preload: %zu shaders from %s on %lld threads", pre_list_.size(), order_path_.c_str(),
             static_cast<long long>(threads));
-    pre_start_ms_ = now_ms();
-    pre_live_.store(static_cast<int>(threads));
     if (pack_file_ && !pack_.empty()) pack_prefetch_thread_ = std::thread([this] { pack_prefetch(); });
-    if (pack_enabled()) {
-        size_t missing = 0;
-        for (const std::string& h : pre_list_)
-            if (!pack_.count(h)) missing++;
-        // A handful of new shaders is not worth rewriting a few hundred MB on the card: they are read from their files until more come.
-        if (missing >= 32 || (missing && missing * 50 >= pre_list_.size())) pack_build_thread_ = std::thread([this, missing] { pack_build(missing); });
-    }
     for (int64_t i = 0; i < threads; ++i) pre_threads_.emplace_back([this] { preload_worker(); });
 }
 

@@ -360,7 +360,7 @@ private:
     void flush_order(const std::string& lines);
     std::unique_ptr<Preloaded> take_preloaded(const std::string& hash);
 
-    // The preload pack (<dir>.preload.pack, nvn_shaders.cpp "the preload pack"): the order file's .spv files in one file, zstd-compressed,
+    // The preload pack (<dir>.preload.pack, nvn_shaders.cpp "the preload pack"): the cache's .spv files in one file, zstd-compressed,
     // written by the runtime after a run's boot preload and read instead of the separate files by the runs after it.
     struct PackEntry {
         uint64_t offset;
@@ -371,9 +371,10 @@ private:
     bool read_spv(const std::string& hash, std::string& out);          // the pack, else <dir>/<hash>.spv
     void pack_prefetch();                                              // own thread
     void preload_done();                                               // the last preload worker as it ends
-    void pack_build(size_t missing);                                   // own thread
+    void pack_build(std::vector<std::string> rest, size_t missing);    // own thread; rest: the cache's shaders the order file does not have
     void* pack_file_ = nullptr;                                        // HANDLE of preload.pack; set in open(), then read-only
     uint64_t pack_data_end_ = 0;
+    uint64_t pack_absent_ = 0;                                         // rows of results.tsv the pack's writer found no usable .spv for
     std::unordered_map<std::string, PackEntry> pack_;                  // the usable entries; set in open(), then read-only
     std::atomic<bool> pack_stop_{false};
     std::thread pack_prefetch_thread_, pack_build_thread_;
