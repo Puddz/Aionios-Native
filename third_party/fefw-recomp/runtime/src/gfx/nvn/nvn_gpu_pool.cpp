@@ -29,6 +29,7 @@
 #include "nvn_gpu_internal.h"
 #include "nvn_bind_plan.h"
 #include "nvn_mirror_cap.h"
+#include "nvn_mirror_ranges.h"
 #include "nvn_pool_policy.h"
 
 namespace nxrt::nvn::be {
@@ -198,7 +199,8 @@ bool import_range(PoolGpu* g, PoolChunk& c, uint64_t off, uint64_t size, const c
     bci.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
                 VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
                 VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT |
-                (device().features().transform_feedback ? VK_BUFFER_USAGE_TRANSFORM_FEEDBACK_BUFFER_BIT_EXT : 0u);
+                (device().features().transform_feedback ? (VK_BUFFER_USAGE_TRANSFORM_FEEDBACK_BUFFER_BIT_EXT |
+                                                                                  VK_BUFFER_USAGE_TRANSFORM_FEEDBACK_COUNTER_BUFFER_BIT_EXT) : 0u);
     bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     r = vkCreateBuffer(dev.device(), &bci, nullptr, &c.buffer);
     if (r == VK_SUCCESS) vk_gauge_buffers().add(1);
@@ -1188,7 +1190,9 @@ VkBuffer mirror_chunk(Mirror& m, uint64_t page) {
     // back to the pool from it (nvn_replay.cpp, compute shadows)
     const VkBufferUsageFlags usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT |
                                      VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
-                                     VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT;
+                                     VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT |
+                                     (device().features().transform_feedback ? (VK_BUFFER_USAGE_TRANSFORM_FEEDBACK_BUFFER_BIT_EXT |
+                                                                                  VK_BUFFER_USAGE_TRANSFORM_FEEDBACK_COUNTER_BUFFER_BIT_EXT) : 0u);
     const gfx::MemoryUse mem_use = use_host ? gfx::MemoryUse::Upload : gfx::MemoryUse::GpuOnly;
     if (device().create_buffer(bytes, usage, mem_use, &c, "nvn pool mirror") != VK_SUCCESS) {
         if (!use_host && mirror_capture_on() && device().create_buffer(bytes, usage, gfx::MemoryUse::Upload, &c, "nvn pool mirror (host)") == VK_SUCCESS) {
@@ -1703,16 +1707,7 @@ void cap_put(VkCommandBuffer cb, bool& barrier, Mirror& m, VkBuffer buf, uint64_
              const std::vector<std::pair<uint64_t, uint64_t>>& excl) {
     static std::vector<std::pair<uint64_t, uint64_t>> spans;
     static std::vector<VkBufferCopy> copies;
-    spans.clear();
-    uint64_t a = lo;
-    for (const auto& e : excl) {
-        if (e.second <= a || e.first >= hi) continue;
-        if (e.first > a) spans.emplace_back(a, e.first);
-        g_cap_excl += static_cast<int64_t>(std::min(e.second, hi) - std::max(e.first, a));
-        a = std::max(a, e.second);
-        if (a >= hi) break;
-    }
-    if (a < hi) spans.emplace_back(a, hi);
+    g_cap_excl += cpu_upload_spans(lo, hi, excl, spans);
     if (spans.empty()) return;
     for (size_t ci = 0; ci < m.chunks.size(); ++ci) {
         if (!m.chunks[ci].buffer) continue;

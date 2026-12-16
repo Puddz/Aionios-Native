@@ -64,12 +64,13 @@ never reached. Two of the game's compute shaders cannot be translated yet. Bug r
 - **Launcher** (`Aionios.exe`): builds the game from your `.nup`, then starts it. One screen for setup, settings,
   saves, mods and bug reports.
 - **Display:** window mode and monitor, resolution up to 4K, frame-rate limit above 60 fps, field of view,
-  21:9 and 32:9 ultrawide with the HUD kept in shape, HDR, V-sync.
+  16:10, 21:9 and 32:9 with the HUD kept in shape, HDR, V-sync.
 - **Graphics:** render quality, the game's own upscaler or NVIDIA DLSS/DLAA with optional frame generation
   (NVIDIA's files are downloaded on request from NVIDIA's own release, never shipped here), texture filtering,
   low-latency mode.
 - **Audio and controller:** volume, output device and speaker layout; rumble, dead zones and Nintendo or Xbox
-  button layout. HD Rumble through [RenHDrum](https://github.com/trzz1214/RenHDrum) on the controllers it supports
+  button layout. Switch, Xbox and PlayStation icons can follow the active controller.
+  HD Rumble through [RenHDrum](https://github.com/trzz1214/RenHDrum) on the controllers it supports
   (DualSense, Switch Pro, Xbox and others); nobody has checked it by feel on a real controller yet.
 - **Saves and mods:** import a save from your Switch; mods are folders in `recompdata\mods`, laid over the game's
   files.

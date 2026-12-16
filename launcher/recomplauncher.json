@@ -966,14 +966,20 @@
     },
     {
       "id": "aspect",
-      "label": "Ultrawide",
-      "help": "For 21:9 and 32:9 monitors: the game shows more of the world at the sides instead of bars. The HUD keeps its 16:9 shape in the middle of the screen (see Ultrawide HUD). Takes effect on the next start.",
+      "label": "Display aspect",
+      "help": "Choose the shape of your display. The camera and HUD adjust to match. Takes effect on the next start.",
       "in": "main",
       "choices": [
         {
           "label": "Off (16:9)",
           "set": {
             "xc3/aspect": "16:9"
+          }
+        },
+        {
+          "label": "16:10",
+          "set": {
+            "xc3/aspect": "16:10"
           }
         },
         {
@@ -996,8 +1002,8 @@
     },
     {
       "id": "hud",
-      "label": "Ultrawide HUD",
-      "help": "With Ultrawide on: Centred keeps the HUD and menus at their 16:9 shape in the middle of the screen; fades and backdrops still cover the whole width. Stretched fills the width and distorts them. Takes effect on the next start.",
+      "label": "HUD aspect",
+      "help": "Centred keeps the HUD and menus at their 16:9 shape in the middle of the screen; fades and backdrops still cover the whole display. Stretched fills the display and distorts them. Takes effect on the next start.",
       "in": "main",
       "choices": [
         {
@@ -2076,6 +2082,48 @@
       },
       "group": "Controller",
       "advanced": true
+    },
+    {
+      "id": "prompt_style",
+      "label": "Button icons",
+      "help": "Auto follows the active controller. Change icons during play in F1 Controls. Button layout sets the bindings separately.",
+      "in": "controls",
+      "choices": [
+        {
+          "label": "Auto",
+          "set": {
+            "prompts/style": "auto"
+          }
+        },
+        {
+          "label": "Switch",
+          "set": {
+            "prompts/style": "switch"
+          }
+        },
+        {
+          "label": "Xbox",
+          "set": {
+            "prompts/style": "xbox"
+          }
+        },
+        {
+          "label": "PlayStation",
+          "set": {
+            "prompts/style": "playstation"
+          }
+        },
+        {
+          "label": "Keyboard (Switch icons)",
+          "set": {
+            "prompts/style": "keyboard"
+          }
+        }
+      ],
+      "defaults": {
+        "prompts/style": "auto"
+      },
+      "group": "Controller"
     },
     {
       "id": "label_abxy",

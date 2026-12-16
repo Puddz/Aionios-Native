@@ -442,17 +442,18 @@
       ]
     },
     {
-      "id": "aspect", "label": "Ultrawide", "group": "Display", "in": "main", "key": "xc3/aspect", "default": "16:9",
-      "help": "For 21:9 and 32:9 monitors: the game shows more of the world at the sides instead of bars. The HUD keeps its 16:9 shape in the middle of the screen (see Ultrawide HUD). Takes effect on the next start.",
+      "id": "aspect", "label": "Display aspect", "group": "Display", "in": "main", "key": "xc3/aspect", "default": "16:9",
+      "help": "Choose the shape of your display. The camera and HUD adjust to match. Takes effect on the next start.",
       "choices": [
         { "value": "16:9", "label": "Off (16:9)" },
+        { "value": "16:10", "label": "16:10" },
         { "value": "21:9", "label": "21:9" },
         { "value": "32:9", "label": "32:9" }
       ]
     },
     {
-      "id": "hud", "label": "Ultrawide HUD", "group": "Display", "in": "main", "key": "xc3/hud", "default": "fit",
-      "help": "With Ultrawide on: Centred keeps the HUD and menus at their 16:9 shape in the middle of the screen; fades and backdrops still cover the whole width. Stretched fills the width and distorts them. Takes effect on the next start.",
+      "id": "hud", "label": "HUD aspect", "group": "Display", "in": "main", "key": "xc3/hud", "default": "fit",
+      "help": "Centred keeps the HUD and menus at their 16:9 shape in the middle of the screen; fades and backdrops still cover the whole display. Stretched fills the display and distorts them. Takes effect on the next start.",
       "choices": [
         { "value": "fit", "label": "Centred (16:9 shape)" },
         { "value": "stretch", "label": "Stretched" }
@@ -758,6 +759,17 @@
       "id": "mouse_sens", "label": "Mouse sensitivity", "group": "Controller", "in": "controls", "key": "mouse/stick_scale", "default": "8", "advanced": true,
       "help": "Mouse counts for a fully deflected right stick: smaller turns faster.",
       "slider": { "min": 1, "max": 60, "step": 1, "format": "%g" }
+    },
+    {
+      "id": "prompt_style", "label": "Button icons", "group": "Controller", "in": "controls", "key": "prompts/style", "default": "auto",
+      "help": "Auto follows the active controller. Change icons during play in F1 Controls. Button layout sets the bindings separately.",
+      "choices": [
+        { "value": "auto", "label": "Auto" },
+        { "value": "switch", "label": "Switch" },
+        { "value": "xbox", "label": "Xbox" },
+        { "value": "playstation", "label": "PlayStation" },
+        { "value": "keyboard", "label": "Keyboard (Switch icons)" }
+      ]
     },
     {
       "id": "label_abxy", "label": "Button layout", "group": "Controller", "in": "controls", "key": "pad/label_abxy", "default": "0",

@@ -9,7 +9,7 @@
 //                       a fragment shader of a draw with dual-source blending: the console takes the second blend source from render
 //                       target 1's output; Vulkan from the output at Location 0, Index 1 (and allows a single such attachment).
 //
-//   spirv_add_xfb      a vertex shader that runs with transform feedback: the Location outputs are captured into buffer 0 in Location
+//   spirv_add_xfb      a VS or GS that runs with transform feedback: the Location outputs are captured into buffer 0 in Location
 //                       order, each narrowed to the components the shader stores (a vec4 whose xyz are written is captured as 12
 //                       bytes), tightly packed. The console's layout lives in the driver's compile data; this is the layout the
 //                       game's stream-out shaders use (docs/S4e.md).
@@ -44,6 +44,10 @@ struct SpvOutputSlot {
 //
 // Adds one never-written vec4 Output variable per slot (a 4-component vector of the slot's scalar type) to the entry point of `in`.
 // Returns false (out untouched) when the module cannot be rewritten (malformed, no entry point, a slot that already has an output).
+// Guard the default block of a predicated switch so it cannot overwrite
+// the case's particle outputs. Returns false if the pattern is absent.
+bool spirv_fix_switch_fallthrough(const std::vector<uint32_t>& in, std::vector<uint32_t>& out);
+
 bool spirv_add_outputs(const std::vector<uint32_t>& in, const std::vector<SpvOutputSlot>& slots, std::vector<uint32_t>& out);
 
 // Vertex inputs that carry integers. The console hands a vertex shader the raw bits of an integer vertex attribute (RGBA8UI bone
@@ -97,7 +101,7 @@ bool spirv_add_early_fragment_tests(const std::vector<uint32_t>& in, std::vector
 // integers) to every Location output a Vertex / TessellationEvaluation / Geometry entry point lists, right after the leading OpVariables
 // of its first block, and in a geometry shader again after every OpEmitVertex / OpEmitStreamVertex. Covers scalars and vectors of 32-bit
 // float / int and Output arrays of them; built-ins are left alone. False (out untouched) for another stage, an unexpected module or
-// nothing to initialise.
+// nothing to initialise. Stream-out starts with zero components and retains geometry outputs across emits.
 bool spirv_init_outputs(const std::vector<uint32_t>& in, std::vector<uint32_t>& out);
 bool spirv_outputs_to_uint(const std::vector<uint32_t>& in, std::vector<uint32_t>& out);
 // Why the last call refused, or "" (diagnostic only, thread local).

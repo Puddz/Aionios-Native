@@ -42,6 +42,7 @@
 #include "nvn_gpu_internal.h"
 #include "nvn_tess_gen.h"
 #include "nvn_texture_layout.h"
+#include "nvn_view_range.h"
 #include "nxrt/lowlat.h"
 #include "extras/hdr_live.h"
 #include "extras/hdr_nvn.h"
@@ -49,6 +50,7 @@
 #include "extras/spatial_upscaler.h"
 #include "extras/temporal.h"
 #include "nvn_pipeline.h"
+#include "nvn_counter_scan.h"
 #include "nvn_spirv_patch.h"
 #include "nvn_shaders.h"
 #include "nvn_texprep.h"
@@ -59,7 +61,6 @@ namespace nxrt::nvn::be::gpu {
 namespace {
 
 constexpr const char* kTag = "nvn.replay";
-constexpr int kMaxDepth = 8;
 
 enum Stage { kVertex = 0, kFragment = 1, kGeometry = 2, kTessCtl = 3, kTessEval = 4, kCompute = 5 };
 
@@ -134,6 +135,7 @@ struct Pass {
     Target color[8];
     Target depth;
     VkExtent2D extent = {0, 0};
+    uint32_t layer_count = 1;
     VkFormat color_fmt[8] = {};
     VkFormat depth_fmt = VK_FORMAT_UNDEFINED;
     bool has_stencil = false;
@@ -547,19 +549,41 @@ bool g_pipe_xfb = false;             // the bound pipeline is a stream-out varia
 bool g_xfb_began = false;            // vkCmdBeginTransformFeedbackEXT is in effect in the open pass
 bool g_xfb_have_counter = false;     // a counter buffer holds the bytes written so far: the next begin continues after them
 gfx::Buffer g_xfb_counter;
-// One byte counter per feedback control buffer (NVN's Begin/End/Draw take its address): slot * 16 bytes into g_xfb_counter. vkCmdEndTransformFeedbackEXT
-// writes the bytes of the section there; DrawTransformFeedback reads them (vkCmdDrawIndirectByteCountEXT). written: the slot holds a count.
-constexpr uint32_t kXfbSlots = 256, kXfbSlotBytes = 16;
-std::unordered_map<uint64_t, uint32_t> g_xfb_slot_of;
-uint32_t g_xfb_slot_next = 0, g_xfb_cur = 0;
-bool g_xfb_slot_written[kXfbSlots] = {};
+// Keep a scratch byte count only while recording the current section. Completed
+// counts live in guest controls, so CPU updates and reuse follow normal pool ownership.
+constexpr VkDeviceSize kXfbCountBytes = sizeof(uint32_t);
+uint64_t g_xfb_control = 0;
+BufRef xfb_control(uint64_t address, bool write) {
+    if (!address || (address & 3)) return {};
+    BufRef b = mirror_capture_on() ? mirror_capture_bind(address, kXfbCountBytes, write)
+                                   : resolve_buffer(address, kXfbCountBytes);
+    if (!b.ok || b.avail < kXfbCountBytes || (b.offset & 3)) return {};
+    if (write && !b.snapped) gpu_wrote(address, kXfbCountBytes, kWriteXfb);
+    return b;
+}
+bool xfb_scratch_ready() {
+    return g_xfb_counter || device().create_buffer(kXfbCountBytes,
+            VK_BUFFER_USAGE_TRANSFORM_FEEDBACK_COUNTER_BUFFER_BIT_EXT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+            VK_BUFFER_USAGE_TRANSFER_DST_BIT, gfx::MemoryUse::GpuOnly, &g_xfb_counter, "nvn xfb counter") == VK_SUCCESS;
+}
 // Windowed GPU counters for the primitive counters (13 = primitives generated, 14 = feedback primitives written): a ResetCounter whose window
 // (up to the matching ReportCounter, in the same list) holds an indirect or feedback draw starts a query the GPU counts those draws with;
 // the CPU counts the other draws exactly (count_primitives) but cannot know the primitives of a draw whose arguments the GPU holds.
-// [0] pipeline statistics (input assembly primitives; a converted quad counts as its two triangles), [1] transform feedback stream 0 query.
-struct CounterWindow { VkQueryPool pool = VK_NULL_HANDLE; bool tried = false; uint32_t next = 0; int32_t active = -1, last = -1; };
+// [0] generated primitives, falling back to input statistics on older devices.
+// [1] transform feedback stream 0 (written, needed).
+struct CounterWindow { VkQueryPool pool = VK_NULL_HANDLE; bool tried = false; uint32_t next = 0; int32_t active = -1; };
 constexpr uint32_t kCounterSlots = 64;
-CounterWindow g_cw[2];
+CounterWindow g_cw[3];   // [2] holds the inactive statistics pool when switching between IA and GS
+bool g_geometry_stats = false;
+// Counters 13 and 14 can cover the same stream. A single indexed query
+// returns both words. Keep the slot until both reports have consumed it.
+int32_t g_stream_slot[2] = {-1, -1};
+gfx::Buffer g_stream_results;
+bool stream_results_ready() {
+    if (g_stream_results) return true;
+    return device().create_buffer(kCounterSlots * 16, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                  gfx::MemoryUse::GpuOnly, &g_stream_results, "nvn stream queries") == VK_SUCCESS;
+}
 int g_dbg_depth = 0;                  // debug labels open in this submission (PushDebugGroup / PopDebugGroup)
 // Primitive counters (NVN_COUNTER_TYPE_PRIMITIVES_GENERATED = 13, TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN = 14): counted on the CPU by every
 // draw (count_primitives), process-wide like the console's, zeroed by ResetCounter of their type, dropped at shutdown.
@@ -574,13 +598,13 @@ std::unordered_map<uint64_t, uint64_t> g_reports;
 nxrt::GaugeCounter g_gauge_pipeline_binds("nvn.cnt.pipeline_binds");   // graphics pipeline binds (cumulative)
 // Render-thread per-submission counter batches flushed at end of submission (avoids ~9k LOCK XADD/frame in hot draw path).
 uint64_t g_sub_draws = 0, g_sub_lists = 0;
+uint64_t g_feedback_local = 0, g_feedback_breaks = 0, g_feedback_copy_bytes = 0;
 int64_t g_sub_pipe_binds = 0;
 inline void flush_sub_counters() {
     if (g_sub_draws) { counters().draws.fetch_add(g_sub_draws, std::memory_order_relaxed); g_sub_draws = 0; }
     if (g_sub_lists) { counters().lists_replayed.fetch_add(g_sub_lists, std::memory_order_relaxed); g_sub_lists = 0; }
     if (g_sub_pipe_binds) { g_gauge_pipeline_binds.add(g_sub_pipe_binds); g_sub_pipe_binds = 0; }
 }
-VkQueryPool g_xq_pool = VK_NULL_HANDLE;     // transform feedback stream queries (counters 13 and 14)
 bool g_trace = false;
 struct TraceSnap { int index; int draw; std::string name; std::string desc; };
 std::vector<TraceSnap> g_trace_snaps;
@@ -992,11 +1016,10 @@ VkImageViewType view_type_for(const DescriptorBinding& b) {
 void xfb_end_in_pass() {
     if (!g_xfb_began) return;
     VkBuffer cbuf = g_xfb_counter.buffer;
-    const VkDeviceSize off = static_cast<VkDeviceSize>(g_xfb_cur) * kXfbSlotBytes;
+    const VkDeviceSize off = 0;
     vkCmdEndTransformFeedbackEXT(F->cb, 0, 1, &cbuf, &off);
     g_xfb_began = false;
     g_xfb_have_counter = true;
-    g_xfb_slot_written[g_xfb_cur] = true;
 }
 
 // GPU pass profiler: closes the interval since the previous stamp under this label (no-op unless [prof] gpu_passes).
@@ -1116,21 +1139,18 @@ bool int_outputs_wanted() { return logic_op_active() && S.stage[kFragment] && fs
 Target make_target(Texture* t, const TextureViewInfo& v, bool has_view) {
     Target tg;
     tg.tex = t;
-    if (has_view) {
-        if (v.has_levels) tg.level = static_cast<uint32_t>(v.min_level);
-        if (v.has_layers) {
-            tg.layer = static_cast<uint32_t>(v.min_layer);
-            tg.layers = std::max(1, v.num_layers);
-        }
-        else if (t && t->layers > 1 && t->b.target != NVN_TEXTURE_TARGET_3D) tg.layers = t->layers;   // a view without layers
-        if (v.has_format) {
-            const FormatInfo* fi = format_info(v.format);
-            if (fi && fi->vk != VK_FORMAT_UNDEFINED) tg.view_format = fi->vk;
-        }
-    } else if (t && t->layers > 1 && t->b.target != NVN_TEXTURE_TARGET_3D) {
-        // no view: an array or cube map target is attached with all its layers (layered rendering: a geometry shader picks the layer with
-        // gl_Layer; without it the shaders draw to layer 0)
-        tg.layers = t->layers;
+    if (has_view && v.has_levels) tg.level = static_cast<uint32_t>(v.min_level);
+    if (has_view && v.has_layers) {
+        tg.layer = static_cast<uint32_t>(v.min_layer);
+        tg.layers = std::max(1, v.num_layers);
+    } else if (t) {
+        // A layered draw can address every slice at this mip via gl_Layer.
+        // Array layers stay constant while volume depth halves at each mip.
+        tg.layers = target_layers(t->b.target == NVN_TEXTURE_TARGET_3D, uint32_t(std::max(1, t->b.depth)), t->layers, tg.level);
+    }
+    if (has_view && v.has_format) {
+        const FormatInfo* fi = format_info(v.format);
+        if (fi && fi->vk != VK_FORMAT_UNDEFINED) tg.view_format = fi->vk;
     }
     // the resolved attachment format is part of the target's identity, so a pass is restarted when it changes
     if (tg.tex && int_outputs_wanted()) tg.view_format = tex_attachment_format(tg.tex, tg.view_format, true);
@@ -1472,6 +1492,7 @@ bool ensure_pass(bool depth_ro = false, bool writes = false, bool depth_general 
         if (colors[i].imageView) layer_count = std::min(layer_count, std::max<uint32_t>(1, P.color[i].layers));
     if (have_depth) layer_count = std::min(layer_count, std::max<uint32_t>(1, P.depth.layers));
     ri.layerCount = layer_count == UINT32_MAX ? 1 : layer_count;
+    P.layer_count = ri.layerCount;
     uint32_t last = 0;
     for (uint32_t i = 0; i < S.ncolor; ++i)
         if (colors[i].imageView) last = i + 1;
@@ -1545,7 +1566,8 @@ struct CurDraw { uint32_t mode = 0, first = 0, count = 0; bool indexed = false; 
 CurDraw g_cur_draw;   // the draw being set up (ui_squeeze_now looks at its corners)
 float ui_squeeze_now() {
     const float k = gfx::tuning().ui_squeeze.load(std::memory_order_relaxed);
-    if (k <= 1.01f || P.ncolor != 1 || !hudless_is_window_texture(P.color[0].tex)) return 1.0f;
+    if (k < 1.0f && nxrt::media::media_film_active()) return 1.0f;   // the present pass fits movie and subtitles together
+    if (k <= 0.0f || std::abs(k - 1.0f) <= 0.01f || P.ncolor != 1 || !hudless_is_window_texture(P.color[0].tex)) return 1.0f;
     if ((S.color.blend_enable_mask & 1u) != 0) hudless_mark_ui_started();
     if (!hudless_ui_started()) return 1.0f;
     // A piece that spans the whole width (a fade, a tint, a backdrop) keeps the whole width: narrowed, it would leave the sides of the
@@ -1561,7 +1583,7 @@ float ui_squeeze_now() {
             const uint8_t* mp = static_cast<const uint8_t*>(host_ptr(ub.addr));
             if (base && mp && !si.divisor && si.stride >= at.relative_offset + 8) {
                 float m[4];
-                std::memcpy(m, mp, sizeof m);
+                std::memcpy(m, mp + (k < 1.0f ? sizeof m : 0), sizeof m);
                 float lo = 1e9f, hi = -1e9f;
                 for (uint32_t j = 0; j < 4; ++j) {
                     float v[2];
@@ -1690,6 +1712,9 @@ void set_viewports_and_scissors() {
         if (squeeze > 1.0f) {
             x = static_cast<float>(P.extent.width) * (1.0f - 1.0f / squeeze) * 0.5f + x / squeeze;
             w /= squeeze;
+        } else if (squeeze < 1.0f) {
+            y = static_cast<float>(P.extent.height) * (1.0f - squeeze) * 0.5f + y * squeeze;
+            h *= squeeze;
         }
         // Upper-left origin: window y is the image row from the top and NDC +y is the top edge of the rectangle (negative height).
         // Lower-left origin (the GL convention): window y 0 is memory row 0 and NDC -y is the first row, so no flip.
@@ -1712,6 +1737,13 @@ void set_viewports_and_scissors() {
                 const int32_t x1 = static_cast<int32_t>(std::ceil(pad + static_cast<float>(sc[i].offset.x + static_cast<int32_t>(sc[i].extent.width)) / squeeze));
                 sc[i].offset.x = std::max<int32_t>(0, x0);
                 sc[i].extent.width = static_cast<uint32_t>(std::max<int32_t>(0, std::min<int32_t>(x1, static_cast<int32_t>(P.extent.width)) - sc[i].offset.x));
+            } else if (squeeze < 1.0f) {
+                const float pad = static_cast<float>(P.extent.height) * (1.0f - squeeze) * 0.5f;
+                const float top = pad + static_cast<float>(sc[i].offset.y) * squeeze;
+                const float bottom = top + static_cast<float>(sc[i].extent.height) * squeeze;
+                sc[i].offset.y = std::max(0, static_cast<int32_t>(std::floor(top)));
+                const auto end = std::min(static_cast<int32_t>(P.extent.height), static_cast<int32_t>(std::ceil(bottom)));
+                sc[i].extent.height = static_cast<uint32_t>(std::max(0, end - sc[i].offset.y));
             }
             if (center_ui) {
                 const int32_t pad_x_px = std::max<int32_t>(0, static_cast<int32_t>(std::lround(uw_pad_x)));
@@ -2409,6 +2441,7 @@ void feedback_prepare(const ProgLayout& pl) {
         for (uint32_t lv = 0; lv < tex_levels(r.tex); ++lv) {
             const VkExtent3D e = tex_image_extent(r.tex, lv);
             VkImageCopy rc = {};
+            if (r.tex->fmt) g_feedback_copy_bytes += uint64_t(e.width) * e.height * e.depth * tex_layers(r.tex) * r.tex->fmt->bytes;
             rc.srcSubresource = {tex_aspect(r.tex), lv, 0, tex_layers(r.tex)};
             rc.dstSubresource = {tex_aspect(c), lv, 0, tex_layers(c)};
             rc.extent = e;
@@ -4283,7 +4316,8 @@ bool build_key(GraphicsKey& key, VkPrimitiveTopology topo) {
             key.dual_src = 1;
     }
     key.sdr_tone_map = extras::hdr_shown_as_sdr() && S.stage[kFragment] && extras::hdr_tonemap_patched(S.stage[kFragment]->hash) ? 1 : 0;
-    key.xfb = g_xfb_active && device().features().transform_feedback && S.stage[kVertex] && xfb_stride(S.stage[kVertex]) ? 1 : 0;
+    const ShaderInfo* capture = S.stage[kGeometry] ? S.stage[kGeometry] : S.stage[kVertex];
+    key.xfb = g_xfb_active && device().features().transform_feedback && xfb_stride(capture, topo) ? 1 : 0;
     key.depth_format = P.depth_fmt;
     key.stencil_format = P.has_stencil ? P.depth_fmt : VK_FORMAT_UNDEFINED;
     key.samples = P.samples;
@@ -4331,10 +4365,8 @@ bool build_key(GraphicsKey& key, VkPrimitiveTopology topo) {
     if (S.color.alpha_test != 0 && S.color.alpha_test != NVN_ALPHA_FUNC_ALWAYS) log_once("alpha-test", "alpha test is enabled by the game: not implemented (needs a shader variant)");
     key.uint_samplers = g_draw_uint_samplers;
     if (key.xfb) {
-        // A stream-out pipeline runs the vertex stage alone (resolve_stage_modules), so nothing that belongs to the other stages may tell two
-        // keys apart: XC3 draws one stream-out vertex shader under many fragment and geometry shaders, and each pair was a new pipeline the
-        // driver compiled at the draw (150 to 310 ms, 31 times in half an hour of play). begin_draw picks the vertex stage's layout to match.
-        key.stage[1] = key.stage[2] = nullptr;
+        // Stream-out captures the last pre-rasterization stage. Ignore stale fragment state for pipeline reuse.
+        key.stage[1] = nullptr;
         key.color_count = P.ncolor;
         for (uint32_t i = 0; i < 8; ++i) {
             if (i >= P.ncolor) key.color_format[i] = 0;
@@ -5300,10 +5332,9 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
         g_gen_tcs = nullptr;
     }
     if (g_dirty & (kPipe | kDesc)) {
-        // a stream-out draw runs the vertex stage alone (build_key): its layout holds that stage's descriptors only, so the pipeline is the
-        // same whatever fragment and geometry shader the program carries
-        const bool xfb_draw = g_xfb_active && device().features().transform_feedback && xfb_stride(vs);
-        const ShaderInfo* stages[6] = {vs, xfb_draw ? nullptr : S.stage[kFragment], xfb_draw ? nullptr : S.stage[kGeometry], xfb_draw ? nullptr : tcs_now(),
+        const ShaderInfo* capture = S.stage[kGeometry] ? S.stage[kGeometry] : vs;
+        const bool xfb_draw = g_xfb_active && device().features().transform_feedback && xfb_stride(capture, vk_topology(mode));
+        const ShaderInfo* stages[6] = {vs, xfb_draw ? nullptr : S.stage[kFragment], S.stage[kGeometry], xfb_draw ? nullptr : tcs_now(),
                                        xfb_draw ? nullptr : S.stage[kTessEval], nullptr};
         // 1024-entry direct-mapped render-thread cache (layouts live until pipeline_shutdown): avoids mutex + std::map on shader switches
         // Two entries per slot: with one, the few hundred programs of a field frame pushed each other out 180 times a frame, and each
@@ -5461,6 +5492,9 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
         }
     }
     rs_mark(kRsFb);
+    // Pipeline changes require stopping feedback. Resume only after the outside-pass
+    // dependency makes the byte count from vkCmdEndTransformFeedbackEXT visible.
+    if (g_xfb_began && ((g_dirty & kPipe) || vk_topology(mode) != g_pipe_topo)) end_pass();
     if (!ensure_pass(g_want_depth_ro, g_prog_writes, g_depth_general, g_color_general, g_color_feedback)) {
         // which draw, and what its targets are (the first of each vertex/fragment shader pair)
         const std::string vs = S.stage[kVertex] ? S.stage[kVertex]->hash : "-", fs = S.stage[kFragment] ? S.stage[kFragment]->hash : "-";
@@ -5717,18 +5751,23 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
         g_bound_pipeline = g_pipe;
     }
     if (g_xfb_active && g_pipe_xfb && !g_xfb_began && device().features().transform_feedback && S.xfb[0].addr) {
-        BufRef xb = resolve_buffer(S.xfb[0].addr, S.xfb[0].size);
-        if (xb.ok) {
-            gpu_wrote(S.xfb[0].addr, S.xfb[0].size ? S.xfb[0].size : xb.avail, kWriteXfb);
-            if (!g_xfb_counter) {
-                if (device().create_buffer(kXfbSlots * kXfbSlotBytes, VK_BUFFER_USAGE_TRANSFORM_FEEDBACK_COUNTER_BUFFER_BIT_EXT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, gfx::MemoryUse::Upload,
-                                           &g_xfb_counter, "nvn xfb counter") != VK_SUCCESS)
-                    g_xfb_counter = gfx::Buffer();
-            }
-            const VkDeviceSize size = std::min<VkDeviceSize>(S.xfb[0].size ? S.xfb[0].size : xb.avail, xb.avail) & ~static_cast<VkDeviceSize>(3);
+        if (!xfb_scratch_ready()) {
+            g_xfb_counter = gfx::Buffer();
+            note_unsupported("transform feedback counter allocation failed");
+            return false;
+        }
+        // Keep feedback and subsequent vertex fetches on the same backing.
+        // Capture tracks the bound range for write-back and excludes it from
+        // in-flight CPU page uploads. A direct pool bind invalidates the copy.
+        const auto& output = S.xfb[0];
+        const BufRef xb = mirror_capture_on() && output.size ? mirror_capture_bind(output.addr, output.size, true)
+                                                            : resolve_buffer(output.addr, output.size);
+        const VkDeviceSize size = std::min<VkDeviceSize>(output.size ? output.size : xb.avail, xb.avail) & ~VkDeviceSize(3);
+        if (xb.ok && size) {
+            if (!xb.snapped) gpu_wrote(output.addr, size, kWriteXfb);
             vkCmdBindTransformFeedbackBuffersEXT(F->cb, 0, 1, &xb.buffer, &xb.offset, &size);
             VkBuffer cbuf = g_xfb_counter.buffer;
-            const VkDeviceSize coff = static_cast<VkDeviceSize>(g_xfb_cur) * kXfbSlotBytes;
+            const VkDeviceSize coff = 0;
             if (g_xfb_have_counter && cbuf) vkCmdBeginTransformFeedbackEXT(F->cb, 0, 1, &cbuf, &coff);
             else vkCmdBeginTransformFeedbackEXT(F->cb, 0, 0, nullptr, nullptr);
             g_xfb_began = true;
@@ -6750,15 +6789,14 @@ void do_draw_xfb(const P_DrawXfb& p) {
     if (!noted) { noted = true; NXLOG_I("nvn.xfb", "replay: transform feedback draw (first): mode %u control %llx", p.mode, static_cast<unsigned long long>(p.control)); }
     if (!S.render_enable) return;
     if (!device().features().transform_feedback) { note_unsupported("DrawTransformFeedback (the device has no VK_EXT_transform_feedback)"); counters().draws_skipped.fetch_add(1); return; }
-    const auto it = g_xfb_slot_of.find(p.control);
-    if (!g_xfb_counter || it == g_xfb_slot_of.end() || !g_xfb_slot_written[it->second]) {
-        TRACE("DrawTransformFeedback control %llx: the section wrote nothing", static_cast<unsigned long long>(p.control));   // zero bytes: zero vertices
+    end_pass();
+    const BufRef control = xfb_control(p.control, false);
+    if (!control.ok) {
+        note_unsupported("DrawTransformFeedback with an invalid control buffer");
         counters().draws_skipped.fetch_add(1);
         return;
     }
     if (prim_conversion(static_cast<int>(p.mode)) != PrimConversion::None) { note_unsupported("DrawTransformFeedback of a quad/polygon/line-loop primitive"); return; }
-    const uint32_t slot = it->second;
-    end_pass();
     memory_barrier(F->cb);   // the section's writes (feedback buffer, counter) before the vertex fetch and the indirect read
     VkPrimitiveTopology topo;
     if (!begin_draw(static_cast<int>(p.mode), false, 0, &topo)) { counters().draws_skipped.fetch_add(1); return; }
@@ -6766,7 +6804,7 @@ void do_draw_xfb(const P_DrawXfb& p) {
     uint32_t stride = g_key_attr_count ? S.stream[g_key_binding[0]].stride : 0;
     for (uint32_t b = 0; !stride && b < 16; ++b) stride = S.stream[b].stride;
     if (!stride) { note_unsupported("DrawTransformFeedback with no vertex stream stride"); counters().draws_skipped.fetch_add(1); return; }
-    vkCmdDrawIndirectByteCountEXT(F->cb, 1, 0, g_xfb_counter.buffer, static_cast<VkDeviceSize>(slot) * kXfbSlotBytes, 0, stride);
+    vkCmdDrawIndirectByteCountEXT(F->cb, 1, 0, control.buffer, control.offset, 0, stride);
     rs_mark(kRsCall);
     counters().draws.fetch_add(1, std::memory_order_relaxed);
     g_pass_draws++;
@@ -7020,6 +7058,7 @@ struct PendingReport {
     bool stamp_after;
     BufRef pool;
     BufRef copy;
+    bool needed = false;
 };
 std::vector<PendingReport> g_pending_reports;
 uint64_t g_pending_rep_lo = UINT64_MAX;
@@ -7116,7 +7155,9 @@ void flush_pending_reports() {
     if (has_stamp_after) {
         for (const PendingReport& r : g_pending_reports) {
             if (r.query >= 0 && r.stamp_after)
-                vkCmdCopyQueryPoolResults(F->cb, r.qp, static_cast<uint32_t>(r.query), 1, r.copy.buffer, r.copy.offset, 16, kFlags);
+                vkCmdCopyQueryPoolResults(F->cb, r.qp, static_cast<uint32_t>(r.query), 1,
+                                          r.needed ? g_stream_results.buffer : r.copy.buffer,
+                                          r.needed ? VkDeviceSize(r.query) * 16 : r.copy.offset, 16, kFlags);
         }
     }
     scratch_copies.clear();
@@ -7195,6 +7236,10 @@ void flush_pending_reports() {
         emit_dst_copies(g_rep_scratch.buffer, scratch_copies);
         if (has_stamp_after) {
             for (const PendingReport& r : g_pending_reports) {
+                if (r.needed) {
+                    const VkBufferCopy c{VkDeviceSize(r.query) * 16 + 8, r.copy.offset, 8};
+                    vkCmdCopyBuffer(F->cb, g_stream_results.buffer, r.copy.buffer, 1, &c);
+                }
                 if (r.query >= 0 && r.stamp_after)
                     vkCmdUpdateBuffer(F->cb, r.copy.buffer, r.copy.offset + 8, 8, &r.timestamp);
             }
@@ -7262,9 +7307,22 @@ void pending_reports_before_op(const RecordReader& r) {
         return false;
     };
     switch (r.op()) {
+        case Op::ResumeXfb:
+        case Op::PauseXfb:
+        case Op::EndXfb: {
+            const auto address = r.payload<P_Counter>().address;
+            flush_pending_reports_if_overlaps(address ? address : g_xfb_control, kXfbCountBytes);
+            return;
+        }
         case Op::DrawArrays:
         case Op::DrawElements:
+        case Op::DrawXfb:
         case Op::DrawIndirect: {
+            if ((r.op() == Op::DrawXfb && pending_report_overlaps(r.payload<P_DrawXfb>().control, kXfbCountBytes)) ||
+                (g_xfb_active && S.xfb[0].addr && pending_report_overlaps(S.xfb[0].addr, S.xfb[0].size))) {
+                flush_pending_reports();
+                return;
+            }
             for (uint32_t bm = g_bm_vtx; bm; bm &= bm - 1) {
                 const uint32_t k = static_cast<uint32_t>(std::countr_zero(bm));
                 if (pending_report_overlaps(S.vtx[k].addr, S.vtx[k].size ? S.vtx[k].size : 65536)) { flush_pending_reports(); return; }
@@ -7317,7 +7375,7 @@ void pending_reports_before_op(const RecordReader& r) {
     }
 }
 
-void report_from_query(uint64_t address, uint64_t timestamp, VkQueryPool qp, int query, bool stamp_after) {
+void report_from_query(uint64_t address, uint64_t timestamp, VkQueryPool qp, int query, bool stamp_after, bool needed = false) {
     struct { uint64_t counter, timestamp; } rep = {0, timestamp};
     constexpr VkQueryResultFlags kFlags = VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT;
     g_reports[address] = kReportUnknown;   // the query result lands on the GPU
@@ -7326,7 +7384,7 @@ void report_from_query(uint64_t address, uint64_t timestamp, VkQueryPool qp, int
         const BufRef copy = pool.ok ? mirror_capture_bind(address, sizeof rep, true) : BufRef{};
         if (copy.ok && copy.buffer != pool.buffer) {
             flush_pending_reports_if_overlaps(address, sizeof rep);
-            g_pending_reports.push_back({address, timestamp, qp, query, stamp_after, pool, copy});
+            g_pending_reports.push_back({address, timestamp, qp, query, stamp_after, pool, copy, needed});
             if (address < g_pending_rep_lo) g_pending_rep_lo = address;
             if (address + sizeof rep > g_pending_rep_hi) g_pending_rep_hi = address + sizeof rep;
             return;
@@ -7337,7 +7395,15 @@ void report_from_query(uint64_t address, uint64_t timestamp, VkQueryPool qp, int
     flush_write_mem_barrier();
     const BufRef b = resolve_buffer(address, sizeof rep);
     if (!b.ok) return;
-    vkCmdCopyQueryPoolResults(F->cb, qp, static_cast<uint32_t>(query), 1, b.buffer, b.offset, 16, kFlags);
+    if (needed) {
+        const VkDeviceSize off = VkDeviceSize(query) * 16;
+        vkCmdCopyQueryPoolResults(F->cb, qp, static_cast<uint32_t>(query), 1, g_stream_results.buffer, off, 16, kFlags);
+        transfer_post_barrier(F->cb);
+        const VkBufferCopy c{off + 8, b.offset, 8};
+        vkCmdCopyBuffer(F->cb, g_stream_results.buffer, b.buffer, 1, &c);
+    } else {
+        vkCmdCopyQueryPoolResults(F->cb, qp, static_cast<uint32_t>(query), 1, b.buffer, b.offset, 16, kFlags);
+    }
     memory_barrier(F->cb);
     if (stamp_after) do_write_memory(address + 8, &rep.timestamp, 8);
 }
@@ -7355,7 +7421,7 @@ VkClearRect full_rect() {
     VkClearRect r = {};
     r.rect = S.nsc ? scissor_rect(S.sc[0]) : VkRect2D{{0, 0}, P.extent};
     r.baseArrayLayer = 0;
-    r.layerCount = 1;
+    r.layerCount = P.layer_count;
     return r;
 }
 
@@ -7898,12 +7964,17 @@ bool cw_ready(CounterWindow& w, bool xfb) {
     if (w.tried) return false;
     w.tried = true;
     const gfx::DeviceFeatures& f = device().features();
-    if (xfb ? !(f.transform_feedback && f.transform_feedback_queries) : !f.pipeline_statistics_query) return false;
+    if (xfb ? !(f.transform_feedback && f.transform_feedback_queries)
+            : !(f.primitives_generated || f.pipeline_statistics_query)) return false;
     VkQueryPoolCreateInfo qi = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
-    qi.queryType = xfb ? VK_QUERY_TYPE_TRANSFORM_FEEDBACK_STREAM_EXT : VK_QUERY_TYPE_PIPELINE_STATISTICS;
+    qi.queryType = xfb ? VK_QUERY_TYPE_TRANSFORM_FEEDBACK_STREAM_EXT
+                       : f.primitives_generated ? VK_QUERY_TYPE_PRIMITIVES_GENERATED_EXT : VK_QUERY_TYPE_PIPELINE_STATISTICS;
     qi.queryCount = kCounterSlots;
-    if (!xfb) qi.pipelineStatistics = VK_QUERY_PIPELINE_STATISTIC_INPUT_ASSEMBLY_PRIMITIVES_BIT;
+    if (qi.queryType == VK_QUERY_TYPE_PIPELINE_STATISTICS) qi.pipelineStatistics = g_geometry_stats
+        ? VK_QUERY_PIPELINE_STATISTIC_GEOMETRY_SHADER_PRIMITIVES_BIT : VK_QUERY_PIPELINE_STATISTIC_INPUT_ASSEMBLY_PRIMITIVES_BIT;
     if (vkCreateQueryPool(vkdev(), &qi, nullptr, &w.pool) != VK_SUCCESS) w.pool = VK_NULL_HANDLE;
+    if (w.pool) NXLOG_I(kTag, "primitive query: %s", xfb ? "stream written/needed" :
+                        f.primitives_generated ? "generated" : g_geometry_stats ? "geometry output" : "input assembly");
     return w.pool != VK_NULL_HANDLE;
 }
 
@@ -7913,18 +7984,8 @@ void cw_end_query(CounterWindow& w, bool xfb) {
     else vkCmdEndQuery(F->cb, w.pool, static_cast<uint32_t>(w.active));
 }
 
-// Does the window that a ResetCounter of `type` opens (up to the next report or reset of that type in the same list) hold a draw whose
-// primitives the CPU cannot count: an indirect draw or a DrawTransformFeedback? The record reader is copied; the list itself is not touched.
-bool counter_window_has_gpu_draw(RecordReader look, uint32_t type) {
-    while (look.next()) {
-        const Op op = look.op();
-        if ((op == Op::ReportCounter || op == Op::ResetCounter) && look.payload<P_Counter>().type == type) return false;
-        if (op == Op::DrawIndirect || op == Op::DrawXfb) return true;
-    }
-    return false;
-}
-
-void run_list(const CmdList& list, int depth) {
+void run_list(const CmdList& list, int depth, const CounterCaller* caller,
+              const std::vector<Ref<CmdList>>& lists, size_t next_list) {
     if (depth > kMaxDepth) { log_once("depth", "CallCommands nesting too deep"); return; }
     ++g_sub_lists;
     const bool sb_on = same_binds_on();
@@ -8029,6 +8090,7 @@ void run_list(const CmdList& list, int depth) {
                     g_dirty |= kDesc;
                     ++g_bind_gen;
                 } else if (p.kind == kBufXfb) {
+                    if (g_xfb_began) end_pass();
                     for (uint32_t i = 0; i < p.count; ++i) {
                         const uint32_t k = p.first + i;
                         if (k < 4) S.xfb[k] = {rg[i].address, rg[i].size};
@@ -8470,14 +8532,25 @@ void run_list(const CmdList& list, int depth) {
                     break;
                 }
                 if (p.type == NVN_COUNTER_TYPE_PRIMITIVES_GENERATED || p.type == NVN_COUNTER_TYPE_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN) {
-                    CounterWindow& cw = g_cw[p.type == NVN_COUNTER_TYPE_PRIMITIVES_GENERATED ? 0 : 1];
-                    if (cw.active >= 0) {   // the GPU counted this window (it holds indirect or feedback draws): the report is the query's result
+                    const bool gen = p.type == NVN_COUNTER_TYPE_PRIMITIVES_GENERATED;
+                    int32_t& slot = g_stream_slot[gen ? 0 : 1];
+                    if (slot >= 0) {
+                        CounterWindow& cw = g_cw[1];
+                        if (cw.active == slot) {
+                            end_pass(true);
+                            cw_end_query(cw, true);
+                            cw.active = -1;
+                        }
+                        if (p.address) report_from_query(p.address, rep.timestamp, cw.pool, slot, true, gen);
+                        slot = -1;
+                        break;
+                    }
+                    if (gen && g_cw[0].active >= 0) {
+                        CounterWindow& cw = g_cw[0];
                         end_pass(true);
-                        cw_end_query(cw, &cw == &g_cw[1]);
-                        cw.last = cw.active;
+                        cw_end_query(cw, false);
+                        if (p.address) report_from_query(p.address, rep.timestamp, cw.pool, cw.active, false);
                         cw.active = -1;
-                        // the feedback query has two results (written, needed): the second lands on the timestamp word, written again after it
-                        if (p.address) report_from_query(p.address, rep.timestamp, cw.pool, cw.last, &cw == &g_cw[1]);
                         break;
                     }
                     rep.counter = p.type == NVN_COUNTER_TYPE_PRIMITIVES_GENERATED ? g_prims_generated : g_prims_xfb;
@@ -8527,20 +8600,46 @@ void run_list(const CmdList& list, int depth) {
                 } else if (p.type == NVN_COUNTER_TYPE_PRIMITIVES_GENERATED || p.type == NVN_COUNTER_TYPE_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN) {
                     const bool gen = p.type == NVN_COUNTER_TYPE_PRIMITIVES_GENERATED;
                     (gen ? g_prims_generated : g_prims_xfb) = 0;
-                    CounterWindow& cw = g_cw[gen ? 0 : 1];
-                    if (cw.active >= 0) { end_pass(true); cw_end_query(cw, !gen); cw.active = -1; }   // an unreported window is over
-                    // gpu_draw_count: a list without such a draw (the usual case) is not read to its end for every reset
-                    if (list.gpu_draw_count && counter_window_has_gpu_draw(r, p.type) && cw_ready(cw, !gen)) {
-                        static bool noted = false;
-                        if (!noted) { noted = true; NXLOG_I("nvn.replay", "replay: primitive counter %u counted by a GPU query (first): its window holds an indirect or feedback draw", p.type); }
+                    int32_t& slot = g_stream_slot[gen ? 0 : 1];
+                    slot = -1;
+                    if (gen && g_cw[0].active >= 0) {
                         end_pass(true);
-                        const uint32_t slot = cw.next++ % kCounterSlots;
-                        flush_pending_reports_for_query(cw.pool, slot);
-                        vkCmdResetQueryPool(F->cb, cw.pool, slot, 1);
-                        if (gen) vkCmdBeginQuery(F->cb, cw.pool, slot, 0);
-                        else vkCmdBeginQueryIndexedEXT(F->cb, cw.pool, slot, 0, 0);
-                        cw.active = static_cast<int32_t>(slot);
+                        cw_end_query(g_cw[0], false);
+                        g_cw[0].active = -1;
                     }
+                    if (g_cw[1].active >= 0 && g_stream_slot[gen ? 1 : 0] != g_cw[1].active) {
+                        end_pass(true);
+                        cw_end_query(g_cw[1], true);
+                        g_cw[1].active = -1;
+                    }
+                    CounterScan scan{p.type, g_xfb_active, S.stage[kGeometry] != nullptr};
+                    scan.remaining(r, depth, caller, lists, next_list);
+                    if (!scan.needs_query()) break;
+                    // Independent statistics keep staggered windows independent on older devices too.
+                    // A homogeneous GS window counts GS output, not input assembly primitives.
+                    const auto& features = device().features();
+                    const bool stats = features.pipeline_statistics_query && !(scan.gs_draw && scan.plain_draw);
+                    const bool stream = !gen || (scan.stream && !features.primitives_generated && !stats &&
+                                                 cw_ready(g_cw[1], true) && stream_results_ready());
+                    const bool geometry_stats = gen && !features.primitives_generated && stats && scan.gs_draw;
+                    if (gen && !stream && geometry_stats != g_geometry_stats) {
+                        std::swap(g_cw[0], g_cw[2]);
+                        g_geometry_stats = geometry_stats;
+                    }
+                    CounterWindow& cw = g_cw[stream ? 1 : 0];
+                    if (!cw_ready(cw, stream)) break;
+                    if (cw.active < 0) {
+                        end_pass(true);
+                        uint32_t q = cw.next++ % kCounterSlots;
+                        // The other counter may still need a completed slot after ring wrap.
+                        if (stream && int32_t(q) == g_stream_slot[gen ? 1 : 0]) q = cw.next++ % kCounterSlots;
+                        flush_pending_reports_for_query(cw.pool, q);
+                        vkCmdResetQueryPool(F->cb, cw.pool, q, 1);
+                        if (stream) vkCmdBeginQueryIndexedEXT(F->cb, cw.pool, q, 0, 0);
+                        else vkCmdBeginQuery(F->cb, cw.pool, q, 0);
+                        cw.active = int32_t(q);
+                    }
+                    if (stream) slot = cw.active;
                 }
                 break;
             }
@@ -8554,6 +8653,25 @@ void run_list(const CmdList& list, int depth) {
                 // VK_KHR_dynamic_rendering_local_read).
                 if (P.open && P.color_feedback != 0 && !P.depth_ro && P.color_general == 0 &&
                     (pb.bits & ~(0x01u | 0x02u | 0x04u | 0x10u)) == 0) {
+                    VkMemoryBarrier2 mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+                    mb.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+                    mb.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+                    mb.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+                    mb.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+                    VkDependencyInfo di = {VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+                    di.memoryBarrierCount = 1;
+                    di.pMemoryBarriers = &mb;
+                    // Only tiled fragment ordering is framebuffer-local. A global
+                    // primitive/fragment dependency must still close the pass.
+                    if (device().features().dynamic_rendering_local_read && P.samples == 1 &&
+                        !P.depth_general && P.layer_count == 1 &&
+                        (pb.bits & ~NVN_BARRIER_INVALIDATE_TEXTURE_BIT) == NVN_BARRIER_ORDER_FRAGMENTS_TILED_BIT) {
+                        di.dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
+                        vkCmdPipelineBarrier2(F->cb, &di);
+                        ++g_feedback_local;
+                        break;
+                    }
+                    ++g_feedback_breaks;
                     Texture* fb_color[8] = {};
                     const uint32_t fb_n = std::min<uint32_t>(P.ncolor, 8u);
                     for (uint32_t i = 0; i < fb_n; ++i) fb_color[i] = P.color[i].tex;
@@ -8564,14 +8682,6 @@ void run_list(const CmdList& list, int depth) {
                         for (uint32_t i = 0; i < fb_n; ++i) if (fb_color[i] && same_image(w.tex.get(), fb_color[i])) return true;
                         return false;
                     }), g_pending.end());
-                    VkMemoryBarrier2 mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
-                    mb.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-                    mb.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-                    mb.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
-                    mb.dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
-                    VkDependencyInfo di = {VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
-                    di.memoryBarrierCount = 1;
-                    di.pMemoryBarriers = &mb;
                     vkCmdPipelineBarrier2(F->cb, &di);
                     break;
                 }
@@ -8621,7 +8731,8 @@ void run_list(const CmdList& list, int depth) {
                 const uint64_t* h = reinterpret_cast<const uint64_t*>(r.blob<P_CallCommands>());
                 for (uint32_t i = 0; i < p.count; ++i) {
                     Ref<CmdList> l = handle_lookup(h[i]);
-                    if (l) run_list(*l, depth + 1);
+                    const CounterCaller resume{r, i + 1, caller};
+                    if (l) run_list(*l, depth + 1, &resume, lists, next_list);
                     else log_once("missing-handle", "CallCommands of an unknown handle skipped");
                 }
                 break;
@@ -8647,27 +8758,38 @@ void run_list(const CmdList& list, int depth) {
                     note_unsupported("transform feedback (the device has no VK_EXT_transform_feedback)");
                     break;
                 }
-                if (r.op() == Op::BeginXfb) {
-                    xfb_end_in_pass();    // a section still open in the pass ends where the new one starts
-                    auto sit = g_xfb_slot_of.find(p.address);
-                    if (sit == g_xfb_slot_of.end()) {
-                        if (g_xfb_slot_next >= kXfbSlots) {   // all counters in use: start over (a DrawTransformFeedback of an older control buffer then draws nothing)
-                            g_xfb_slot_of.clear();
-                            g_xfb_slot_next = 0;
-                        }
-                        sit = g_xfb_slot_of.emplace(p.address, g_xfb_slot_next++).first;
-                    }
-                    g_xfb_cur = sit->second;
-                    g_xfb_slot_written[g_xfb_cur] = false;
+                end_pass();
+                if (r.op() == Op::BeginXfb || r.op() == Op::ResumeXfb) {
+                    const bool resume = r.op() == Op::ResumeXfb;
                     g_xfb_active = true;
-                    g_xfb_have_counter = false;
-                    g_dirty |= kPipe | kDesc;     // the next draw's pipeline and layout are the stream-out ones
-                } else if (r.op() == Op::EndXfb) {
-                    xfb_end_in_pass();
+                    g_xfb_control = p.address;
+                    g_xfb_have_counter = resume && !p.address && g_xfb_have_counter;
+                    if (resume && p.address) {
+                        const BufRef src = xfb_control(p.address, false);
+                        if (src.ok && xfb_scratch_ready()) {
+                            const VkBufferCopy copy{src.offset, 0, kXfbCountBytes};
+                            memory_barrier(F->cb);
+                            vkCmdCopyBuffer(F->cb, src.buffer, g_xfb_counter.buffer, 1, &copy);
+                            memory_barrier(F->cb);
+                            g_xfb_have_counter = true;
+                        }
+                    }
+                } else {
+                    const uint64_t address = p.address ? p.address : g_xfb_control;
+                    const BufRef dst = xfb_control(address, true);
+                    if (dst.ok) {
+                        if (g_xfb_have_counter) {
+                            const VkBufferCopy copy{0, dst.offset, kXfbCountBytes};
+                            vkCmdCopyBuffer(F->cb, g_xfb_counter.buffer, dst.buffer, 1, &copy);
+                        } else {
+                            vkCmdFillBuffer(F->cb, dst.buffer, dst.offset, kXfbCountBytes, 0);
+                        }
+                        memory_barrier(F->cb);
+                    }
                     g_xfb_active = false;
-                    g_xfb_have_counter = false;
-                    g_dirty |= kPipe | kDesc;
+                    if (r.op() == Op::EndXfb) g_xfb_have_counter = false;
                 }
+                g_dirty |= kPipe | kDesc;
                 break;
             }
             default: note_unsupported(op_name(r.op())); break;
@@ -8896,8 +9018,8 @@ void replay_lists(Frame& f, const std::vector<Ref<CmdList>>& lists) {
         for (const ShaderInfo* s : reloaded) pipeline_hot_shader_changed(s);
     }
     RsScope rs(kRsAll);
-    for (const Ref<CmdList>& l : lists)
-        if (l) run_list(*l, 0);
+    for (size_t i = 0; i < lists.size(); ++i)
+        if (lists[i]) run_list(*lists[i], 0, nullptr, lists, i + 1);
 }
 
 void replay_request_trace() { g_trace_req.store(true); }
@@ -9040,10 +9162,21 @@ void replay_end_submit(Frame& f) {
     }
     for (int k = 0; k < 2; ++k) {
         cw_end_query(g_cw[k], k == 1);
-        g_cw[k].active = -1;
+        g_cw[k].active = g_stream_slot[k] = -1;
     }
     for (; g_dbg_depth > 0; --g_dbg_depth) vkCmdEndDebugUtilsLabelEXT(f.cb);   // labels cannot outlive their command buffer either
     flush_sub_counters();
+    static const bool log_feedback = nxrt::config_get_bool("nvn", "feedback_stats", false);
+    if (log_feedback) {
+        static uint64_t last = 0;
+        const uint64_t frame = nxrt::diag_frame_count();
+        if (frame >= last + 300) {
+            last = frame;
+            NXLOG_I(kTag, "feedback totals frame %llu: local %llu, pass breaks %llu, clone bytes %llu",
+                    (unsigned long long)frame, (unsigned long long)g_feedback_local,
+                    (unsigned long long)g_feedback_breaks, (unsigned long long)g_feedback_copy_bytes);
+        }
+    }
     F = nullptr;
 }
 
@@ -9060,7 +9193,7 @@ void replay_abort_submit() {
     g_occ_next = (g_occ_next + kOccBlock - 1u) & ~(kOccBlock - 1u);
     g_occ_reset_block = UINT32_MAX;
     g_occ_active = -1;
-    for (int k = 0; k < 2; ++k) g_cw[k].active = -1;
+    for (int k = 0; k < 2; ++k) g_cw[k].active = g_stream_slot[k] = -1;
     g_dbg_depth = 0;
     g_fb_use.clear();
     g_fb_valid.clear();
@@ -9083,9 +9216,8 @@ void replay_shutdown() {
     if (g_xfb_counter) device().destroy_buffer(g_xfb_counter);
     g_xfb_counter = gfx::Buffer();
     g_xfb_began = g_xfb_active = g_xfb_have_counter = false;
-    g_xfb_slot_of.clear();
-    g_xfb_slot_next = g_xfb_cur = 0;
-    std::memset(g_xfb_slot_written, 0, sizeof g_xfb_slot_written);
+    g_xfb_control = 0;
+    g_geometry_stats = false;
     for (CounterWindow& w : g_cw) {
         if (w.pool) vkDestroyQueryPool(vkdev(), w.pool, nullptr);
         w = CounterWindow();
@@ -9099,6 +9231,8 @@ void replay_shutdown() {
     g_occ_next = 0;
     g_occ_reset_block = UINT32_MAX;
     g_occ_active = g_occ_last = -1;
+    if (g_stream_results) device().destroy_buffer(g_stream_results);
+    g_stream_results = gfx::Buffer();
     if (g_rep_scratch) device().destroy_buffer(g_rep_scratch);
     g_rep_scratch = gfx::Buffer();
     g_prims_generated = g_prims_xfb = 0;

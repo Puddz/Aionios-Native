@@ -10,6 +10,7 @@
 // neither the names nor the numbers carry is the c[0] offset a storage buffer's address was loaded from; that comes
 // from the harness's results.tsv (apply_harness).
 #include "nvn_shaders.h"
+#include "nvn_spirv_nan.h"
 
 #include <windows.h>
 
@@ -876,6 +877,7 @@ int pool_binding_of(const DescriptorBinding& b) {
 }
 
 bool move_pool_arrays(std::vector<uint32_t>& w, ShaderReflection& refl, std::string* error) {
+    nxrt::nvn::fix_nan_minmax(w);
     auto fail = [&](std::string why) {
         if (error) *error = std::move(why);
         return false;

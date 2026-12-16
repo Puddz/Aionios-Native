@@ -48,6 +48,8 @@
 #include "nxrt/nvn_backend.h"
 #include "nxrt/platform.h"
 #include "nxrt/play.h"
+#include "xc3_prompts.h"
+#include "xc3_touch.h"
 
 #include <memory>
 #include <atomic>
@@ -724,11 +726,9 @@ void LiveInput::live(nxrt::hid::InputSnapshot &out) {
         if (::GetCursorPos(&pt) && ::ScreenToClient(own, &pt) && ::GetClientRect(own, &rc)) {
             const int cw = rc.right - rc.left, ch = rc.bottom - rc.top;
             const bool lmb = (::GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
-            if (lmb && cw > 0 && ch > 0) {
-                int tx = static_cast<int>(static_cast<long long>(pt.x) * 1280 / cw);
-                int ty = static_cast<int>(static_cast<long long>(pt.y) * 720 / ch);
-                tx = std::clamp(tx, 0, 1279);
-                ty = std::clamp(ty, 0, 719);
+            int tx, ty;
+            const float scale = nxrt::gfx::tuning().ui_squeeze.load(std::memory_order_relaxed);
+            if (lmb && xc3::map_touch(pt.x, pt.y, cw, ch, scale, tx, ty)) {
                 out.touch.count = 1;
                 out.touch.fingers[0].id = 0;
                 out.touch.fingers[0].x = static_cast<uint32_t>(tx);
@@ -789,14 +789,9 @@ void LiveInput::live(nxrt::hid::InputSnapshot &out) {
             if (pad_active) { last_active_kind = cur_kind; last_present = true; }
             auto has = [&](int bit) { return (m >> bit) & 1u; };
             auto hasr = [&](int bit) { return (raw.raw_buttons >> bit) & 1u; };
-            // Face mapping:
-            // - Outside battle on Xbox/PlayStation: South=Confirm(A), East=Cancel(B), North=X, West=Y.
-            // - In battle (and always on Switch): positional diamond (East=A/Special, South=B/Bottom Art/QTE, North=X, West=Y).
-            // - Legacy [pad] label_abxy = 1 fallback: preserved whenever prompts::tick() is inactive (e.g. headless)
-            //   or [prompts] style = switch is explicitly combined with label_abxy = 1, so existing configs never silently lose A=A.
-            // Per-button rising-edge latch prevents accidental misfire while holding South/East across battle entry/exit.
-            const bool legacy_label_fallback =
-                pcfg.label_abxy && true;
+            // Prompt style changes only the artwork. Both raw and mapped devices
+            // use the configured position or label binding, latched until release.
+            const bool legacy_label_fallback = pcfg.label_abxy;
             auto map_face = [&](bool south, bool east, bool west, bool north) {
                 if (south) phys_face |= 0x1u;
                 if (east)  phys_face |= 0x2u;
@@ -840,9 +835,7 @@ void LiveInput::live(nxrt::hid::InputSnapshot &out) {
             if (raw.axes[2] * raw.axes[2] > prx * prx) prx = raw.axes[2];
             { const int v = -raw.axes[3]; if (v * v > pry * pry) pry = v; }
         }
-        const bool legacy_label_fallback =
-            pcfg.label_abxy && true;
-        const bool want_swap_ab = legacy_label_fallback;
+        const bool want_swap_ab = pcfg.label_abxy;
         if (any_south) {
             if (!prev_south) south_swap_latch = want_swap_ab;
             pb |= btn(south_swap_latch ? kBtnA : kBtnB);
@@ -854,6 +847,7 @@ void LiveInput::live(nxrt::hid::InputSnapshot &out) {
         prev_south = any_south;
         prev_east = any_east;
         if (!last_present) last_active_kind = -1;
+        xc3::prompts::detail::active_kind.store(last_present ? last_active_kind : fallback_kind, std::memory_order_relaxed);
         // What the pad reports, before anything is applied: the F1 calibration shows it and stores the rest position.
         nxrt::play::publish_raw_left_stick(static_cast<float>(px) / 32767.0f, static_cast<float>(py) / 32767.0f);
         // A worn stick rests off zero, and a radial dead zone cannot fix that: it removes the small signal but the axis
@@ -1342,6 +1336,14 @@ int main(int argc, char **argv) {
         if (!gfx_device) die("graphics device: %s", err.c_str());
         nxrt::gfx::RendererDesc rd;
         rd.headless_width = 1280; rd.headless_height = 720;
+        if (headless) {
+            const auto width = nxrt::config_get_int("gfx", "window_width", 0);
+            const auto height = nxrt::config_get_int("gfx", "window_height", 0);
+            if (width >= 320 && width <= 8192 && height >= 240 && height <= 8192) {
+                rd.headless_width = static_cast<uint32_t>(width);
+                rd.headless_height = static_cast<uint32_t>(height);
+            }
+        }
         gfx_renderer = nxrt::gfx::Renderer::create(*gfx_device, rd, &err);
         if (!gfx_renderer) die("renderer: %s", err.c_str());
         // Enter borderless/exclusive fullscreen only after the Vulkan device and initial swapchain exist so Windows
@@ -1637,6 +1639,14 @@ int main(int argc, char **argv) {
     // advanced 20 game minutes in 20 s at 60 fps and 29 in 29 s with the gate at 120 fps (~95 fps reached, 2026-12-08), so more frames do
     // not make the game run fast.
     nxrt::hook_add_mid(g_main_base + 0x14433a0, [](Ctx* c, uint64_t, void*) -> int {
+        // This wait loop can spin thousands of times in a single frame.
+        static uint64_t last_prompt_frame = 0;
+        const uint64_t presented = nxrt::diag_frame_count();
+        if (presented != last_prompt_frame) {
+            last_prompt_frame = presented;
+            nxrt::play::external_selftest_tick();
+            xc3::prompts::tick();
+        }
         nxrt::FrameLimiter* lim = g_fast_frames ? nxrt::play::limiter() : nullptr;
         if (!lim) return 0;
         const double fps = lim->effective_fps();
@@ -1824,37 +1834,31 @@ int main(int argc, char **argv) {
             return 0;
         });
     }
-    // Ultrawide ([xc3] aspect = 21:9; default 16:9, nothing is changed). XC3 draws a 16:9 picture into 16:9 targets.
-    // The picture is made anamorphic instead of wider: the renderer's view aspect (0x7100fcd1a8, width / height of
-    // the 16:9 viewport, about to be stored at render view + 0x5f0) and the screen width the game camera and the
-    // culling frustum take their aspect from (0x710143c230, the graphics device's width getter) are raised to the
-    // display's ratio, so the 3D scene is drawn horizontally squeezed, and the presented frame is stretched to the
-    // window (keep_aspect off), which undoes the squeeze: more of the world at the sides, nothing distorted. Markers
-    // stay on what they mark. The HUD is laid out for 16:9: [xc3] hud says whether it keeps that shape or is stretched.
+    // Keep XC3's 16:9 render targets. Scale the camera and culling aspect by
+    // display aspect / (16:9), then fit the HUD on the shorter axis at replay.
     {
         const std::string asp = nxrt::config_get_str("xc3", "aspect", "16:9");
         double ratio = 16.0 / 9.0;
         if (asp == "21:9") ratio = 64.0 / 27.0;        // 2560x1080, 3440x1440 (43:18) is within 1 %
+        else if (asp == "16:10") ratio = 16.0 / 10.0;
         else if (asp == "32:9") ratio = 32.0 / 9.0;
         static double s_k = 1.0;
         static bool s_hud_fit = false;
         s_k = ratio / (16.0 / 9.0);
-        if (s_k > 1.01) {
-            NXLOG_I("xc3", "ultrawide %s: the 3D view is %.4f wide, presented stretched", asp.c_str(), ratio);
-            // [xc3] hud = fit (default): the HUD is drawn narrower by the same factor, so the stretch leaves it at its 16:9 shape in
-            // the middle of the screen. stretch: it fills the screen, distorted.
+        if (std::fabs(s_k - 1.0) > 0.01) {
+            NXLOG_I("xc3", "aspect %s: 3D view ratio %.4f", asp.c_str(), ratio);
+            // Fit 16:9 UI inside the output. Tall displays use vertical padding.
             if (nxrt::config_get_str("xc3", "hud", "fit") != "stretch") {
                 s_hud_fit = true;
                 nxrt::gfx::tuning().ui_squeeze.store(static_cast<float>(s_k));
-                NXLOG_I("xc3", "ultrawide: the HUD keeps its 16:9 shape (drawn %.4f narrower before the stretch)", s_k);
+                NXLOG_I("xc3", "aspect: centred 16:9 HUD (ratio scale %.4f)", s_k);
             }
             nxrt::hook_add_mid(g_main_base + 0xfcd1a8, [](Ctx* c, uint64_t, void*) -> int {
-                static bool stretched = false;
-                if (!stretched) { stretched = true; nxrt::nvn::set_keep_aspect(false); }
+                nxrt::nvn::set_keep_aspect(false);
                 const float a = c->v[4].f[0];
                 if (std::fabs(a - 16.0f / 9.0f) < 0.02f) c->v[4].f[0] = static_cast<float>(a * s_k);
                 static std::atomic<int> n{0};
-                if (n.fetch_add(1) < 2) NXLOG_I("xc3", "ultrawide: render view aspect %.4f -> %.4f", a, c->v[4].f[0]);
+                if (n.fetch_add(1) < 2) NXLOG_I("xc3", "display: render view aspect %.4f -> %.4f", a, c->v[4].f[0]);
                 return 0;
             });
             nxrt::hook_add_entry(g_main_base + 0x143c230, [](Ctx* c, uint64_t, void*) -> int {

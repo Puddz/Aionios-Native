@@ -57,6 +57,7 @@ void stop();                                // saves changed settings, removes t
 // Run only the frame-boundary pacing and low-latency markers (no SDL event pump, settings, or input drain).
 // Used by games without GamePlay::frame_update (e.g. XC2 3.0.1 ml::DevGraphNx::renderSyncSys).
 void frame_boundary_tick();
+void external_selftest_tick();
 // Optional foreground extension, after the settings overlay and before game bindings.
 enum class HudReply { pass, consumed, acquired_focus };
 using HudInput = HudReply (*)(const input::Event&, bool other_menu);

@@ -26,6 +26,248 @@ bool is_type_or_constant(uint32_t op) { return (op >= OpTypeVoid && op <= OpType
 
 }  // namespace
 
+// Via oakosb/xc3-ns2-recomp 8f60e18.
+// spirv_fix_switch_fallthrough, ported from the sibling recomp project MorpheusCode117/xc3-ns2-recomp
+// (commit df19901, PR #27, by KazimeirzOdnowiciel; both trees forked xc2-ns2-recomp and diverged, so only this
+// self-contained SPIR-V rewrite is taken - the XFB slot/Pause/Resume parts of that PR are already in this tree):
+// Maxwell-to-SPIR-V structurizer bug in switch loops: the last predicated case (usually `case 0`
+// `if (!flag) { pred = (sel != 0); if (!pred) { ... } }`) unconditionally falls through into the `default:`
+// merge block, which unconditionally writes its defaults (`flag = false; out0 = 0; ...`) and so wipes the
+// outputs the case just computed. XC3's 82 particle simulator vertex shaders have it, and ~1/3 of the
+// box-emitted particles collapse to the emitter origin because of it. The rewrite propagates `flag = pred`
+// at the end of the case body and guards the merge block with `if (flag)`, which is what the structurizer
+// should have emitted. It only fires on that exact shape, so it is a no-op for every other module.
+bool spirv_fix_switch_fallthrough(const std::vector<uint32_t>& in, std::vector<uint32_t>& out) {
+    enum : uint32_t {
+        OpConstantFalseOp = 42, OpFunctionEndOp = 56, OpLoadOp = 61, OpStoreOp = 62,
+        OpLogicalNotOp = 168, OpINotEqualOp = 171, OpPhiOp = 245,
+        OpSelectionMergeOp = 247, OpLabelOp = 248, OpBranchOp = 249, OpBranchConditionalOp = 250,
+    };
+    if (in.size() < 100 || in[0] != 0x07230203u) return false;
+    // The verified pattern belongs to the particle vertex programs only.
+    // Avoid allocating the control-flow graph for other shader stages.
+    bool vertex = false;
+    for (size_t i = 5; i < in.size();) {
+        const uint32_t length = in[i] >> 16;
+        if (!length || length > in.size() - i) return false;
+        if ((in[i] & 0xffffu) == OpEntryPoint) {
+            vertex = length >= 4 && in[i + 1] == 0;
+            break;
+        }
+        i += length;
+    }
+    if (!vertex) return false;
+    std::vector<Inst> insts;
+    insts.reserve(in.size() / 3);
+    std::set<uint32_t> false_ids;
+    for (size_t i = 5; i < in.size();) {
+        const uint32_t len = in[i] >> 16;
+        if (!len || i + len > in.size()) return false;
+        const uint32_t op = in[i] & 0xffffu;
+        insts.push_back({i, op, len});
+        if (op == OpConstantFalseOp && len == 3) false_ids.insert(in[i + 2]);
+        i += len;
+    }
+    if (false_ids.empty()) return false;
+
+    std::map<uint32_t, std::pair<size_t, size_t>> blocks;
+    std::vector<uint32_t> block_order;
+    uint32_t cur_lbl = 0;
+    size_t cur_start = 0;
+    for (size_t idx = 0; idx < insts.size(); ++idx) {
+        const Inst& n = insts[idx];
+        if (n.op == OpLabelOp && n.len == 2) {
+            if (cur_lbl) blocks[cur_lbl] = {cur_start, idx};
+            cur_lbl = in[n.at + 1];
+            cur_start = idx;
+            block_order.push_back(cur_lbl);
+        } else if (n.op == OpFunctionEndOp && cur_lbl) {
+            blocks[cur_lbl] = {cur_start, idx};
+            cur_lbl = 0;
+        }
+    }
+
+    struct PatchSite {
+        size_t last_br_idx;
+        uint32_t pred_var;
+        uint32_t flag_var;
+        uint32_t bool_type;
+        size_t merge_start;
+        size_t merge_end;
+    };
+    std::vector<PatchSite> patches;
+
+    for (uint32_t lbl : block_order) {
+        const auto [s, e] = blocks[lbl];
+        if (e - s < 5) continue;
+        const Inst& i_bc  = insts[e - 1];
+        const Inst& i_sm  = insts[e - 2];
+        const Inst& i_not = insts[e - 3];
+        const Inst& i_ld  = insts[e - 4];
+        if (i_bc.op != OpBranchConditionalOp || i_bc.len < 4 ||
+            i_sm.op != OpSelectionMergeOp || i_sm.len < 3 ||
+            i_not.op != OpLogicalNotOp || i_not.len < 4 ||
+            i_ld.op != OpLoadOp || i_ld.len < 4) continue;
+
+        const uint32_t merge_lbl = in[i_sm.at + 1];
+        const uint32_t cond_id = in[i_bc.at + 1], t_lbl = in[i_bc.at + 2], f_lbl = in[i_bc.at + 3];
+        if (f_lbl != merge_lbl) continue;
+        if (cond_id != in[i_not.at + 2] || in[i_not.at + 3] != in[i_ld.at + 2]) continue;
+        const uint32_t bool_type = in[i_ld.at + 1];
+        const uint32_t flag_var = in[i_ld.at + 3];
+
+        auto mit = blocks.find(merge_lbl);
+        if (mit == blocks.end()) continue;
+        const auto [ms, me] = mit->second;
+        if (me - ms < 4 || insts[ms + 1].op == OpPhiOp || insts[me - 1].op != OpBranchOp) continue;
+
+        bool first_store_ok = false, merge_ok = true;
+        std::set<uint32_t> m_written, m_read_before_write, m_defs;
+        for (size_t k = ms + 1; k + 1 < me; ++k) {
+            const Inst& nk = insts[k];
+            if (nk.op == OpLoadOp && nk.len >= 4) {
+                m_defs.insert(in[nk.at + 2]);
+                if (!m_written.count(in[nk.at + 3])) m_read_before_write.insert(in[nk.at + 3]);
+            } else if (nk.op == OpStoreOp && nk.len >= 3) {
+                if (m_written.empty()) {
+                    if (in[nk.at + 1] == flag_var && false_ids.count(in[nk.at + 2])) first_store_ok = true;
+                    else { merge_ok = false; break; }
+                }
+                m_written.insert(in[nk.at + 1]);
+            } else {
+                merge_ok = false;
+                break;
+            }
+        }
+        if (!first_store_ok || !merge_ok) continue;
+
+        auto bit = blocks.find(t_lbl);
+        if (bit == blocks.end()) continue;
+        const auto [bs, be] = bit->second;
+        uint32_t pred_var = 0, ineq_id = 0;
+        const size_t scan_end = std::min(be, bs + 6);
+        for (size_t k = bs + 1; k < scan_end; ++k) {
+            const Inst& nk = insts[k];
+            if (nk.op == OpINotEqualOp && nk.len >= 5) {
+                ineq_id = in[nk.at + 2];
+            } else if (nk.op == OpStoreOp && nk.len >= 3 && ineq_id && in[nk.at + 2] == ineq_id) {
+                pred_var = in[nk.at + 1];
+                break;
+            }
+        }
+        if (!pred_var) continue;
+
+        std::set<uint32_t> visited, b_stores;
+        std::vector<uint32_t> stack{t_lbl}, branch_to_merge;
+        bool ext = false;
+        while (!stack.empty() && !ext) {
+            const uint32_t cur = stack.back();
+            stack.pop_back();
+            if (cur == merge_lbl) continue;
+            if (visited.count(cur)) continue;
+            if (visited.size() >= 40) { ext = true; break; }
+            visited.insert(cur);
+            auto cit = blocks.find(cur);
+            if (cit == blocks.end()) { ext = true; break; }
+            const auto [cs, ce] = cit->second;
+            for (size_t k = cs + 1; k + 1 < ce; ++k) {
+                if (insts[k].op == OpStoreOp && insts[k].len >= 3) b_stores.insert(in[insts[k].at + 1]);
+            }
+            const Inst& term = insts[ce - 1];
+            if (term.op == OpBranchOp && term.len == 2) {
+                const uint32_t tgt = in[term.at + 1];
+                if (tgt == merge_lbl) branch_to_merge.push_back(cur);
+                else stack.push_back(tgt);
+            } else if (term.op == OpBranchConditionalOp && term.len >= 4) {
+                const uint32_t t0 = in[term.at + 2], t1 = in[term.at + 3];
+                if (t0 == merge_lbl || t1 == merge_lbl) ext = true;
+                else { stack.push_back(t0); stack.push_back(t1); }
+            } else {
+                ext = true;
+            }
+        }
+        if (ext || branch_to_merge.size() != 1) continue;
+        for (uint32_t v : visited) {
+            const auto [cs, ce] = blocks[v];
+            const Inst& term = insts[ce - 1];
+            if (term.op == OpBranchOp) {
+                const uint32_t tgt = in[term.at + 1];
+                if (tgt != merge_lbl && !visited.count(tgt)) { ext = true; break; }
+            } else if (term.op == OpBranchConditionalOp) {
+                const uint32_t t0 = in[term.at + 2], t1 = in[term.at + 3];
+                if ((t0 != merge_lbl && !visited.count(t0)) || (t1 != merge_lbl && !visited.count(t1))) { ext = true; break; }
+            }
+        }
+        if (ext) continue;
+
+        uint32_t dead_overwrites = 0;
+        for (uint32_t v : m_written) {
+            if (v != flag_var && v != pred_var && b_stores.count(v) && !m_read_before_write.count(v)) ++dead_overwrites;
+        }
+        if (dead_overwrites < 2) continue;
+
+        if (!m_defs.empty()) {
+            bool used_outside = false;
+            for (size_t idx = 0; idx < insts.size() && !used_outside; ++idx) {
+                if (idx > ms && idx < me) continue;
+                const Inst& ni = insts[idx];
+                if (ni.op == OpLabelOp) continue;
+                for (uint32_t p = 1; p < ni.len; ++p) {
+                    if (m_defs.count(in[ni.at + p])) { used_outside = true; break; }
+                }
+            }
+            if (used_outside) continue;
+        }
+
+        const size_t last_end = blocks[branch_to_merge[0]].second;
+        patches.push_back({last_end - 1, pred_var, flag_var, bool_type, ms, me});
+    }
+    if (patches.empty()) return false;
+
+    uint32_t bound = in[3];
+    std::map<size_t, std::vector<uint32_t>> before_inst, after_inst, replace_inst;
+    for (const PatchSite& p : patches) {
+        const uint32_t pred_ld = bound++, run_def = bound++, body_lbl = bound++, end_lbl = bound++;
+        auto& bef = before_inst[p.last_br_idx];
+        bef.insert(bef.end(), {
+            (4u << 16) | OpLoadOp, p.bool_type, pred_ld, p.pred_var,
+            (3u << 16) | OpStoreOp, p.flag_var, pred_ld,
+        });
+        auto& aft = after_inst[p.merge_start];
+        aft.insert(aft.end(), {
+            (4u << 16) | OpLoadOp, p.bool_type, run_def, p.flag_var,
+            (3u << 16) | OpSelectionMergeOp, end_lbl, 0u,
+            (4u << 16) | OpBranchConditionalOp, run_def, body_lbl, end_lbl,
+            (2u << 16) | OpLabelOp, body_lbl,
+        });
+        const uint32_t after_lbl = in[insts[p.merge_end - 1].at + 1];
+        replace_inst[p.merge_end - 1] = {
+            (2u << 16) | OpBranchOp, end_lbl,
+            (2u << 16) | OpLabelOp, end_lbl,
+            (2u << 16) | OpBranchOp, after_lbl,
+        };
+    }
+
+    out.clear();
+    out.reserve(in.size() + patches.size() * 24);
+    out.insert(out.end(), in.begin(), in.begin() + 5);
+    for (size_t idx = 0; idx < insts.size(); ++idx) {
+        if (auto it = before_inst.find(idx); it != before_inst.end())
+            out.insert(out.end(), it->second.begin(), it->second.end());
+        if (auto it = replace_inst.find(idx); it != replace_inst.end()) {
+            out.insert(out.end(), it->second.begin(), it->second.end());
+        } else {
+            const Inst& n = insts[idx];
+            out.insert(out.end(), in.begin() + static_cast<std::ptrdiff_t>(n.at),
+                       in.begin() + static_cast<std::ptrdiff_t>(n.at + n.len));
+        }
+        if (auto it = after_inst.find(idx); it != after_inst.end())
+            out.insert(out.end(), it->second.begin(), it->second.end());
+    }
+    out[3] = bound;
+    return true;
+}
+
 bool spirv_add_outputs(const std::vector<uint32_t>& in, const std::vector<SpvOutputSlot>& slots, std::vector<uint32_t>& out) {
     if (slots.empty() || in.size() < 5) return false;
     std::vector<Inst> insts;
@@ -295,11 +537,12 @@ bool spirv_add_xfb(const std::vector<uint32_t>& in, std::vector<uint32_t>& out, 
     return true;
 }
 
-bool spirv_outputs_to_private(const std::vector<uint32_t>& in, std::vector<uint32_t>& out, uint32_t keep_mask) {
+static bool outputs_to_private(const std::vector<uint32_t>& in, std::vector<uint32_t>& out, uint32_t keep_mask, bool retain_at_emit) {
     if (in.size() < 5) return false;
     enum : uint32_t {
         OpVariableOp = 59, OpLoadOp = 61, OpStoreOp = 62, OpAccessChainOp = 65, OpInBoundsAccessChainOp = 66,
-        OpDecorateOp = 71, OpEntryPointOp = 15, StoragePrivate = 6, DecIndex = 32, DecComponent = 31, DecBuiltIn = 11,
+        OpDecorateOp = 71, OpEntryPointOp = 15, OpEmitVertex = 218, OpEmitStreamVertex = 220,
+        StoragePrivate = 6, DecIndex = 32, DecComponent = 31, DecBuiltIn = 11,
     };
     std::vector<Inst> insts;
     for (size_t i = 5; i < in.size();) {
@@ -315,6 +558,7 @@ bool spirv_outputs_to_private(const std::vector<uint32_t>& in, std::vector<uint3
     std::map<uint32_t, uint32_t> priv_ptr;                          // pointee -> existing StoragePrivate ptr
     std::map<uint32_t, uint32_t> out_var, loc_of;
     std::set<uint32_t> builtin;
+    std::set<uint32_t> captured;
     for (const Inst& n : insts) {
         const uint32_t* w = &in[n.at];
         if (!first_function && n.op == OpFunction) first_function = n.at;
@@ -325,11 +569,13 @@ bool spirv_outputs_to_private(const std::vector<uint32_t>& in, std::vector<uint3
         } else if (n.op == OpVariableOp && n.len >= 4 && !first_function && w[3] == StorageOutput) out_var[w[2]] = w[1];
         else if (n.op == OpDecorateOp && n.len >= 4 && w[2] == DecorationLocation) loc_of[w[1]] = w[3];
         else if (n.op == OpDecorateOp && n.len >= 4 && w[2] == DecBuiltIn) builtin.insert(w[1]);
+        else if (n.op == OpDecorateOp && n.len >= 4 && w[2] == DecXfbBuffer) captured.insert(w[1]);
     }
     if (out_var.empty()) return false;
     std::set<uint32_t> drop_vars;
     for (const auto& kv : out_var) {
         if (builtin.count(kv.first) || !loc_of.count(kv.first)) continue;
+        if (retain_at_emit && !captured.count(kv.first)) continue;
         const uint32_t loc = loc_of[kv.first];
         if (loc < 32 && ((keep_mask >> loc) & 1u)) continue;
         drop_vars.insert(kv.first);
@@ -378,21 +624,29 @@ bool spirv_outputs_to_private(const std::vector<uint32_t>& in, std::vector<uint3
         }
     }
 
+    // Keep shader writes in the private variables. For XFB, publish their current values to the
+    // decorated Output variables just before each emit, after which Vulkan invalidates Output storage.
+    std::map<uint32_t, uint32_t> emitted;
+    if (retain_at_emit)
+        for (const uint32_t var : drop_vars) emitted[var] = bound++;
+
     const bool before_14 = in[1] < 0x10400;
     std::vector<uint32_t> res(in.begin(), in.begin() + 5);
     res.reserve(in.size() + emit_after_ptr.size() * 4);
     for (const Inst& n : insts) {
         std::vector<uint32_t> c(in.begin() + static_cast<std::ptrdiff_t>(n.at), in.begin() + static_cast<std::ptrdiff_t>(n.at + n.len));
         if (n.op == OpVariableOp && n.len >= 4 && drop_vars.count(c[2])) {
+            if (retain_at_emit)
+                res.insert(res.end(), {(4u << 16) | OpVariableOp, c[1], emitted.at(c[2]), StorageOutput});
             c[1] = remap_ptr[c[1]];
             c[3] = StoragePrivate;
         } else if ((n.op == OpAccessChainOp || n.op == OpInBoundsAccessChainOp) && n.len >= 4 && drop_chains.count(c[2])) {
             c[1] = remap_ptr[c[1]];
-        } else if (n.op == OpDecorateOp && n.len >= 4 && drop_vars.count(c[1]) &&
-                   (c[2] == DecorationLocation || c[2] == DecIndex || c[2] == DecComponent)) {
-            continue;
-        } else if (n.op == OpEntryPointOp && before_14) {
-            // OpEntryPoint model id name... interface ids: drop the demoted output variables from the interface
+        } else if (n.op == OpDecorateOp && n.len >= 3 && drop_vars.count(c[1])) {
+            if (retain_at_emit) c[1] = emitted.at(c[1]);
+            else if (c[2] == DecorationLocation || c[2] == DecIndex || c[2] == DecComponent) continue;
+        } else if (n.op == OpEntryPointOp && (before_14 || retain_at_emit)) {
+            // Before SPIR-V 1.4 only Input and Output variables belong in the entry point interface.
             size_t name_words = 0;
             const char* nm = reinterpret_cast<const char*>(&c[3]);
             const size_t max_chars = (c.size() - 3) * 4;
@@ -401,10 +655,21 @@ bool spirv_outputs_to_private(const std::vector<uint32_t>& in, std::vector<uint3
             name_words = chars / 4 + 1;
             const size_t iface = 3 + name_words;
             std::vector<uint32_t> d(c.begin(), c.begin() + static_cast<std::ptrdiff_t>(std::min(iface, c.size())));
-            for (size_t i = iface; i < c.size(); ++i)
-                if (!drop_vars.count(c[i])) d.push_back(c[i]);
+            for (size_t i = iface; i < c.size(); ++i) {
+                if (!before_14 || !drop_vars.count(c[i])) d.push_back(c[i]);
+                if (auto var = emitted.find(c[i]); var != emitted.end()) d.push_back(var->second);
+            }
             d[0] = (static_cast<uint32_t>(d.size()) << 16) | OpEntryPointOp;
             c = d;
+        }
+        if (n.op == OpEmitVertex || n.op == OpEmitStreamVertex) {
+            for (const auto& [var, output] : emitted) {
+                const uint32_t value = bound++;
+                res.insert(res.end(), {
+                    (4u << 16) | OpLoadOp, ptr_info.at(out_var.at(var)).second, value, var,
+                    (3u << 16) | OpStoreOp, output, value,
+                });
+            }
         }
         res.insert(res.end(), c.begin(), c.end());
         if (n.op == OpTypePointer && n.len == 4 && emit_after_ptr.count(c[1])) {
@@ -414,6 +679,10 @@ bool spirv_outputs_to_private(const std::vector<uint32_t>& in, std::vector<uint3
     res[3] = bound;
     out = std::move(res);
     return true;
+}
+
+bool spirv_outputs_to_private(const std::vector<uint32_t>& in, std::vector<uint32_t>& out, uint32_t keep_mask) {
+    return outputs_to_private(in, out, keep_mask, false);
 }
 
 }  // namespace nxrt::nvn::be::gpu
@@ -939,7 +1208,7 @@ bool spirv_init_outputs(const std::vector<uint32_t>& in, std::vector<uint32_t>& 
     }
     uint32_t bound = in[3];
     size_t entry_at = 0, first_function = 0;
-    uint32_t entries = 0;
+    uint32_t entries = 0, xfb_entry = 0;
     struct Scalar { bool is_float; uint32_t width; };
     std::map<uint32_t, Scalar> scalars;                                   // OpTypeFloat / OpTypeInt id -> kind, width
     std::map<uint32_t, std::pair<uint32_t, uint32_t>> vec_of;             // vector type -> (component type, count)
@@ -952,6 +1221,7 @@ bool spirv_init_outputs(const std::vector<uint32_t>& in, std::vector<uint32_t>& 
     for (const Inst& n : insts) {
         const uint32_t* w = &in[n.at];
         if (n.op == OpEntryPoint && n.len >= 4) { if (!entries++) entry_at = n.at; }
+        else if (n.op == OpExecutionMode && n.len == 3 && w[2] == ExecXfb) xfb_entry = w[1];
         else if (n.op == OpFunction) { if (!first_function) first_function = n.at; }
         else if (n.op == OpTypeFloat && n.len >= 3) scalars[w[1]] = {true, w[2]};
         else if (n.op == OpTypeInt && n.len == 4) scalars[w[1]] = {false, w[2]};
@@ -1011,8 +1281,9 @@ bool spirv_init_outputs(const std::vector<uint32_t>& in, std::vector<uint32_t>& 
         auto sc = scalars.find(comp);
         if (sc == scalars.end() || sc->second.width != 32 || count < 1 || count > 4) return 0;
         const uint32_t one = sc->second.is_float ? 0x3f800000u : 1u;
+        const uint32_t w_init = (entry_func == xfb_entry) ? 0u : one;
         std::vector<uint32_t> parts;
-        for (uint32_t c = 0; c < count; ++c) parts.push_back(scalar_const(comp, first + c == 3 ? one : 0u));
+        for (uint32_t c = 0; c < count; ++c) parts.push_back(scalar_const(comp, first + c == 3 ? w_init : 0u));
         return vector ? composite_const(type, parts) : parts[0];
     };
     std::vector<uint32_t> stores;
@@ -1048,19 +1319,19 @@ bool spirv_init_outputs(const std::vector<uint32_t>& in, std::vector<uint32_t>& 
     }
     if (!insert_at) return false;
 
-    out.clear();
-    out.reserve(in.size() + decls.size() + stores.size() * 4 + 8);
-    out.insert(out.end(), in.begin(), in.begin() + 5);
+    const bool retain_at_emit = model == ModelGeometry && entry_func == xfb_entry;
+    std::vector<uint32_t> initialized(in.begin(), in.begin() + 5);
+    initialized.reserve(in.size() + decls.size() + stores.size() * 4 + 8);
     for (const Inst& n : insts) {
-        if (n.at == first_function) out.insert(out.end(), decls.begin(), decls.end());
-        if (n.at == insert_at) out.insert(out.end(), stores.begin(), stores.end());
-        out.insert(out.end(), in.begin() + static_cast<std::ptrdiff_t>(n.at), in.begin() + static_cast<std::ptrdiff_t>(n.at + n.len));
-        // a geometry shader's outputs are undefined again after every emitted vertex (Vulkan). Maxwell keeps them instead, so a shader that
-        // wrote an output once and emitted it twice would read (0,0,0,1) the second time; every GS this game ships rewrites each output
-        // before each emit, or returns right after its only one. A shader that relies on it needs Private shadow copies flushed at each emit.
-        if (model == ModelGeometry && (n.op == OpEmitVertexOp || n.op == OpEmitStreamVertexOp)) out.insert(out.end(), stores.begin(), stores.end());
+        if (n.at == first_function) initialized.insert(initialized.end(), decls.begin(), decls.end());
+        if (n.at == insert_at) initialized.insert(initialized.end(), stores.begin(), stores.end());
+        initialized.insert(initialized.end(), in.begin() + static_cast<std::ptrdiff_t>(n.at), in.begin() + static_cast<std::ptrdiff_t>(n.at + n.len));
+        if (model == ModelGeometry && !retain_at_emit && (n.op == OpEmitVertexOp || n.op == OpEmitStreamVertexOp))
+            initialized.insert(initialized.end(), stores.begin(), stores.end());
     }
-    out[3] = bound;
+    initialized[3] = bound;
+    if (retain_at_emit) return outputs_to_private(initialized, out, 0, true);
+    out = std::move(initialized);
     return true;
 }
 

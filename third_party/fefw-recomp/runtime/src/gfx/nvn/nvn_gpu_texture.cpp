@@ -43,6 +43,7 @@
 #include "nvn_texprep.h"
 #include "nvn_texup.h"
 #include "nvn_texture_layout.h"
+#include "nvn_view_range.h"
 #include "tegra_tiling.h"
 #include "astc2bc7.h"
 
@@ -329,8 +330,7 @@ Shape shape_of(const Texture& t) {
 }
 
 VkExtent3D level_extent(const VkExtent3D& base, uint32_t level) {
-    auto shr = [level](uint32_t v) { return level >= 32 ? 1u : std::max<uint32_t>(1, v >> level); };
-    return {shr(base.width), shr(base.height), shr(base.depth)};
+    return {mip_size(base.width, level), mip_size(base.height, level), mip_size(base.depth, level)};
 }
 
 gfx::ImageDesc make_desc(const Shape& s, VkFormat fmt, VkImageUsageFlags usage, VkImageCreateFlags flags) {
@@ -353,7 +353,10 @@ gfx::ImageDesc make_desc(const Shape& s, VkFormat fmt, VkImageUsageFlags usage, 
 VkImageCreateFlags base_flags(const Shape& s, VkFormat fmt) {
     VkImageCreateFlags f = 0;
     if (s.cube) f |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
-    if (s.type == VK_IMAGE_TYPE_3D) f |= VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT;   // 2D views of the slices
+    if (s.type == VK_IMAGE_TYPE_3D) {
+        f |= VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT;
+        if (device().features().image_2d_view_of_3d) f |= VK_IMAGE_CREATE_2D_VIEW_COMPATIBLE_BIT_EXT;
+    }
     if (srgb_partner(fmt) != VK_FORMAT_UNDEFINED || bit_alias_class(fmt)) f |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
     // A combined depth-stencil image is read per aspect: a stencil-only view is VK_FORMAT_S8_UINT, which is not the
     // image's own format, so the image has to be created mutable or every such view is invalid
@@ -2167,11 +2170,15 @@ VkImageView tex_sampled_view(Texture* t, const ViewRequest& req) {
         return g->last_req_view;
     }
     const bool is3d = g->type == VK_IMAGE_TYPE_3D;
-    const uint32_t total_layers = is3d ? g->base.depth : g->layers;   // 3D images: the slices are the layers of 2D views
     const uint32_t bl = req.base_level;
     if (bl >= g->levels) return bad_view(*t, "base level out of range");
-    const uint32_t nl = req.level_count ? req.level_count : g->levels - bl;
-    if (nl == 0 || bl + nl > g->levels) return bad_view(*t, "level range out of range");
+    const uint32_t total_layers = is3d ? level_extent(g->base, bl).depth : g->layers;
+    // Array views of volume slices are legal attachments but never legal descriptors (06712).
+    if (is3d && req.type == VK_IMAGE_VIEW_TYPE_2D_ARRAY) return bad_view(*t, "2D array descriptor of a 3D image");
+    const bool slice = is3d && req.type == VK_IMAGE_VIEW_TYPE_2D;
+    if (slice && !device().features().image_2d_view_of_3d) return bad_view(*t, "2D sampling of 3D images unsupported");
+    const uint32_t nl = slice ? 1u : (req.level_count ? req.level_count : g->levels - bl);
+    if (nl == 0 || nl > g->levels - bl) return bad_view(*t, "level range out of range");
     const uint32_t bly = req.base_layer;
     uint32_t nly = 1;
     switch (req.type) {
@@ -2182,7 +2189,7 @@ VkImageView tex_sampled_view(Texture* t, const ViewRequest& req) {
             break;
         case VK_IMAGE_VIEW_TYPE_2D_ARRAY:
             nly = req.layer_count ? req.layer_count : total_layers - bly;
-            if (nly == 0 || bly + nly > total_layers) return bad_view(*t, "2D array layer range out of range");
+            if (!valid_layer_range(total_layers, bly, nly)) return bad_view(*t, "2D array layer range out of range");
             break;
         case VK_IMAGE_VIEW_TYPE_CUBE:
             if (!g->cube || is3d || bly % 6 != 0 || bly + 6 > g->layers) return bad_view(*t, "cube needs a cube-compatible image of 6 layers");
@@ -2302,9 +2309,9 @@ VkImageView tex_attachment_view(Texture* t, uint32_t level, uint32_t layer, uint
     TexGpu* g = tex_or_null(t);
     if (!g) return VK_NULL_HANDLE;
     if (level >= g->levels) return bad_view(*t, "attachment level out of range");
-    const uint32_t total_layers = g->type == VK_IMAGE_TYPE_3D ? g->base.depth : g->layers;
+    const uint32_t total_layers = target_layers(g->type == VK_IMAGE_TYPE_3D, g->base.depth, g->layers, level);
     const uint32_t n = layer_count > 1 ? layer_count : 1;
-    if (layer >= total_layers || layer + n > total_layers) return bad_view(*t, "attachment layers out of range");
+    if (!valid_layer_range(total_layers, layer, n)) return bad_view(*t, "attachment layers out of range");
     const VkFormat fmt = attachment_format_of(*g, promoted_view_format(*g, view_format), keep_format);
     if (!format_view_ok(*g, fmt)) return bad_view(*t, "attachment format is not compatible with the image");
     const VkImageViewType type = n > 1 ? VK_IMAGE_VIEW_TYPE_2D_ARRAY : VK_IMAGE_VIEW_TYPE_2D;

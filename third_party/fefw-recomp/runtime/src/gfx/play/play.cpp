@@ -1936,6 +1936,14 @@ uint64_t note_external_pad(uint64_t buttons, int lx, int ly, int rx, int ry) {
     return st.ext_menu_mask.load(std::memory_order_relaxed);
 }
 
+// External frame gates have no update_hook to drive the opt-in self-test.
+void external_selftest_tick() {
+    G& st = g();
+    if (!st.started || st.hook_update || !st.selftest.active()) return;
+    apply_pending_settings(now_ns());
+    st.selftest.tick(st.renderer, &st.limiter, selftest_host());
+}
+
 void frame_boundary_tick() {
     G& st = g();
     if (!st.started) return;

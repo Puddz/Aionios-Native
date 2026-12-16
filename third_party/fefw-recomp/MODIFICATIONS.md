@@ -636,3 +636,14 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 ## 2026-12-16
 
 - Updated the Iris help in runtime/src/gfx/play/play_ui.cpp and runtime/docs/CONFIG.md for the standalone ZIP in the data folder.
+- Updated NVN replay and pool mirrors for shared stream queries, generated versus written counts, nested commands and tracked feedback writes. Adapted from oakosb/xc3-ns2-recomp (2850858, 638c5b0, reference 52c1a03).
+- Apply GLSL.std.450 numeric min/max/clamp at shader load for existing and new caches (adapted from oakosb/xc3-ns2-recomp cfecfd3).
+- Added live BC7 atlas discovery and mip block access in tex_patch.h and nvn_tex_patch.cpp, adapted from oakosb/xc3-ns2-recomp 52c1a03.
+- Drive the opt-in settings self-test from the XC3 frame gate and describe the actual face-button layout in Controls.
+- Added 16:10 camera options, vertical HUD viewport and scissor fitting, and a 1280x800 window preset.
+- Correct volume attachment depth per mip and layered clears. Enable supported 2D views of volumes and opt-in tiled local barriers with feedback statistics (adapted from oakosb/xc3-ns2-recomp a0eaef3 and c328e37).
+- Use separate generated primitive queries where rasterizer discard is supported. Include the particle switch guard by KazimeirzOdnowiciel (MorpheusCode117/xc3-ns2-recomp df19901 via oakosb/xc3-ns2-recomp 8f60e18).
+- Retain geometry shaders for stream-out and preserve their partial output writes across emits, adapted from oakosb/xc3-ns2-recomp a369095.
+- Scan nested counter windows through caller returns. Persist the XFB byte counter in guest memory and synchronize pause, resume and draw (informed by oakosb/xc3-ns2-recomp 52c1a03).
+- Keep decoded movies at 16:9 on tall outputs and reject 2D-array volume descriptors. Share mip bounds and mirror exclusion logic with standalone checks.
+- Keep live inputs to side-effecting calls and atomics during IR dead-code removal, from oakosb/xc3-ns2-recomp bab9a7a.

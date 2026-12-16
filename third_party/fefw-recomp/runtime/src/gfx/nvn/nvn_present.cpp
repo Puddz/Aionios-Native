@@ -28,6 +28,8 @@
 #include "nxrt/nvn_backend.h"
 #include "nvn_gpu_internal.h"
 
+namespace nxrt::media { bool media_film_active(); }
+
 namespace nxrt::nvn::be::gpu {
 
 namespace {
@@ -215,6 +217,10 @@ void present_on_render_thread(Window* w, int index, bool again) {
     const extras::PictureLive pic = extras::picture_live();
     extras::OutputPass* op = output_pass();
     const HdrUiFrame hdr_ui = hdr_ui_frame(t, f, again, hs, decoded || encoded);
+    // XC3 normally expands the adjusted 3D camera to the tall display. Its decoded
+    // 16:9 video has no camera correction and must be fitted once at presentation.
+    static const bool tall = nxrt::config_get_str("xc3", "aspect", "16:9") == "16:10";
+    const bool fit_picture = keep_aspect() || (tall && nxrt::media::media_film_active());
     auto draw_picture = [&](VkImageView from, VkImageView to) {   // also frame generation's HUD-less colour (nvn_framegen.h)
         if (op && (hs.scene_hdr || hs.output != extras::OutputKind::Sdr8 || extras::upscale_mode() == extras::UpscaleMode::Fsr1 ||
                    extras::upscale_mode() == extras::UpscaleMode::Nis || pic.active)) {
@@ -222,7 +228,7 @@ void present_on_render_thread(Window* w, int index, bool again) {
             prm.src = from;
             prm.src_extent = VkExtent2D{e.width, e.height};
             for (int i = 0; i < 4; ++i) prm.crop[i] = crop[i];
-            prm.keep_aspect = keep_aspect();
+            prm.keep_aspect = fit_picture;
             prm.flip_y = window_origin_mode() == NVN_WINDOW_ORIGIN_MODE_LOWER_LEFT;
             prm.src_linear = hs.scene_hdr;
             prm.out = hs.output;
@@ -249,7 +255,7 @@ void present_on_render_thread(Window* w, int index, bool again) {
             prm.pic[3] = pic.gamma;
             op->record(fi.cmd, to, rend->format(), fi.extent, prm);
         } else {
-            pp->record(fi.cmd, to, fi.extent, from, VkExtent2D{e.width, e.height}, crop, keep_aspect());
+            pp->record(fi.cmd, to, fi.extent, from, VkExtent2D{e.width, e.height}, crop, fit_picture);
         }
     };
     draw_picture(src, fi.view);
@@ -259,7 +265,7 @@ void present_on_render_thread(Window* w, int index, bool again) {
     static thread_local std::vector<VkCommandBuffer> cmds;
     gfx::Renderer::SubmitPrefix pre;
     const bool merged = take_batch_for_present(&cmds, &pre, tex_image(t));
-    extras::framegen_present_begin(fi.cmd, fi.extent, VkExtent2D{e.width, e.height}, crop, keep_aspect(), again);
+    extras::framegen_present_begin(fi.cmd, fi.extent, VkExtent2D{e.width, e.height}, crop, fit_picture, again);
     {
         int dmode = 0;
         Ref<Texture> dtex = take_scene_depth(&dmode);

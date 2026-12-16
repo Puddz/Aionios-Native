@@ -25,7 +25,7 @@ the moment they change (`card_ini_choice` in `play_ui.cpp`); the `controls.ini` 
 option is added or its choices change, change both `launcher/settings.json` and the card in `play_ui.cpp`.
 
 Only in the menu, because they are tuning or need the game running: window size, key bindings, stick centre and outer
-range, the controller prompt style, texture LOD bias, ASTC quality, the two GPU memory switches, the spatial
+range, texture LOD bias, ASTC quality, the two GPU memory switches, the spatial
 sharpener, HDR highlight boost, UI brightness and test patterns, the counter hotkey. Only in the
 launcher: the output device list of this PC, and the launcher's own two options.
 
@@ -59,8 +59,8 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Dense grass distance | `nxrt.ini` | `[xc3] grass_dense_distance` | `1` (the game's own 50 m; 1.25, 1.5, 2 times as far). Costs frame rate at 2. Changed in the F1 menu, it applies in the running game |
 | Field model draw distance | `nxrt.ini` | `[xc3] field_model_distance` | `1` (original), `1.25`, `1.5` or `2`. Applies live. On Yzana Plains, 2x makes the machines appear within 200 m and disappear beyond 240 m instead of 100 m and 120 m. Other types of enemies and terrain have separate checks. |
 | Pickup draw distance | `nxrt.ini` | `[xc3] pickup_distance` | `1` (the game's own 30 m; 1.5, 2, 3, 4 times as far). Changed in the F1 menu, it applies in the running game |
-| Ultrawide | `nxrt.ini` | `[xc3] aspect` | `16:9` (off); `21:9`, `32:9` |
-| Ultrawide HUD | `nxrt.ini` | `[xc3] hud` | `fit` (16:9 shape, centred); `stretch` |
+| Display aspect | `nxrt.ini` | `[xc3] aspect` | `16:9` (off), `16:10`, `21:9`, `32:9` |
+| HUD aspect | `nxrt.ini` | `[xc3] hud` | `fit` (16:9 shape, centred); `stretch` |
 | V-sync | `nxrt.ini` | `[gfx] present_mode` | `fifo` |
 | Render quality, upscaler | `nxrt.ini` | `[upscale] render_quality`, `[dlss] upscaler` | `native`, `taau` |
 | Hardware video decoding (optional 78 MiB download on next launch) | `nxrt.ini` | `[media] hwdec` | `off` |
@@ -84,6 +84,7 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Dead zones (advanced) | `controls.ini` | `[pad] deadzone`, `right_deadzone` | `0.1`, `0.1` |
 | Right-stick look sensitivity (advanced), invert right-stick Y | `controls.ini` | `[pad] look_sens`, `invert_y` | `1`, `0` |
 | Mouse camera, mouse sensitivity (advanced) | `controls.ini` | `[mouse] camera_capture`, `stick_scale` | `1`, `8` |
+| Button icons | `controls.ini` | `[prompts] style` | `auto`, `switch`, `xbox`, `playstation`, `keyboard` (Switch icons) |
 | Button layout | `controls.ini` | `[pad] label_abxy` | `0` (Nintendo, by position) |
 | When the game starts | `launcher.ini` | `[launcher] minimize_on_play` | `1` (minimise the launcher) |
 | Heroes' Vault (standalone) (advanced) | `launcher.ini` | `[launcher] show_vault` | `0` (the button is hidden) |
@@ -108,16 +109,16 @@ contributor, not a dependency. The split that keeps it maintainable:
 ## Adding a setting (the five steps)
 
 1. **Default**: the field and its factory value in `play_types.h` (`Settings`, the matching section struct).
-2. **Parse**: one branch in `apply_fixed()` in `play_config.cpp` — `if (k == "name") return set_bool(&s->section.name);`.
+2. **Parse**: one branch in `apply_fixed()` in `play_config.cpp` â€” `if (k == "name") return set_bool(&s->section.name);`.
 3. **Save**: one `kv("name", ...)` in the same file's writer.
 4. **Card**: one `card_toggle` / `card_choice` / `card_slider_*` in `play_ui.cpp`, with a Chinese and an English label.
    Live settings call `set_*_live(host, ...)`; the rest wait for **Apply & Save**.
-5. **Gate**: `python tools/ci/check_play_settings.py` — a key that is parsed but never written (or the reverse) fails
+5. **Gate**: `python tools/ci/check_play_settings.py` â€” a key that is parsed but never written (or the reverse) fails
    here, which is exactly the failure that makes a menu silently forget a value.
 
 If the setting changes a default that existing files already hold, add a factory change instead of silently changing the
 constant: `kRuntimeFactoryChanges` in `play_config.cpp` plus `kRuntimeFactoryRev`, so an old `controls.ini` moves once
-and a value the player picked stays. The F10 counter hotkey was fixed that way (revision 3, `F2` → `F10`).
+and a value the player picked stays. The F10 counter hotkey was fixed that way (revision 3, `F2` â†’ `F10`).
 
 If the setting is one the *runtime* must see too, it belongs in `nxrt.ini` as well: add the row to `config/keys.tsv`,
 run `python tools/ci/config_table.py --emit`, and wire the play layer to it in `play.cpp` (see `upscale.mode`). Two files
@@ -138,7 +139,7 @@ python tools/ci/check_play_settings.py  # controls.ini keys: read and written, n
 - **A setting does not stick**: run `check_play_settings.py`; if it passes, the card is not calling `apply`/`set_*_live`.
 - **A key none of the cards show**: it is a leftover in `controls.ini`; the parser keeps accepting it (`ALLOW` in the gate).
 - **The menu renders but the picture does not change**: check whether the setting only applies at the next start (the
-  first four display options do — the game builds its render targets once), then look at `nxrt.log` for the value the
+  first four display options do â€” the game builds its render targets once), then look at `nxrt.log` for the value the
   runtime reports.
 - **The overlay is missing entirely**: the game still runs; `--gfx window` plus editing the two files by hand is the way
   back in. The settings page is not a single point of failure.

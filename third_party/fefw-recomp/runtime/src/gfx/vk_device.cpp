@@ -780,6 +780,15 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     const bool x_cbc = add_ext(VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME, &acbc);
     const bool x_eds3 = add_ext(VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME, &aeds3);
     const bool x_vids = add_ext(VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME, &avids);
+    VkPhysicalDeviceMaintenance5FeaturesKHR maintenance5 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR};
+    add_ext(VK_KHR_MAINTENANCE_5_EXTENSION_NAME, &maintenance5);
+    VkPhysicalDevicePrimitivesGeneratedQueryFeaturesEXT generated = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRIMITIVES_GENERATED_QUERY_FEATURES_EXT};
+    const bool has_generated = add_ext(VK_EXT_PRIMITIVES_GENERATED_QUERY_EXTENSION_NAME, &generated);
+    VkPhysicalDeviceImage2DViewOf3DFeaturesEXT slices = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_2D_VIEW_OF_3D_FEATURES_EXT};
+    const bool has_slices = add_ext(VK_EXT_IMAGE_2D_VIEW_OF_3D_EXTENSION_NAME, &slices);
+    VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR local = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR};
+    const bool want_local = nxrt::config_get_bool("nvn", "dynamic_rendering_local_read", false);
+    const bool has_local = want_local && add_ext(VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME, &local);
     const bool x_drua = add_ext(VK_EXT_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_EXTENSION_NAME, &adrua);
     const bool x_tfb = add_ext(VK_EXT_TRANSFORM_FEEDBACK_EXTENSION_NAME, &atfb);
     // Compute shader derivatives. Some of the game's compute shaders declare SPV_KHR_compute_shader_derivatives
@@ -839,6 +848,9 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     a13.synchronization2 = VK_TRUE;
     a13.robustImageAccess = VK_FALSE;
     avail.features.robustBufferAccess = VK_FALSE;
+    // XC3's stream-out geometry shaders emit points without writing PointSize. On pre-maintenance5
+    // devices enabling programmable GS sizes would require that write even under discard (08776).
+    if (!maintenance5.maintenance5) avail.features.shaderTessellationAndGeometryPointSize = VK_FALSE;
     VkPhysicalDeviceFeatures2& en = avail;
     const VkPhysicalDeviceFeatures& af = avail.features;
     features_.bc = af.textureCompressionBC;
@@ -884,6 +896,14 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     features_.custom_border_color = x_cbc && acbc.customBorderColors && acbc.customBorderColorWithoutFormat;
     features_.extended_dynamic_state3 = x_eds3;
     features_.vertex_input_dynamic_state = x_vids && avids.vertexInputDynamicState;
+    // XC3's stream-out pipelines discard rasterization. A generated
+    // primitives query is only valid there with the discard feature.
+    features_.primitives_generated = has_generated && generated.primitivesGeneratedQuery &&
+                                     generated.primitivesGeneratedQueryWithRasterizerDiscard;
+    features_.image_2d_view_of_3d = has_slices && slices.image2DViewOf3D && slices.sampler2DViewOf3D;
+    features_.dynamic_rendering_local_read = has_local && local.dynamicRenderingLocalRead;
+    NXLOG_I("gfx", "2D views of 3D images: %d, dynamic rendering local read: %d (requested %d)",
+            features_.image_2d_view_of_3d, features_.dynamic_rendering_local_read, want_local);
     features_.dynamic_rendering_unused_attachments = x_drua && adrua.dynamicRenderingUnusedAttachments;
     features_.transform_feedback = x_tfb && atfb.transformFeedback;
     features_.index_type_uint8 = x_u8 && au8.indexTypeUint8;

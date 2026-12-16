@@ -70,17 +70,17 @@ constexpr const char* kWindowModeEn[kWindowModeCount] = {"Windowed", "Borderless
 
 constexpr int kSizePresets[][2] = {
     {0, 0},       {1280, 720},  {1600, 900},  {1920, 1080}, {2560, 1440}, {3840, 2160},
-    {1920, 1200}, {2560, 1600}, {2560, 1080}, {3440, 1440}, {3840, 1600},
+    {1920, 1200}, {2560, 1600}, {2560, 1080}, {3440, 1440}, {3840, 1600}, {1280, 800},
 };
 constexpr const char* kSizeLabelsZh[] = {
     "自动 (显示器 / 上限 1440p)", "1280 x 720 (16:9)",  "1600 x 900 (16:9)",  "1920 x 1080 (16:9)",
     "2560 x 1440 (16:9)",         "3840 x 2160 (16:9)",  "1920 x 1200 (16:10)", "2560 x 1600 (16:10)",
-    "2560 x 1080 (21:9)",         "3440 x 1440 (21:9)",  "3840 x 1600 (24:10)",
+    "2560 x 1080 (21:9)",         "3440 x 1440 (21:9)",  "3840 x 1600 (24:10)", "1280 x 800 (16:10)",
 };
 constexpr const char* kSizeLabelsEn[] = {
     "Auto (Display / max 1440p)", "1280 x 720 (16:9)",  "1600 x 900 (16:9)",  "1920 x 1080 (16:9)",
     "2560 x 1440 (16:9)",         "3840 x 2160 (16:9)",  "1920 x 1200 (16:10)", "2560 x 1600 (16:10)",
-    "2560 x 1080 (21:9)",         "3440 x 1440 (21:9)",  "3840 x 1600 (24:10)",
+    "2560 x 1080 (21:9)",         "3440 x 1440 (21:9)",  "3840 x 1600 (24:10)", "1280 x 800 (16:10)",
 };
 constexpr int kSizePresetCount = static_cast<int>(sizeof kSizePresets / sizeof kSizePresets[0]);
 
@@ -966,19 +966,19 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
     }
 
     {   // [xc3] aspect, hud and fov: read by the game's own hooks at start-up (xc3_boot); draw distances: read again while the game runs. The same keys the launcher writes
-        static constexpr const char* kAspect[] = {"16:9", "21:9", "32:9"};
-        static constexpr const char* kAspectZh[] = {"关闭 (16:9)", "21:9", "32:9"};
-        static constexpr const char* kAspectEn[] = {"Off (16:9)", "21:9", "32:9"};
-        card_ini_choice(p, "uw_mode", "超宽屏", "Ultrawide",
-                        "让 3D 画面铺满超宽显示器，两侧能看到更多场景。请选择与显示器相符的比例。重启后生效。",
-                        "Fills an ultrawide monitor with the 3D picture, showing more of the world at the sides. Choose the shape of your monitor. Takes effect after a restart.",
-                        "xc3", "aspect", "16:9", kAspect, kAspectZh, kAspectEn, 3);
+        static constexpr const char* kAspect[] = {"16:9", "21:9", "32:9", "16:10"};
+        static constexpr const char* kAspectZh[] = {"关闭 (16:9)", "21:9", "32:9", "16:10"};
+        static constexpr const char* kAspectEn[] = {"Off (16:9)", "21:9", "32:9", "16:10"};
+        card_ini_choice(p, "uw_mode", "画面比例", "Display aspect",
+                        "请选择与显示器相符的比例。重启后生效。",
+                        "Choose the shape of your display. The camera and HUD adjust to match. Takes effect after a restart.",
+                        "xc3", "aspect", "16:9", kAspect, kAspectZh, kAspectEn, 4);
         static constexpr const char* kHud[] = {"fit", "stretch"};
         static constexpr const char* kHudZh[] = {"居中 (保持 16:9)", "拉伸"};
         static constexpr const char* kHudEn[] = {"Centred (16:9 shape)", "Stretched"};
-        card_ini_choice(p, "uw_hud", "超宽屏 HUD", "Ultrawide HUD",
-                        "仅在开启超宽屏时有效。居中：HUD 与菜单保持 16:9 的形状；拉伸：铺满整个宽度。重启后生效。",
-                        "Only with Ultrawide on. Centred keeps the HUD and menus in their 16:9 shape in the middle; Stretched fills the width. Takes effect after a restart.",
+        card_ini_choice(p, "uw_hud", "HUD 比例", "HUD aspect",
+                        "居中：HUD 与菜单保持 16:9 的形状；拉伸：铺满整个宽度。重启后生效。",
+                        "Centred keeps the HUD and menus in their 16:9 shape in the middle; Stretched fills the display. Takes effect after a restart.",
                         "xc3", "hud", "fit", kHud, kHudZh, kHudEn, 2);
         static constexpr const char* irisValues[] = {"false", "true"};
         static constexpr const char* irisZh[] = {"关闭", "开启"};
@@ -1607,8 +1607,8 @@ void tab_controls(UiHost& host, const LiveStatus& live, Page& p, float bottom_h)
             default:                       ps_idx = 0; break;
         }
         if (card_choice("prompt_style", "手柄类型 / 按键提示", "Controller / Prompts",
-                        "只需选择你正在使用的手柄（或保持自动识别）。微软/索尼手柄在菜单与大地图自动采用 A/× 确定、B/○ 取消，进入战斗后自动切换为与手柄位置对齐的菱形战技盘与 QTE 提示；选「键盘鼠标」则每个按键提示直接显示你在控制设置里绑定的键（如 E、空格、鼠标左键），改键后立即跟随。切换立即生效。",
-                        "Pick your controller (or leave on Auto). Xbox/PlayStation use A/Cross to confirm and B/Circle to cancel outside battle, and automatically align battle arts diamond & QTE prompts in combat. Keyboard & Mouse shows the key you bound for each button instead of a pad glyph, and follows a rebind at once.",
+                        "切换面键图标，不更改按键布局。自动模式跟随使用中的手柄。键盘模式保留 Switch 图标。",
+                        "Changes face-button icons only. Auto follows the active pad. Keyboard keeps Switch icons. Use Button layout to change the bindings.",
                         &ps_idx, kPromptZh, kPromptEn, 5, false, true)) {
             static const PromptStyle kMap[] = {PromptStyle::Auto, PromptStyle::Switch, PromptStyle::Xbox, PromptStyle::PlayStation,
                                                PromptStyle::Keyboard};
@@ -1616,22 +1616,6 @@ void tab_controls(UiHost& host, const LiveStatus& live, Page& p, float bottom_h)
             Settings cur = host.settings();
             cur.prompts.style = p.edit.prompts.style;
             host.apply(cur);
-        }
-        // Issue #146: which button confirms on a pad that is not a Switch pad. The pad mapping and the glyphs both follow this, so the
-        // icon on screen always names the button that works. Hidden for the Switch style, where the diamond is the console's own.
-        if (p.edit.prompts.style != PromptStyle::Switch && p.edit.prompts.style != PromptStyle::Keyboard) {
-            static const char* const kConfirmZh[] = {"南侧确认 (A / ✕)", "东侧确认 (B / ○)"};
-            static const char* const kConfirmEn[] = {"South confirms (A / Cross)", "East confirms (B / Circle)"};
-            int cf_idx = (p.edit.prompts.confirm == ConfirmButton::East) ? 1 : 0;
-            if (card_choice("prompt_confirm", "确认键", "Confirm button",
-                            "非 Switch 手柄在菜单与野外用哪个键确认：南侧是 Xbox A / PlayStation ✕（默认，与之前所有版本一致），东侧是 Xbox B / PlayStation ○（日式习惯）。手柄映射和屏幕上的按键图标会一起改，选完立即生效；战斗里的战技盘与 QTE 始终按菱形位置排列，不受此项影响。",
-                            "On a pad that is not a Switch pad, which button confirms in menus and the field: South is the Xbox A / PlayStation Cross (the default, as every build before), East is the Xbox B / PlayStation Circle (the Japanese convention). The pad mapping and the on-screen icons change together and take effect at once; the battle arts diamond and QTE stay positional either way.",
-                            &cf_idx, kConfirmZh, kConfirmEn, 2, false, true)) {
-                p.edit.prompts.confirm = (cf_idx == 1) ? ConfirmButton::East : ConfirmButton::South;
-                Settings cur = host.settings();
-                cur.prompts.confirm = p.edit.prompts.confirm;
-                host.apply(cur);
-            }
         }
     }
     {   // [pad] label_abxy: what XC3's pad mapping reads (xc3_boot), the launcher's Button layout
