@@ -648,3 +648,4 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - Keep decoded movies at 16:9 on tall outputs and reject 2D-array volume descriptors. Share mip bounds and mirror exclusion logic with standalone checks.
 - Keep live inputs to side-effecting calls and atomics during IR dead-code removal, from oakosb/xc3-ns2-recomp bab9a7a.
 - Regenerated runtime/docs/CONFIG.md for the developer switch `[xc3] no_aggro`.
+- In runtime/src/gfx/nvn/nvn_prewarm.cpp, build recorded stream-out pipelines with a geometry shader ahead again, and guess them for programs with the same shader interfaces, also when the vertex shader is set in a program of its own.
