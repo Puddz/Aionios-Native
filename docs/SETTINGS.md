@@ -27,7 +27,8 @@ option is added or its choices change, change both `launcher/settings.json` and 
 Only in the menu, because they are tuning or need the game running: window size, key bindings, stick centre and outer
 range, texture LOD bias, ASTC quality, the two GPU memory switches, the spatial
 sharpener, HDR highlight boost, UI brightness and test patterns, the counter hotkey. Only in the
-launcher: the output device list of this PC, and the launcher's own two options.
+launcher: the output device list of this PC, and the launcher's own two options. In neither:
+`[xc3] no_aggro`, a developer switch for test runs (field enemies do not notice the party), set in `nxrt.ini` by hand.
 
 What the launcher offers today (`launcher.ini` is the launcher's own file):
 

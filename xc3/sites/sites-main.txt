@@ -46,6 +46,11 @@ midhook 710056e82c     # after the saved link register is restored, before the r
 # own range, handed on untouched). The setting is read again while the game runs.
 midhook 7100bfdb74     # the item's show range is in s0, before it is compared with the distance to the party
 
+# Enemy detection ([xc3] no_aggro, a developer switch for test runs). A field enemy that is not fighting runs this
+# when it checks for the party: it tests them against its sight and hearing ranges and starts the notice.
+# xc3_boot.cpp skips it when the switch is on; otherwise nothing is hooked.
+entryhook 71001569c0   # the idle enemy's detection update (x0 = the state, x1 = its owner)
+
 # The standalone Heroes' Vault ([xc3] vault, xc3/src/xc3_vault.cpp). Nothing is hooked unless that setting is on.
 entryhook 7100001280   # the app creates the game (x0 = app; start mode at app+0x670)
 entryhook 710027c040   # start a Vault mission (x0 = the Vault component, x1 = {u32 mission, u32 0})

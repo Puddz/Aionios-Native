@@ -1834,6 +1834,19 @@ int main(int argc, char **argv) {
             return 0;
         });
     }
+    // Enemies that do not notice the party ([xc3] no_aggro, a developer switch for test runs; off by default and then
+    // nothing is hooked). A field enemy that is not fighting runs 0x71001569c0 when it checks for the party (xc3/sites/sites-main.txt):
+    // it reads the enemy's sight and hearing ranges and its three detection kinds, tests the party against them
+    // (Enemy.bin +0x40/+0x44, FLD_EnemyData FlgLevAttack, the "more than five levels below the party" rule) and starts
+    // the notice. Skipped, no enemy notices anyone (Yzana Plains, 2026-12-16: the Light Skeeters leave the party alone).
+    if (nxrt::config_get_bool("xc3", "no_aggro", false)) {
+        nxrt::hook_add_entry(g_main_base + 0x1569c0, [](Ctx*, uint64_t, void*) -> int {
+            static std::atomic<uint64_t> calls{0};
+            const uint64_t n = calls.fetch_add(1) + 1;
+            if (n == 1 || n == 10 || n == 100 || n == 1000 || n == 10000) NXLOG_I("xc3", "no_aggro: enemy detection skipped (%llu so far)", static_cast<unsigned long long>(n));
+            return 1;
+        });
+    }
     // Keep XC3's 16:9 render targets. Scale the camera and culling aspect by
     // display aspect / (16:9), then fit the HUD on the shorter axis at replay.
     {
