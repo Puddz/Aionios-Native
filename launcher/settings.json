@@ -89,6 +89,306 @@
       ]
     },
     {
+      "id": "iris", "label": "Iris combat analytics", "group": "Display", "in": "main", "key": "xc3/iris", "default": "false",
+      "help": "Install a trusted Iris ZIP through Mods or Easy Setup, or copy it to recompdata/mods/Iris.zip. Restart to load. F2 opens Iris and F3 toggles the meter.",
+      "choices": [
+        { "value": "false", "label": "Off" },
+        { "value": "true", "label": "On" }
+      ]
+    },
+    {
+      "id": "iris_pad",
+      "label": "Iris controller shortcut",
+      "group": "Display",
+      "in": "main",
+      "key": "xc3/iris_pad",
+      "default": "0",
+      "advanced": true,
+      "help": "Choose the controller buttons that open Iris. Takes effect on the next start.",
+      "choices": [
+        {
+          "value": "0",
+          "label": "Back + right stick"
+        },
+        {
+          "value": "1",
+          "label": "Back + left stick"
+        },
+        {
+          "value": "2",
+          "label": "Off"
+        }
+      ]
+    },
+    {
+      "id": "iris_metric",
+      "label": "Iris meter",
+      "group": "Display",
+      "in": "main",
+      "key": "xc3/iris_metric",
+      "default": "0",
+      "advanced": true,
+      "help": "Choose the value shown on the compact meter.",
+      "choices": [
+        {
+          "value": "0",
+          "label": "Damage"
+        },
+        {
+          "value": "1",
+          "label": "Healing"
+        },
+        {
+          "value": "2",
+          "label": "Taken"
+        },
+        {
+          "value": "3",
+          "label": "DPS"
+        }
+      ]
+    },
+    {
+      "id": "iris_visibility",
+      "label": "Iris visibility",
+      "group": "Display",
+      "in": "main",
+      "key": "xc3/iris_visibility",
+      "default": "2",
+      "advanced": true,
+      "help": "Choose when to show the compact meter.",
+      "choices": [
+        {
+          "value": "0",
+          "label": "Always"
+        },
+        {
+          "value": "1",
+          "label": "Combat only"
+        },
+        {
+          "value": "2",
+          "label": "Fade after combat"
+        },
+        {
+          "value": "3",
+          "label": "Hidden"
+        }
+      ]
+    },
+    {
+      "id": "iris_dps",
+      "label": "Iris DPS mode",
+      "group": "Display",
+      "in": "main",
+      "key": "xc3/iris_dps",
+      "default": "0",
+      "advanced": true,
+      "help": "Active DPS excludes pauses and Chain Attacks. It requires verified timing.",
+      "choices": [
+        {
+          "value": "0",
+          "label": "Elapsed"
+        },
+        {
+          "value": "1",
+          "label": "Active"
+        }
+      ]
+    },
+    {
+      "id": "iris_retention",
+      "label": "Iris history limit",
+      "group": "Display",
+      "in": "main",
+      "key": "xc3/iris_retention",
+      "default": "100",
+      "advanced": true,
+      "help": "Keep this many ordinary battles per history. Favourites are exempt. Lowering this limit removes older entries.",
+      "choices": [
+        {
+          "value": "25",
+          "label": "25"
+        },
+        {
+          "value": "50",
+          "label": "50"
+        },
+        {
+          "value": "100",
+          "label": "100"
+        },
+        {
+          "value": "250",
+          "label": "250"
+        },
+        {
+          "value": "500",
+          "label": "500"
+        },
+        {
+          "value": "0",
+          "label": "Unlimited"
+        }
+      ]
+    },
+    {
+      "id": "iris_scale",
+      "label": "Iris size",
+      "group": "Display",
+      "in": "main",
+      "key": "xc3/iris_scale",
+      "default": "100",
+      "advanced": true,
+      "help": "Meter size in percent.",
+      "slider": {
+        "min": 60,
+        "max": 160,
+        "step": 5,
+        "format": "%g"
+      }
+    },
+    {
+      "id": "iris_opacity",
+      "label": "Iris opacity",
+      "group": "Display",
+      "in": "main",
+      "key": "xc3/iris_opacity",
+      "default": "100",
+      "advanced": true,
+      "help": "Meter opacity in percent.",
+      "slider": {
+        "min": 20,
+        "max": 100,
+        "step": 5,
+        "format": "%g"
+      }
+    },
+    {
+      "id": "iris_x",
+      "label": "Iris horizontal position",
+      "group": "Display",
+      "in": "main",
+      "key": "xc3/iris_x",
+      "default": "79",
+      "advanced": true,
+      "help": "Horizontal position in percent of the screen.",
+      "slider": {
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "format": "%g"
+      }
+    },
+    {
+      "id": "iris_y",
+      "label": "Iris vertical position",
+      "group": "Display",
+      "in": "main",
+      "key": "xc3/iris_y",
+      "default": "13",
+      "advanced": true,
+      "help": "Vertical position in percent of the screen.",
+      "slider": {
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "format": "%g"
+      }
+    },
+    {
+      "id": "iris_hold",
+      "label": "Iris fade delay",
+      "group": "Display",
+      "in": "main",
+      "key": "xc3/iris_hold",
+      "default": "8",
+      "advanced": true,
+      "help": "Seconds before the meter fades after combat.",
+      "slider": {
+        "min": 0,
+        "max": 60,
+        "step": 1,
+        "format": "%g"
+      }
+    },
+    {
+      "id": "iris_colour",
+      "label": "Iris bar colour",
+      "group": "Display",
+      "in": "main",
+      "key": "xc3/iris_colour",
+      "default": "0",
+      "advanced": true,
+      "help": "Colour bars by character, class or role, or use one custom colour.",
+      "choices": [
+        {
+          "value": "0",
+          "label": "Character"
+        },
+        {
+          "value": "1",
+          "label": "Custom"
+        },
+        {
+          "value": "2",
+          "label": "Class"
+        },
+        {
+          "value": "3",
+          "label": "Role"
+        }
+      ]
+    },
+    {
+      "id": "iris_red",
+      "label": "Iris custom red",
+      "group": "Display",
+      "in": "main",
+      "key": "xc3/iris_red",
+      "default": "104",
+      "advanced": true,
+      "help": "Set the red channel of the custom bar colour.",
+      "slider": {
+        "min": 0,
+        "max": 255,
+        "step": 1,
+        "format": "%g"
+      }
+    },
+    {
+      "id": "iris_green",
+      "label": "Iris custom green",
+      "group": "Display",
+      "in": "main",
+      "key": "xc3/iris_green",
+      "default": "238",
+      "advanced": true,
+      "help": "Set the green channel of the custom bar colour.",
+      "slider": {
+        "min": 0,
+        "max": 255,
+        "step": 1,
+        "format": "%g"
+      }
+    },
+    {
+      "id": "iris_blue",
+      "label": "Iris custom blue",
+      "group": "Display",
+      "in": "main",
+      "key": "xc3/iris_blue",
+      "default": "224",
+      "advanced": true,
+      "help": "Set the blue channel of the custom bar colour.",
+      "slider": {
+        "min": 0,
+        "max": 255,
+        "step": 1,
+        "format": "%g"
+      }
+    },
+    {
       "id": "fov", "label": "Field of view", "group": "Display", "in": "main", "key": "xc3/fov", "default": "0",
       "help": "Widens the 3D camera by this many degrees (the game's own is 40 vertical in the field). Markers over people and places stay on target. Takes effect on the next start.",
       "choices": [

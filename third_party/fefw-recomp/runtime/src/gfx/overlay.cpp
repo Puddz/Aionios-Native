@@ -354,6 +354,7 @@ struct Overlay::Impl {
     struct HudTex {
         gfx::Image img;
         VkDescriptorSet ds = VK_NULL_HANDLE;
+        gfx::Buffer pending_upload{};
     };
     std::mutex hud_tex_mu;
     VkSampler hud_tex_sampler = VK_NULL_HANDLE;
@@ -893,6 +894,7 @@ Overlay::~Overlay() {
         std::lock_guard<std::mutex> tlk(impl_->hud_tex_mu);
         for (auto& ht : impl_->hud_textures) {
             if (ht.ds && impl_->backend_ready) ImGui_ImplVulkan_RemoveTexture(ht.ds);
+            if (ht.pending_upload && impl_->ctx.device) impl_->ctx.device->destroy_buffer(ht.pending_upload);
             if (ht.img && impl_->ctx.device) impl_->ctx.device->destroy_image(ht.img);
         }
         impl_->hud_textures.clear();
@@ -2351,7 +2353,7 @@ uint64_t Overlay::create_hud_texture_bc(uint32_t w, uint32_t h, const void* line
     std::memcpy(staging.mapped, linear, expected);
     dev.flush_buffer(staging);
 
-    dev.submit_once([&](VkCommandBuffer cb) {
+    const bool uploaded = dev.submit_once([&](VkCommandBuffer cb) {
         VkImageMemoryBarrier2 b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
         b.srcStageMask = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT;
         b.dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
@@ -2379,6 +2381,12 @@ uint64_t Overlay::create_hud_texture_bc(uint32_t w, uint32_t h, const void* line
         b.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         vkCmdPipelineBarrier2(cb, &di);
     });
+    if (!uploaded) {
+        // A failed fence wait can follow a successful queue submission.
+        // Keep both allocations alive until the overlay's device-idle teardown.
+        s.hud_textures.push_back({img, VK_NULL_HANDLE, staging});
+        return 0;
+    }
     dev.destroy_buffer(staging);
 
     VkDescriptorSet ds = ImGui_ImplVulkan_AddTexture(s.hud_tex_sampler, img.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);

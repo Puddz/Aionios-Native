@@ -60,3 +60,29 @@ midhook 71009b1558     # the Vault's mission list has asked whether a Shimmer st
 entryhook 71009b45c0   # the Vault top menu is created (x0 = the screen)
 entryhook 71009b4740   # the Vault top menu is destroyed: with no mission starting, the player chose Return
 entryhook 71009b51c0   # the Vault top menu, once a frame (x0 = the screen): the standalone shows its hero notices from here
+
+# Combat observer sites for XC3 3.0.0. Observe before the instruction and always continue.
+inline 71001e0750
+inline 7100d04a48
+inline 7100387ba0
+inline 71001d265c
+inline 7100232778
+inline 7100233fdc
+inline 71001f755c
+inline 71001f7918
+inline 71001f791c
+inline 7100347444
+inline 71009c96c8
+inline 71009c9f04
+inline 71001b6ae8
+inline 71001e0688
+inline 710022b8d8
+inline 7100224078
+inline 7100224088
+inline 71002240bc
+inline 7100220b00
+inline 710021f678
+inline 7100220e30
+inline 710021f4fc
+inline 7100259188
+inline 710092c6d4

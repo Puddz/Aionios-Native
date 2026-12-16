@@ -6,6 +6,12 @@
 
 namespace nxrt {
 
+// Called before normal host or guest process termination, outside DLL teardown.
+// Callbacks must be bounded, thread safe and safe to repeat.
+using ProcessExitHook = void (*)() noexcept;
+void set_process_exit_hook(ProcessExitHook hook);
+void notify_process_exit() noexcept;
+
 struct InitOptions {
     const char* ini_path = nullptr;     // nullptr: NXRT_INI env, else "nxrt.ini" in the current directory (missing file is fine)
     const char* log_path = nullptr;     // nullptr: [log] path / NXRT_LOG, else "nxrt.log"

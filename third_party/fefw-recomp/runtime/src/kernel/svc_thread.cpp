@@ -53,6 +53,7 @@ void svc_exit_process(::Ctx* c) {
     }
     NXLOG_I("runtime", "state at svcExitProcess:\n%s", summary().c_str());
     hid::vibration_stop();   // pads driven by HD Rumble are released here: no thread runs after ExitProcess to do it
+    notify_process_exit();
     log_flush();
     ExitProcess(0);
 }

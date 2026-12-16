@@ -176,7 +176,7 @@ fn settings_cli(args: &[String]) -> ! {
     if args.iter().any(|a| a == "--list-mods") {
         for m in mods::list(&p.data) {
             println!("{}\t{}\t{}{}{}", m.name, if m.enabled { "on" } else { "off" },
-                     if m.romfs { "romfs " } else { "" }, if m.cheats { "cheats " } else { "" }, if m.code { "code" } else { "" });
+                     if m.romfs { "romfs " } else { "" }, if m.cheats { "cheats " } else { "" }, if m.iris { "native combat v1" } else if m.code { "code" } else { "" });
         }
     }
     if args.iter().any(|a| a == "--get-settings") {
@@ -397,6 +397,23 @@ fn dynamic_choices(app: AppHandle) -> BTreeMap<String, Vec<ChoiceOut>> {
     out
 }
 
+#[tauri::command]
+async fn install_iris(app: AppHandle, st: State<'_, AppState>) -> Result<bool, String> {
+    let Some(src) = app.dialog().file().set_title("Choose a trusted Iris mod ZIP")
+        .add_filter("Iris package", &["zip"]).blocking_pick_file().and_then(|f| f.into_path().ok())
+    else { return Ok(false); };
+    let job = st.job.lock().unwrap();
+    if job.is_some() { return Err("close the game first".into()); }
+    let mut cmd = st.paths.engine_cmd("install-iris", &[format!("--iris-zip={}", src.display())]);
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let output = cmd.stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stdout).trim().to_string());
+    }
+    Ok(true)
+}
+
 /// Copies a Switch save (bf3game*.sav / .tmb, bf3system*.sav) from a folder the player picks into the game's save
 /// folder. What is there already is moved to save/backup-<time> first.
 #[tauri::command]
@@ -485,6 +502,7 @@ fn main() {
             dynamic_choices,
             import_save,
             bug_report,
+            install_iris,
             list_mods,
             set_mod_enabled
         ])

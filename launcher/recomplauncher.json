@@ -7,7 +7,6 @@
     {
       "id": "game",
       "label": "Xenoblade Chronicles 3 - Nintendo Switch 2 Edition (.nup, version 3.0.0)",
-      "help": "Your own copy of the game as one .nup file, with its add-on content inside (the dump carries it). About 32 GB.",
       "role": "game",
       "formats": [
         {
@@ -20,6 +19,20 @@
       "check": {
         "nup_build_id": "d93b70bcb9347c11c815f29b6f18bda0c4acbef1"
       }
+    },
+    {
+      "id": "iris",
+      "label": "Iris combat meter (optional, trusted native ZIP only)",
+      "role": "dlc",
+      "optional": true,
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "zip"
+          ]
+        }
+      ]
     }
   ],
   "prepare": {
@@ -30,7 +43,8 @@
       "--prepare",
       "--game={input:game}",
       "--data",
-      "{data}"
+      "{data}",
+      "--iris-zip={input:iris}"
     ],
     "options": [
       {
@@ -364,6 +378,390 @@
       ],
       "defaults": {
         "fps/detail": "1"
+      },
+      "group": "Display",
+      "advanced": true
+    },
+    {
+      "id": "iris",
+      "label": "Iris combat analytics",
+      "help": "Install a trusted Iris ZIP through Mods or Easy Setup, or copy it to recompdata/mods/Iris.zip. Restart to load. F2 opens Iris and F3 toggles the meter.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "xc3/iris": "false"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "xc3/iris": "true"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/iris": "false"
+      },
+      "group": "Display"
+    },
+    {
+      "id": "iris_pad",
+      "label": "Iris controller shortcut",
+      "help": "Choose the controller buttons that open Iris. Takes effect on the next start.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "Back + right stick",
+          "set": {
+            "xc3/iris_pad": "0"
+          }
+        },
+        {
+          "label": "Back + left stick",
+          "set": {
+            "xc3/iris_pad": "1"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "xc3/iris_pad": "2"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/iris_pad": "0"
+      },
+      "group": "Display",
+      "advanced": true
+    },
+    {
+      "id": "iris_metric",
+      "label": "Iris meter",
+      "help": "Choose the value shown on the compact meter.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "Damage",
+          "set": {
+            "xc3/iris_metric": "0"
+          }
+        },
+        {
+          "label": "Healing",
+          "set": {
+            "xc3/iris_metric": "1"
+          }
+        },
+        {
+          "label": "Taken",
+          "set": {
+            "xc3/iris_metric": "2"
+          }
+        },
+        {
+          "label": "DPS",
+          "set": {
+            "xc3/iris_metric": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/iris_metric": "0"
+      },
+      "group": "Display",
+      "advanced": true
+    },
+    {
+      "id": "iris_visibility",
+      "label": "Iris visibility",
+      "help": "Choose when to show the compact meter.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "Always",
+          "set": {
+            "xc3/iris_visibility": "0"
+          }
+        },
+        {
+          "label": "Combat only",
+          "set": {
+            "xc3/iris_visibility": "1"
+          }
+        },
+        {
+          "label": "Fade after combat",
+          "set": {
+            "xc3/iris_visibility": "2"
+          }
+        },
+        {
+          "label": "Hidden",
+          "set": {
+            "xc3/iris_visibility": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/iris_visibility": "2"
+      },
+      "group": "Display",
+      "advanced": true
+    },
+    {
+      "id": "iris_dps",
+      "label": "Iris DPS mode",
+      "help": "Active DPS excludes pauses and Chain Attacks. It requires verified timing.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "Elapsed",
+          "set": {
+            "xc3/iris_dps": "0"
+          }
+        },
+        {
+          "label": "Active",
+          "set": {
+            "xc3/iris_dps": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/iris_dps": "0"
+      },
+      "group": "Display",
+      "advanced": true
+    },
+    {
+      "id": "iris_retention",
+      "label": "Iris history limit",
+      "help": "Keep this many ordinary battles per history. Favourites are exempt. Lowering this limit removes older entries.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "25",
+          "set": {
+            "xc3/iris_retention": "25"
+          }
+        },
+        {
+          "label": "50",
+          "set": {
+            "xc3/iris_retention": "50"
+          }
+        },
+        {
+          "label": "100",
+          "set": {
+            "xc3/iris_retention": "100"
+          }
+        },
+        {
+          "label": "250",
+          "set": {
+            "xc3/iris_retention": "250"
+          }
+        },
+        {
+          "label": "500",
+          "set": {
+            "xc3/iris_retention": "500"
+          }
+        },
+        {
+          "label": "Unlimited",
+          "set": {
+            "xc3/iris_retention": "0"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/iris_retention": "100"
+      },
+      "group": "Display",
+      "advanced": true
+    },
+    {
+      "id": "iris_scale",
+      "label": "Iris size",
+      "help": "Meter size in percent.",
+      "in": "main",
+      "slider": {
+        "key": "xc3/iris_scale",
+        "min": 60,
+        "max": 160,
+        "step": 5,
+        "format": "%g"
+      },
+      "defaults": {
+        "xc3/iris_scale": "100"
+      },
+      "group": "Display",
+      "advanced": true
+    },
+    {
+      "id": "iris_opacity",
+      "label": "Iris opacity",
+      "help": "Meter opacity in percent.",
+      "in": "main",
+      "slider": {
+        "key": "xc3/iris_opacity",
+        "min": 20,
+        "max": 100,
+        "step": 5,
+        "format": "%g"
+      },
+      "defaults": {
+        "xc3/iris_opacity": "100"
+      },
+      "group": "Display",
+      "advanced": true
+    },
+    {
+      "id": "iris_x",
+      "label": "Iris horizontal position",
+      "help": "Horizontal position in percent of the screen.",
+      "in": "main",
+      "slider": {
+        "key": "xc3/iris_x",
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "format": "%g"
+      },
+      "defaults": {
+        "xc3/iris_x": "79"
+      },
+      "group": "Display",
+      "advanced": true
+    },
+    {
+      "id": "iris_y",
+      "label": "Iris vertical position",
+      "help": "Vertical position in percent of the screen.",
+      "in": "main",
+      "slider": {
+        "key": "xc3/iris_y",
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "format": "%g"
+      },
+      "defaults": {
+        "xc3/iris_y": "13"
+      },
+      "group": "Display",
+      "advanced": true
+    },
+    {
+      "id": "iris_hold",
+      "label": "Iris fade delay",
+      "help": "Seconds before the meter fades after combat.",
+      "in": "main",
+      "slider": {
+        "key": "xc3/iris_hold",
+        "min": 0,
+        "max": 60,
+        "step": 1,
+        "format": "%g"
+      },
+      "defaults": {
+        "xc3/iris_hold": "8"
+      },
+      "group": "Display",
+      "advanced": true
+    },
+    {
+      "id": "iris_colour",
+      "label": "Iris bar colour",
+      "help": "Colour bars by character, class or role, or use one custom colour.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "Character",
+          "set": {
+            "xc3/iris_colour": "0"
+          }
+        },
+        {
+          "label": "Custom",
+          "set": {
+            "xc3/iris_colour": "1"
+          }
+        },
+        {
+          "label": "Class",
+          "set": {
+            "xc3/iris_colour": "2"
+          }
+        },
+        {
+          "label": "Role",
+          "set": {
+            "xc3/iris_colour": "3"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/iris_colour": "0"
+      },
+      "group": "Display",
+      "advanced": true
+    },
+    {
+      "id": "iris_red",
+      "label": "Iris custom red",
+      "help": "Set the red channel of the custom bar colour.",
+      "in": "main",
+      "slider": {
+        "key": "xc3/iris_red",
+        "min": 0,
+        "max": 255,
+        "step": 1,
+        "format": "%g"
+      },
+      "defaults": {
+        "xc3/iris_red": "104"
+      },
+      "group": "Display",
+      "advanced": true
+    },
+    {
+      "id": "iris_green",
+      "label": "Iris custom green",
+      "help": "Set the green channel of the custom bar colour.",
+      "in": "main",
+      "slider": {
+        "key": "xc3/iris_green",
+        "min": 0,
+        "max": 255,
+        "step": 1,
+        "format": "%g"
+      },
+      "defaults": {
+        "xc3/iris_green": "238"
+      },
+      "group": "Display",
+      "advanced": true
+    },
+    {
+      "id": "iris_blue",
+      "label": "Iris custom blue",
+      "help": "Set the blue channel of the custom bar colour.",
+      "in": "main",
+      "slider": {
+        "key": "xc3/iris_blue",
+        "min": 0,
+        "max": 255,
+        "step": 1,
+        "format": "%g"
+      },
+      "defaults": {
+        "xc3/iris_blue": "224"
       },
       "group": "Display",
       "advanced": true

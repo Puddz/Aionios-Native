@@ -239,6 +239,10 @@ std::string config_file_path() {
 
 bool config_write(const char* section, const char* key, const std::string& value, std::string* err) {
     namespace fs = std::filesystem;
+    // The foreground menu and optional HUD worker can update different keys
+    // simultaneously. Serialize the entire read/merge/replace operation.
+    static std::mutex writer;
+    std::lock_guard<std::mutex> guard(writer);
     const std::string path = config_file_path();
     if (path.empty()) {
         if (err) *err = "no ini file in use";

@@ -363,6 +363,21 @@
 `xc3`	`pickup_distance`	`1`	`NXRT_XC3_PICKUP_DISTANCE`	`xc3/src/xc3_boot.cpp`	Multiplier on the distance at which a collectable or dropped item on the field stops being a mote of light and shows its item model, `1` to `4` (the game's own range is 30 m). `1`: the game's range, handed on untouched. Read again four times a second, so the F1 menu's choice applies in the running game.
 `xc3`	`aspect`	`16:9`	`NXRT_XC3_ASPECT`	`xc3/src/xc3_boot.cpp`	`21:9` or `32:9`: the 3D view is drawn that wide and presented stretched over the window, so an ultrawide display shows more of the world at the sides. `16:9`: unchanged. Read once.
 `xc3`	`hud`	`fit`	`NXRT_XC3_HUD`	`xc3/src/xc3_boot.cpp`	With `aspect` wider than 16:9. `fit`: the HUD and menus keep their 16:9 shape in the middle of the screen. `stretch`: they fill the width. Read once.
+`xc3`	`iris`	`false`	`NXRT_XC3_IRIS`	`xc3/src/xc3_boot.cpp`	Enable the optional Iris combat analytics plug-in from `mods/Iris.zip` at startup. Requires the separate Iris package. F2 opens the menu and F3 hides the meter.
+`xc3`	`iris_pad`	`0`	`NXRT_XC3_IRIS_PAD`	`xc3/src/xc3_boot.cpp`	Choose the controller buttons that open Iris. Takes effect on the next start.
+`xc3`	`iris_metric`	`0`	`NXRT_XC3_IRIS_METRIC`	`xc3/src/xc3_boot.cpp`	Choose the value shown on the compact meter.
+`xc3`	`iris_visibility`	`2`	`NXRT_XC3_IRIS_VISIBILITY`	`xc3/src/xc3_boot.cpp`	Choose when to show the compact meter.
+`xc3`	`iris_dps`	`0`	`NXRT_XC3_IRIS_DPS`	`xc3/src/xc3_boot.cpp`	Active DPS excludes pauses and Chain Attacks. It requires verified timing.
+`xc3`	`iris_retention`	`100`	`NXRT_XC3_IRIS_RETENTION`	`xc3/src/xc3_boot.cpp`	Keep this many ordinary battles per history. Favourites are exempt. Lowering this limit removes older entries.
+`xc3`	`iris_scale`	`100`	`NXRT_XC3_IRIS_SCALE`	`xc3/src/xc3_boot.cpp`	Meter size in percent.
+`xc3`	`iris_opacity`	`100`	`NXRT_XC3_IRIS_OPACITY`	`xc3/src/xc3_boot.cpp`	Meter opacity in percent.
+`xc3`	`iris_x`	`79`	`NXRT_XC3_IRIS_X`	`xc3/src/xc3_boot.cpp`	Horizontal position in percent of the screen.
+`xc3`	`iris_y`	`13`	`NXRT_XC3_IRIS_Y`	`xc3/src/xc3_boot.cpp`	Vertical position in percent of the screen.
+`xc3`	`iris_hold`	`8`	`NXRT_XC3_IRIS_HOLD`	`xc3/src/xc3_boot.cpp`	Seconds before the meter fades after combat.
+`xc3`	`iris_colour`	`0`	`NXRT_XC3_IRIS_COLOUR`	`xc3/src/xc3_boot.cpp`	Colour bars by character, class or role, or use one custom colour.
+`xc3`	`iris_red`	`104`	`NXRT_XC3_IRIS_RED`	`xc3/src/xc3_boot.cpp`	Set the red channel of the custom bar colour.
+`xc3`	`iris_green`	`238`	`NXRT_XC3_IRIS_GREEN`	`xc3/src/xc3_boot.cpp`	Set the green channel of the custom bar colour.
+`xc3`	`iris_blue`	`224`	`NXRT_XC3_IRIS_BLUE`	`xc3/src/xc3_boot.cpp`	Set the blue channel of the custom bar colour.
 `xc3`	`rate_sync`	`true`	`NXRT_XC3_RATE_SYNC`	`xc3/src/xc3_boot.cpp`	With the frame limit above 60: the game's own frame-rate value follows the frame rate reached (60 up to the limit), so screen layouts and other per-frame animation keep their speed. `false`: it stays at 60 and they run faster with the frame rate. Read once.
 `xc3`	`vault`	`false`	`NXRT_XC3_VAULT`	`xc3/src/xc3_vault.cpp`	`true`: start the standalone Heroes' Vault instead of the game. No main-game save is read or written: the save folder becomes `[fs] save_dir` with `-vault` added, and the Vault's own progress is kept there in `vault_progress.bin`. Stages and heroes unlock from play inside the standalone (see `docs/HEROES_VAULT.md`). Read once.
 `xc3`	`vault_menu_first`	`true`	`NXRT_XC3_VAULT_MENU_FIRST`	`xc3/src/xc3_vault.cpp`	With `vault`: open the Vault's top menu at start. `false`: start the first mission directly, as the game's own leftover start mode does (a diagnostic). Read once.

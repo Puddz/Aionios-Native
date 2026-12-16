@@ -341,7 +341,7 @@ void poll_capture(UiHost& host, Page& p) {
         const bool reserved = host.reserved_key(id);
         if (p.fps_capture) {
             if (reserved) {
-                set_notice(p, name + tr(" 是菜单快捷键，无法绑定为帧率键（按 Esc 取消）", " opens the menu; press another key or Esc"), true);
+                set_notice(p, name + tr(" 为系统保留键，请按其他键（Esc 取消）", " is reserved; press another key or Esc"), true);
                 host.begin_capture();
                 return;
             }
@@ -551,8 +551,11 @@ void pane_end(const LiveStatus& live) {
     ImGui::BeginChild("##desc_pane", ImVec2(0.0f, avail.y), 0, ImGuiWindowFlags_NoNav);
 
     // Top: Option explanation card
-    const float status_h = px(184.0f);
-    const float desc_h = std::max(px(100.0f), avail.y - status_h - px(12.0f));
+    // A controller cannot scroll the explanation. Keep it readable on
+    // short displays and let the live status list scroll independently.
+    const float gap_h = px(6.0f) + ImGui::GetStyle().ItemSpacing.y * 2.0f;
+    const float desc_h = std::max(px(100.0f), std::min(avail.y - gap_h - px(64.0f),
+        std::max(px(168.0f), avail.y - gap_h - px(184.0f))));
     {
         const ImVec2 cp = ImGui::GetCursorScreenPos();
         const float cw = ImGui::GetContentRegionAvail().x;
@@ -575,9 +578,9 @@ void pane_end(const LiveStatus& live) {
                 ImGui::TextUnformatted(tr("● 修改后实时生效", "● Applies live"));
                 ImGui::PopStyleColor();
             }
-            ImGui::Spacing();
+            if (desc_h >= px(200.0f)) ImGui::Spacing();
             ImGui::Separator();
-            ImGui::Spacing();
+            if (desc_h >= px(200.0f)) ImGui::Spacing();
             ImGui::PushTextWrapPos(0.0f);
             ImGui::TextUnformatted(g_pane.shown.body.c_str());
             ImGui::PopTextWrapPos();
@@ -591,7 +594,7 @@ void pane_end(const LiveStatus& live) {
     {
         const ImVec2 cp = ImGui::GetCursorScreenPos();
         const float cw = ImGui::GetContentRegionAvail().x;
-        const float ch = std::max(px(110.0f), ImGui::GetContentRegionAvail().y);
+        const float ch = std::max(px(64.0f), ImGui::GetContentRegionAvail().y);
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->AddRectFilled(cp, ImVec2(cp.x + cw, cp.y + ch), IM_COL32(8, 16, 28, 165), px(10.0f));
         dl->AddRect(cp, ImVec2(cp.x + cw, cp.y + ch), IM_COL32(72, 220, 194, 80), px(10.0f), 0, 1.0f);
@@ -977,6 +980,58 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
                         "仅在开启超宽屏时有效。居中：HUD 与菜单保持 16:9 的形状；拉伸：铺满整个宽度。重启后生效。",
                         "Only with Ultrawide on. Centred keeps the HUD and menus in their 16:9 shape in the middle; Stretched fills the width. Takes effect after a restart.",
                         "xc3", "hud", "fit", kHud, kHudZh, kHudEn, 2);
+        static constexpr const char* irisValues[] = {"false", "true"};
+        static constexpr const char* irisZh[] = {"关闭", "开启"};
+        static constexpr const char* irisEn[] = {"Off", "On"};
+        card_ini_choice(p, "iris", "Iris 战斗统计", "Iris combat analytics",
+                        "下次启动时加载 mods/Iris.zip 中的可选插件。只安装可信的插件。F2 打开 Iris，F3 切换显示。",
+                        "Install a trusted Iris ZIP through Mods or Easy Setup, or copy it to recompdata/mods/Iris.zip. Restart to load. F2 opens Iris and F3 toggles the meter.",
+                        "xc3", "iris", "false", irisValues, irisZh, irisEn, 2);
+        auto iris_slider = [&](const char* key, const char* zh, const char* label, const char* desc, const char* help,
+                               int def, int lo, int hi, int step) {
+            int value = static_cast<int>(std::clamp<int64_t>(config_get_int("xc3", key, def), lo, hi));
+            if (!card_slider_i(key, zh, label, desc, help, &value, lo, hi, step, "%d", false, true)) return;
+            std::string err;
+            if (!config_write("xc3", key, std::to_string(value), &err)) set_notice(p, err, true);
+        };
+        static constexpr const char* iris_pad_values[] = {"0", "1", "2"};
+        static constexpr const char* iris_pad_zh[] = {"返回键 + 右摇杆", "返回键 + 左摇杆", "关闭"};
+        static constexpr const char* iris_pad_labels[] = {"Back + right stick", "Back + left stick", "Off"};
+        card_ini_choice(p, "iris_pad", "Iris 手柄快捷键", "Iris controller shortcut", "选择打开 Iris 的手柄组合键。下次启动时生效。", "Choose the controller buttons that open Iris. Takes effect on the next start.",
+                        "xc3", "iris_pad", "0", iris_pad_values, iris_pad_zh, iris_pad_labels, 3, true);
+        static constexpr const char* iris_metric_values[] = {"0", "1", "2", "3"};
+        static constexpr const char* iris_metric_zh[] = {"伤害", "治疗", "承受伤害", "DPS"};
+        static constexpr const char* iris_metric_labels[] = {"Damage", "Healing", "Taken", "DPS"};
+        card_ini_choice(p, "iris_metric", "Iris 统计项目", "Iris meter", "选择战斗统计条显示的数据。", "Choose the value shown on the compact meter.",
+                        "xc3", "iris_metric", "0", iris_metric_values, iris_metric_zh, iris_metric_labels, 4, false);
+        static constexpr const char* iris_visibility_values[] = {"0", "1", "2", "3"};
+        static constexpr const char* iris_visibility_zh[] = {"始终显示", "仅战斗时", "战斗后淡出", "隐藏"};
+        static constexpr const char* iris_visibility_labels[] = {"Always", "Combat only", "Fade after combat", "Hidden"};
+        card_ini_choice(p, "iris_visibility", "Iris 显示方式", "Iris visibility", "选择何时显示战斗统计条。", "Choose when to show the compact meter.",
+                        "xc3", "iris_visibility", "2", iris_visibility_values, iris_visibility_zh, iris_visibility_labels, 4, false);
+        static constexpr const char* iris_dps_values[] = {"0", "1"};
+        static constexpr const char* iris_dps_zh[] = {"总时间", "有效时间"};
+        static constexpr const char* iris_dps_labels[] = {"Elapsed", "Active"};
+        card_ini_choice(p, "iris_dps", "Iris 每秒伤害模式", "Iris DPS mode", "有效时间排除暂停和连锁攻击，需要经过验证的时间数据。", "Active DPS excludes pauses and Chain Attacks. It requires verified timing.",
+                        "xc3", "iris_dps", "0", iris_dps_values, iris_dps_zh, iris_dps_labels, 2, false);
+        static constexpr const char* iris_retention_values[] = {"25", "50", "100", "250", "500", "0"};
+        static constexpr const char* iris_retention_zh[] = {"25", "50", "100", "250", "500", "无限制"};
+        static constexpr const char* iris_retention_labels[] = {"25", "50", "100", "250", "500", "Unlimited"};
+        card_ini_choice(p, "iris_retention", "Iris 历史记录上限", "Iris history limit", "限制普通战斗的保留数量。降低上限会删除旧记录，但保留收藏。", "Keep this many ordinary battles per history. Favourites are exempt. Lowering this limit removes older entries.",
+                        "xc3", "iris_retention", "100", iris_retention_values, iris_retention_zh, iris_retention_labels, 6, false);
+        iris_slider("iris_scale", "Iris 大小", "Iris size", "统计条大小（百分比）。", "Meter size in percent.", 100, 60, 160, 5);
+        iris_slider("iris_opacity", "Iris 不透明度", "Iris opacity", "统计条不透明度（百分比）。", "Meter opacity in percent.", 100, 20, 100, 5);
+        iris_slider("iris_x", "Iris 水平位置", "Iris horizontal position", "水平位置占屏幕宽度的百分比。", "Horizontal position in percent of the screen.", 79, 0, 100, 1);
+        iris_slider("iris_y", "Iris 垂直位置", "Iris vertical position", "垂直位置占屏幕高度的百分比。", "Vertical position in percent of the screen.", 13, 0, 100, 1);
+        iris_slider("iris_hold", "Iris 淡出延迟", "Iris fade delay", "战斗结束后统计条淡出前的等待秒数。", "Seconds before the meter fades after combat.", 8, 0, 60, 1);
+        static constexpr const char* iris_colour_values[] = {"0", "1", "2", "3"};
+        static constexpr const char* iris_colour_zh[] = {"角色", "自定义", "职业", "职责"};
+        static constexpr const char* iris_colour_labels[] = {"Character", "Custom", "Class", "Role"};
+        card_ini_choice(p, "iris_colour", "Iris 统计条颜色", "Iris bar colour", "按角色、职业或职责设置颜色，也可使用统一的自定义颜色。", "Colour bars by character, class or role, or use one custom colour.",
+                        "xc3", "iris_colour", "0", iris_colour_values, iris_colour_zh, iris_colour_labels, 4, false);
+        iris_slider("iris_red", "Iris 自定义红色", "Iris custom red", "设置自定义统计条颜色的红色通道。", "Set the red channel of the custom bar colour.", 104, 0, 255, 1);
+        iris_slider("iris_green", "Iris 自定义绿色", "Iris custom green", "设置自定义统计条颜色的绿色通道。", "Set the green channel of the custom bar colour.", 238, 0, 255, 1);
+        iris_slider("iris_blue", "Iris 自定义蓝色", "Iris custom blue", "设置自定义统计条颜色的蓝色通道。", "Set the blue channel of the custom bar colour.", 224, 0, 255, 1);
         static constexpr const char* kFov[] = {"0", "5", "10", "15", "20"};
         static constexpr const char* kFovZh[] = {"默认", "+5 度", "+10 度", "+15 度", "+20 度"};
         static constexpr const char* kFovEn[] = {"Default", "+5 degrees", "+10 degrees", "+15 degrees", "+20 degrees"};
@@ -2108,7 +2163,7 @@ void draw_settings_page(UiHost& host) {
         ImGui::TextColored(p.notice_warn ? kOrange : kEmerald, "%s", p.notice.c_str());
     } else {
         ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(kDimText, "%s", tr("提示：鼠标点左侧标签换页、点条目修改，滑块可以直接拖；手柄方向键与 L/R 同样可用。", "Tip: click a tab on the left and a row to edit, drag a slider; the gamepad d-pad and L/R also work."));
+        ImGui::TextColored(kDimText, "%s", tr("点击选项或使用方向键调整。", "Click a row or use the D-pad to adjust."));
     }
 }
 
@@ -2160,7 +2215,7 @@ void draw_settings_menu(UiHost& host, gfx::Overlay& ov) {
         // Custom sleek top header bar
         ImGui::PushStyleColor(ImGuiCol_Text, kGold);
         ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(tr("异度神剑 2  ·  系统设置", "Xenoblade Chronicles 2  ·  Settings"));
+        ImGui::TextUnformatted(tr("Aionios Native  ·  系统设置", "Aionios Native  ·  Settings"));
         ImGui::PopStyleColor();
 
         const float close_w = px(92.0f);

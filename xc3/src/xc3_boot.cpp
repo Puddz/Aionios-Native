@@ -23,6 +23,7 @@
 #include <string>
 
 #include "nxrt/config.h"
+#include "combat/runtime.hpp"
 #include "nxrt/diag.h"
 #include "nxrt/render_quality.h"
 #include "nxrt/dispatch.h"
@@ -505,7 +506,8 @@ void LiveInput::live(nxrt::hid::InputSnapshot &out) {
     const HWND own = static_cast<HWND>(nxrt::platform::native_hwnd());
     const HWND fg = ::GetForegroundWindow();
     const bool focused = own && fg == own;
-    const bool menu_blocked = nxrt::play::overlay_blocks_game();
+    const bool combat_menu = combat::xc3::Runtime::blocks_game();
+    const bool menu_blocked = combat_menu || nxrt::play::overlay_blocks_game();
     // [xc2] frame_boundary = 1 gives play mode a frame clock (frame_boundary_tick), which is the only one XC2 has: the game
     // names no frame_update site, so play's own Update hook never runs and stats().frames stays 0. One line two seconds in,
     // so a scripted run shows the period the mouse camera normalises with - the camera itself needs the focus and does not
@@ -774,8 +776,10 @@ void LiveInput::live(nxrt::hid::InputSnapshot &out) {
             // then the unmapped mask is the only thing left, so fall back to it (HANDOVER 86.11). The bit positions differ:
             // SDL's gamepad order has BACK 4 / START 6 / LB 9 / RB 10 / L3 7 / R3 8, a device's own order is the HID one
             // (LB 4 / RB 5 / BACK 6 / START 7 / L3 8 / R3 9), so the fallback maps by that.
-            const uint32_t m = raw.buttons;
-            const bool raw_mode = (m == 0 && raw.raw_buttons != 0);
+            // Choose the device mapping before suppressing menu buttons.
+            // Otherwise the raw fallback would reintroduce the close press.
+            const bool raw_mode = (raw.buttons == 0 && raw.raw_buttons != 0);
+            const uint32_t m = combat::xc3::Runtime::game_buttons(list[i].id, raw.buttons);
             raw_buttons |= raw_mode ? raw.raw_buttons : m;
             raw_unmapped |= raw.raw_buttons;
             const bool pad_active = (m != 0 || raw.raw_buttons != 0 ||
@@ -911,7 +915,16 @@ void LiveInput::live(nxrt::hid::InputSnapshot &out) {
     }
     const uint64_t b_all = kb | pb;
     const int sx = kx ? kx : px, sy = ky ? ky : py, rx = klx ? klx : prx, ry = kly ? kly : pry;
-    const uint64_t menu_mask = nxrt::play::note_external_pad(b_all, sx, sy, rx, ry);
+    // The HID service polls independently of SDL event dispatch. Suppress menu
+    // presses here as well, including a close button still down on the next poll.
+    static thread_local uint64_t held_in_menu = 0;
+    if (combat_menu || combat::xc3::Runtime::blocks_game()) {
+        held_in_menu = b_all;
+        nxrt::play::note_external_pad(0, 0, 0, 0, 0);
+        return;
+    }
+    held_in_menu &= b_all;
+    const uint64_t menu_mask = nxrt::play::note_external_pad(b_all & ~held_in_menu, sx, sy, rx, ry) | held_in_menu;
     if (menu_blocked) return;
     const uint64_t b = b_all & ~menu_mask;
     if (!b && !sx && !sy && !rx && !ry) return;
@@ -1546,6 +1559,74 @@ int main(int argc, char **argv) {
     g_sdk_base = module_base("sdk");
     g_rtld_base = module_base("rtld");
 
+    // The setup engine supplies these paths only for an installed, compatible
+    // manifest. Keep the game's default path free of plug-in loads and workers.
+    std::unique_ptr<combat::xc3::Runtime> combat_host;
+    if (!prepare_only && main_base == nxrt::mem::kMainBase && nxrt::config_get_bool("xc3", "iris", false)) {
+        const auto* build = std::getenv("NXRT_COMBAT_BUILD");
+        const auto* package = _wgetenv(L"NXRT_COMBAT_PACKAGE");
+        const auto* data = _wgetenv(L"NXRT_COMBAT_DATA");
+        if (build && package && data) {
+            try {
+                combat_host = std::make_unique<combat::xc3::Runtime>();
+                auto& controls = combat_host->controls();
+                auto pad = nxrt::config_get_int("xc3", "iris_pad", 0);
+                if (pad == 1) controls.button = SDL_GAMEPAD_BUTTON_LEFT_STICK;
+                if (pad == 2) controls.button = SDL_GAMEPAD_BUTTON_INVALID;
+                combat::SettingsV1 settings;
+                settings.read = [](const char* key, int fallback) noexcept {
+                    if (!key || !std::string_view(key).starts_with("iris_")) return fallback;
+                    try {
+                        auto value = nxrt::config_get_int("xc3", key, fallback);
+                        return value < 0 || value > 500 ? fallback : static_cast<int>(value);
+                    } catch (...) { return fallback; }
+                };
+                settings.write = [](const char* key, int value) noexcept {
+                    static constexpr std::string_view writable[] = {
+                        "iris_metric", "iris_visibility", "iris_dps", "iris_pad", "iris_retention",
+                        "iris_scale", "iris_opacity", "iris_x", "iris_y", "iris_hold",
+                        "iris_colour", "iris_red", "iris_green", "iris_blue"};
+                    if (!key || value < 0 || value > 500 ||
+                        std::find(std::begin(writable), std::end(writable), key) == std::end(writable)) return false;
+                    try {
+                        if (nxrt::config_write("xc3", key, std::to_string(value))) return true;
+                    } catch (...) {}
+                    NXLOG_W("combat", "Could not save Iris meter selection");
+                    return false;
+                };
+                std::filesystem::path portrait_root;
+                if (!headless) {
+                    try {
+                        const auto root = nxrt::config_get_str("aoc", "dir", "game/dlc");
+                        if (!root.empty()) {
+                            const auto* ptr = reinterpret_cast<const char8_t*>(root.data());
+                            portrait_root = std::filesystem::absolute(std::filesystem::path(
+                                std::u8string_view(ptr, root.size()))) / "010074f013263009" / "romfs";
+                        }
+                    } catch (...) { portrait_root.clear(); }
+                }
+                auto reserved = [](int modifier, int button) {
+                    return modifier == SDL_GAMEPAD_BUTTON_BACK && button == SDL_GAMEPAD_BUTTON_START;
+                };
+                if (!headless && controls.conflict(nxrt::play::hud_key_in_use, reserved)) {
+                    NXLOG_W("combat", "Iris shortcut conflicts with an existing binding. Check F2 and F3.");
+                    combat_host.reset();
+                } else if (!combat_host->start(build, package, data, !headless, &settings, portrait_root)) {
+                    NXLOG_W("combat", "Could not start Iris. Check the game version and plug-in package.");
+                    combat_host.reset();
+                } else {
+                    if (!headless) nxrt::play::set_hud_shortcuts(controls.toggle_key, controls.visibility_key);
+                    NXLOG_I("combat", "Iris enabled");
+                }
+            } catch (const std::exception&) {
+                combat_host.reset();
+                NXLOG_W("combat", "Iris startup failed. Continuing without combat analytics.");
+            }
+        } else {
+            NXLOG_W("combat", "Iris is enabled but no compatible package was found at recompdata/mods/Iris.zip.");
+        }
+    }
+
     xc3_vault_install(main_base);   // [xc3] vault: the standalone Heroes' Vault (xc3_vault.cpp)
 
     // The frame-rate gate (xc3/sites/sites-main.txt). XC3 ends each frame in 0x7101443300, spinning on a stopwatch until
@@ -1910,6 +1991,7 @@ int main(int argc, char **argv) {
     NXLOG_I("boot", "entering guest at 0x%llx (main thread handle 0x%x)", static_cast<unsigned long long>(entry), h);
     nxrt::dispatch_call(ctx, entry);
     NXLOG_I("boot", "the entry function returned (x0 = 0x%llx)", static_cast<unsigned long long>(ctx->x[0]));
+    combat_host.reset();
     nxrt::kernel::main_thread_release();
     nxrt::shutdown();
     return static_cast<int>(ctx->x[0] & 0xff);

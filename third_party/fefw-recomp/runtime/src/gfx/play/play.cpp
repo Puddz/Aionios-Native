@@ -76,6 +76,9 @@ std::atomic<DWORD> g_pump_tid{0};
 // right-stick camera movement). While on, play mode neither captures nor releases the mouse and its aim path leaves
 // the deltas alone - otherwise the two would toggle the capture against each other every frame.
 std::atomic<bool> g_external_mouse{false};
+std::atomic<HudInput> g_hud_input{nullptr};
+struct HudShortcuts { int primary, secondary; };
+std::atomic<HudShortcuts> g_hud_shortcuts{HudShortcuts{}};
 std::atomic<uint64_t> g_last_pump_ms{0};
 void keyboard_service();
 void busy_pump() {
@@ -632,6 +635,7 @@ void vib_sink(uint32_t slot, int hand, const hid::VibrationValue& v, void*) {
     G& st = g();
     NXLOG_I(kTag, "ending the process (%s): %s", verdict, message.c_str());
     diag_set_exiting();   // the watchdog stops looking for a stall: the frames are meant to stop now
+    notify_process_exit();
     hdrumble::shutdown();  // TerminateProcess below runs no exit handler: motors, speaker and triggers are released here
     if (st.dirty) {
         std::string err;
@@ -802,8 +806,21 @@ void handle_event(const input::Event& e, uint64_t now) {
         if (e.type == EventType::KeyDown && !(e.flags & input::kFlagRepeat)) toggle_fps_counter();
         return;
     }
-    if (st.overlay && st.overlay->handle_event(e)) return;
+    const bool consumed = st.overlay && st.overlay->handle_event(e);
     const bool menu_blocked = st.overlay && st.overlay->blocks_game();
+    if (auto filter = g_hud_input.load()) {
+        const auto reply = filter(e, menu_blocked || consumed);
+        if (reply == HudReply::acquired_focus) {
+            // Releases while the HUD owns focus never reach the game.
+            // Cancel held bindings now, without triggering tap actions.
+            st.engine->release_all(now);
+            st.mouse1 = false;
+            st.jc2_buttons = 0;
+            mm::pointer().on_focus_lost();
+        }
+        if (reply != HudReply::pass) return;
+    }
+    if (consumed) return;
     if ((e.type == EventType::KeyDown && !(e.flags & input::kFlagRepeat)) || e.type == EventType::MouseButtonDown || e.type == EventType::MouseWheel)
         st.last_dev = LastDevice::KeyboardMouse;
     switch (e.type) {
@@ -1398,8 +1415,11 @@ public:
     }
     void cancel_capture() override { g().capture_state.store(0); }
     bool reserved_key(const InputId& id) const override {
+        if (id.kind != InKind::Key) return false;
         G& st = g();
-        return st.overlay && id.kind == InKind::Key && id.code == st.overlay->toggle_scancode();
+        const auto keys = g_hud_shortcuts.load();
+        return (st.overlay && id.code == st.overlay->toggle_scancode()) ||
+               (id.code != SDL_SCANCODE_UNKNOWN && (id.code == keys.primary || id.code == keys.secondary));
     }
     void request_exit() override {
         diag_set_exiting();
@@ -1726,6 +1746,25 @@ void stop() {
 bool overlay_blocks_game() {
     const G& st = g();
     return st.started && st.overlay && st.overlay->blocks_game();
+}
+
+void set_hud_input(HudInput handler) {
+    g_hud_input.store(handler);
+    if (!handler) g_hud_shortcuts.store({});
+}
+
+void set_hud_shortcuts(int primary, int secondary) {
+    g_hud_shortcuts.store({primary, secondary});
+}
+
+bool hud_key_in_use(int code) {
+    if (g_host.reserved_key({InKind::Key, code})) return true;
+    const auto& settings = g().settings;
+    if (settings.fps.key.kind == InKind::Key && settings.fps.key.code == code) return true;
+    if (SDL_GetScancodeFromName(config_get_str("gfx", "overlay_key", "F1").c_str()) == code) return true;
+    for (const auto& binding : settings.bindings)
+        if (binding.in.kind == InKind::Key && binding.in.code == code) return true;
+    return false;
 }
 
 void set_hud_callback(std::function<void(const gfx::HudCanvas&)> fn) {

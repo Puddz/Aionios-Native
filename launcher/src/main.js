@@ -180,6 +180,7 @@ async function loadSettings() {
 async function saveSetting(s, value) {
   try {
     await invoke('set_setting', { id: s.id, value });
+    if (s.id === 'iris') await loadMods();
     if (s.id === 'show_vault') showVault(value === '1');
     if (s.id === 'upscaler') {
       $('dlss-note').hidden = value !== 'dlss';
@@ -326,13 +327,14 @@ async function loadMods() {
     cb.addEventListener('change', async () => {
       try {
         await invoke('set_mod_enabled', { name: m.name, enabled: cb.checked });
+        if (m.iris) await loadSettings();
         toast(cb.checked ? `${m.name} is on.` : `${m.name} is off.`);
       } catch (e) {
         toast(String(e), true);
         cb.checked = !cb.checked;
       }
     });
-    const kinds = [m.romfs && 'game files', m.cheats && 'cheats', m.code && 'code patches (not supported yet)'].filter(Boolean);
+    const kinds = [m.iris && 'native combat meter · restart required', m.romfs && 'game files', m.cheats && 'cheats', m.code && 'code patches (not supported yet)'].filter(Boolean);
     const name = document.createElement('span');
     name.textContent = m.name;
     const what = document.createElement('small');
@@ -342,6 +344,15 @@ async function loadMods() {
   }
 }
 $('mods-refresh').addEventListener('click', loadMods);
+$('install-iris').addEventListener('click', async () => {
+  try {
+    if (!await invoke('install_iris')) return;
+    await loadMods();
+    toast('Iris installed. Enable it in Mods and restart the game.');
+  } catch (e) {
+    toast(String(e), true);
+  }
+});
 
 $('import-save').addEventListener('click', async () => {
   try {

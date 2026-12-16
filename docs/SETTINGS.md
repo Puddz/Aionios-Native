@@ -39,6 +39,21 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Resolution | `nxrt.ini` | `[am] resolution` | `1920x1080` |
 | Frame rate | `controls.ini` | `[display] fps_limit` | `auto` (60 fps); `30`, `120`, `144`, `0` = unlocked (up to 144) |
 | FPS counter; corner and detail (advanced) | `controls.ini` | `[fps] show`, `corner`, `detail` | `0` (F10 shows it), `top_left`, `1` |
+| Iris combat analytics | `nxrt.ini` | `[xc3] iris` | `false` (off). Requires the separate trusted plug-in at `recompdata/mods/Iris.zip`. Restart after changing it. F2 opens Iris and F3 toggles the meter. |
+| Iris controller shortcut | `nxrt.ini` | `[xc3] iris_pad` | `0`. Choose the controller buttons that open Iris. Takes effect on the next start. |
+| Iris meter | `nxrt.ini` | `[xc3] iris_metric` | `0`. Choose the value shown on the compact meter. |
+| Iris visibility | `nxrt.ini` | `[xc3] iris_visibility` | `2`. Choose when to show the compact meter. |
+| Iris DPS mode | `nxrt.ini` | `[xc3] iris_dps` | `0`. Active DPS excludes pauses and Chain Attacks. It requires verified timing. |
+| Iris history limit | `nxrt.ini` | `[xc3] iris_retention` | `100`. Keep this many ordinary battles per history. Favourites are exempt. Lowering this limit removes older entries. |
+| Iris size | `nxrt.ini` | `[xc3] iris_scale` | `100`. Meter size in percent. |
+| Iris opacity | `nxrt.ini` | `[xc3] iris_opacity` | `100`. Meter opacity in percent. |
+| Iris horizontal position | `nxrt.ini` | `[xc3] iris_x` | `79`. Horizontal position in percent of the screen. |
+| Iris vertical position | `nxrt.ini` | `[xc3] iris_y` | `13`. Vertical position in percent of the screen. |
+| Iris fade delay | `nxrt.ini` | `[xc3] iris_hold` | `8`. Seconds before the meter fades after combat. |
+| Iris bar colour | `nxrt.ini` | `[xc3] iris_colour` | `0`. Colour bars by character, class or role, or use one custom colour. |
+| Iris custom red | `nxrt.ini` | `[xc3] iris_red` | `104`. Set the red channel of the custom bar colour. |
+| Iris custom green | `nxrt.ini` | `[xc3] iris_green` | `238`. Set the green channel of the custom bar colour. |
+| Iris custom blue | `nxrt.ini` | `[xc3] iris_blue` | `224`. Set the blue channel of the custom bar colour. |
 | Field of view | `nxrt.ini` | `[xc3] fov` | `0` (the game's own; 5, 10, 15, 20 degrees wider) |
 | Grass draw distance | `nxrt.ini` | `[xc3] grass_distance` | `1` (the game's own; 1.5, 2, 3, 4 times as far). Changed in the F1 menu, it applies in the running game |
 | Dense grass distance | `nxrt.ini` | `[xc3] grass_dense_distance` | `1` (the game's own 50 m; 1.25, 1.5, 2 times as far). Costs frame rate at 2. Changed in the F1 menu, it applies in the running game |
@@ -127,3 +142,14 @@ python tools/ci/check_play_settings.py  # controls.ini keys: read and written, n
   runtime reports.
 - **The overlay is missing entirely**: the game still runs; `--gfx window` plus editing the two files by hand is the way
   back in. The settings page is not a single point of failure.
+
+## Optional Iris combat meter
+
+Starting with v0.1.51 the game includes the combat v1 host. Iris is a separate native Windows plug-in and is off by default. Only install a ZIP from a source you trust. The version check establishes compatibility, not authorship.
+
+- In Aionios Native, open Mods and choose **Install or update Iris**. Pick the standalone ZIP, then enable **Iris.zip** after building the game.
+- In RecompLauncher, choose the optional Iris ZIP in Easy Setup and run preparation. Enable **Iris combat analytics** under Display. To update manually, use **Open Mods Folder** and replace **Iris.zip** without extracting it. Clear the old Easy Setup selection first so future setup runs do not reinstall it.
+- Restart the game. F2 opens history and settings. F3 toggles the meter. These controls use the same setting as F1 and both launchers.
+- To remove Iris, disable it, close the game, clear any Easy Setup selection and delete only `recompdata/mods/Iris.zip`. Keep `recompdata/mods/Iris/` for local history. Existing development users can install their standalone ZIP using these steps. Back up saves and history before changing installations.
+
+The combat v1 package contains exactly `mods/Iris/{manifest.json,Iris.dll,README.md,assets/iris.svg}`. Its manifest declares schema 1, ID Iris, platform windows-x64, library Iris.dll, entry IrisOpenV1 and version 1 for combat, canvas and input. The limit is 16 MiB compressed and uncompressed. The host checks the supported game build separately from the port version. Keep v1 entry points, sizes and layouts stable across port releases. Incompatible interfaces need a new version. File replacement mods keep their existing loader and switches.

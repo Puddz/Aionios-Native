@@ -57,6 +57,13 @@ void stop();                                // saves changed settings, removes t
 // Run only the frame-boundary pacing and low-latency markers (no SDL event pump, settings, or input drain).
 // Used by games without GamePlay::frame_update (e.g. XC2 3.0.1 ml::DevGraphNx::renderSyncSys).
 void frame_boundary_tick();
+// Optional foreground extension, after the settings overlay and before game bindings.
+enum class HudReply { pass, consumed, acquired_focus };
+using HudInput = HudReply (*)(const input::Event&, bool other_menu);
+void set_hud_input(HudInput handler);
+// Reserve keyboard shortcuts in the settings menu until the HUD input handler detaches.
+void set_hud_shortcuts(int primary, int secondary);
+bool hud_key_in_use(int scancode);
 void set_hud_callback(std::function<void(const gfx::HudCanvas&)> fn);   // optional foreground HUD drawn over the game frame
 uint64_t create_hud_texture_bc3(uint32_t w, uint32_t h, const void* bc3_linear, size_t bytes);  // upload BC3 texture for HudCanvas::image
 uint64_t create_hud_texture_bc7(uint32_t w, uint32_t h, const void* bc7_linear, size_t bytes);  // upload BC7 texture (menu face atlas)

@@ -38,7 +38,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 # The build recipe. Bump it whenever a release changes what prepare produces, so every install rebuilds once.
-RECIPE = 2
+RECIPE = 3
 
 PROGRAM_ID = "040074F013262001"        # Program 1 of the NS2 Edition: exefs + an almost empty romfs
 APP_ID = 0x010074F013262000            # the application id add-on ids are counted from
@@ -1006,6 +1006,8 @@ def recipe_key(L):
 # ---- commands ---------------------------------------------------------------------------------------------------
 
 def cmd_prepare(a):
+    if getattr(a, "iris_zip", None) and cmd_install_iris(a) != EXIT_OK:
+        return EXIT_FAIL
     L = Layout(a)
     L.data.mkdir(parents=True, exist_ok=True)
     r = Reporter(L.logs / "setup.log")
@@ -1260,9 +1262,95 @@ def cmd_dlss(a):
     return EXIT_OK if ensure_dlss(L, r) else EXIT_FAIL
 
 
+IRIS_LIMIT = 16 * 1024 * 1024
+
+
+def iris_package(source):
+    """Read only the four v1 members. Never extract paths supplied by a ZIP."""
+    import io
+    import zipfile
+    import zlib
+    with Path(source).open("rb") as stream:
+        raw = stream.read(IRIS_LIMIT + 1)
+    if len(raw) > IRIS_LIMIT:
+        raise ValueError("Iris package exceeds 16 MiB")
+    names = {"mods/Iris/" + n for n in ("manifest.json", "Iris.dll", "README.md", "assets/iris.svg")}
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            files = [e for e in z.infolist() if not e.is_dir()]
+            if len(files) != len(names) or {e.filename for e in files} != names:
+                raise ValueError("choose the standalone Iris mod ZIP")
+            if sum(e.file_size for e in files) > IRIS_LIMIT or z.getinfo("mods/Iris/manifest.json").file_size > 16384:
+                raise ValueError("oversized Iris package")
+            spec = json.loads(z.read("mods/Iris/manifest.json").decode("utf-8-sig"))
+            required = {"schema": 1, "id": "Iris", "platform": "windows-x64", "library": "Iris.dll",
+                        "entry": "IrisOpenV1", "interfaces": {"combat": 1, "canvas": 1, "input": 1}}
+            if not isinstance(spec, dict) or any(json.dumps(spec.get(k), sort_keys=True) != json.dumps(v, sort_keys=True)
+                                                 for k, v in required.items()):
+                raise ValueError("incompatible Iris package (requires Windows x64, API v1)")
+            dll = z.read("mods/Iris/Iris.dll")
+            if not dll.startswith(b"MZ") or z.testzip() is not None:
+                raise ValueError("invalid Iris package")
+    except (zipfile.BadZipFile, RuntimeError, EOFError, zlib.error) as exc:
+        raise ValueError("corrupt or unsupported Iris ZIP") from exc
+    return raw, dll
+
+
+def write_iris_file(data, relative, payload):
+    import tempfile
+    dest = data / relative
+    if dest.resolve() != data.resolve() / relative:
+        raise ValueError("linked Iris destination")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as tmp:
+        name = Path(tmp.name)
+    try:
+        name.write_bytes(payload)
+        os.replace(name, dest)
+    finally:
+        name.unlink(missing_ok=True)
+    return dest
+
+
+def cmd_install_iris(a):
+    try:
+        raw, _ = iris_package(a.iris_zip)
+        write_iris_file(Path(a.data).resolve(), "mods/Iris.zip", raw)
+    except (OSError, ValueError) as exc:
+        print("Iris installation failed:", exc, flush=True)
+        return EXIT_FAIL
+    print("Installed Iris.zip. Enable Iris combat analytics and restart to play.", flush=True)
+    return EXIT_OK
+
+
+def combat_environment(L, env):
+    """Only opt-in combat v1, on a supported game. Keep history outside the replaceable ZIP."""
+    for name in ("NXRT_COMBAT_PACKAGE", "NXRT_COMBAT_DATA", "NXRT_COMBAT_BUILD"):
+        env.pop(name, None)
+    if ini_get(L.ini, "xc3", "iris").lower() not in ("1", "on", "yes", "true"):
+        return
+    try:
+        build = L.load_state().get("game", {}).get("key", {}).get("build_id")
+        if build not in SUPPORTED:
+            return
+        package = L.data / "mods" / "Iris.zip"
+        if package.resolve() != L.data.resolve() / "mods" / "Iris.zip" or not package.is_file():
+            raise ValueError("missing or linked Iris package")
+        _, dll = iris_package(package)
+        path = write_iris_file(L.data, "cache/iris/" + hashlib.sha256(dll).hexdigest() + "/Iris.dll", dll)
+    except (OSError, ValueError) as exc:
+        print("Iris skipped:", exc, flush=True)
+        return
+    env["NXRT_COMBAT_PACKAGE"] = str(path)
+    env["NXRT_COMBAT_DATA"] = str(L.data / "mods" / "Iris")
+    env["NXRT_COMBAT_BUILD"] = build
+
+
 def game_env(L, headless=False):
     env = dict(os.environ)
     env.update(GAME_ENV)
+    for key in ("NXRT_COMBAT_PACKAGE", "NXRT_COMBAT_DATA", "NXRT_COMBAT_BUILD"):
+        env.pop(key, None)
     env["NXRT_INI"] = str(L.ini)
     return env
 
@@ -1309,6 +1397,8 @@ def cmd_play(a):
     argv = [str(L.exe), "--exefs", str(L.exefs), "--link", "host", "--gfx", "headless" if a.headless else "window",
             "--log", str(log)]
     env = game_env(L, a.headless)
+    if not a.vault:
+        combat_environment(L, env)
     configure_ffmpeg(L, env, Reporter(L.logs / "setup.log").log)
     if not a.no_shaders:
         # A shader the game builds at run time is in no archive, so the runtime meets it untranslated. It runs this
@@ -1542,7 +1632,11 @@ def main(argv=None):
                     "nxrecomp"):
             p.add_argument("--" + opt, help="developer override: where this tool is")
 
+    p = sub.add_parser("install-iris")
+    common(p)
+    p.add_argument("--iris-zip", required=True)
     p = sub.add_parser("prepare")
+    p.add_argument("--iris-zip", help="optional trusted Iris ZIP from RecompLauncher")
     common(p)
     p.add_argument("--game", help="the .nup (remembered after the first run)")
     p.add_argument("--force", action="store_true", help="rebuild even when everything is current")
@@ -1571,7 +1665,7 @@ def main(argv=None):
     sub.add_parser("emit-env")
     # RecompLauncher passes --game={input:game} as one argument; argparse already accepts that form.
     a = ap.parse_args(argv)
-    return {"prepare": cmd_prepare, "play": cmd_play, "shaders": cmd_shaders, "status": cmd_status,
+    return {"install-iris": cmd_install_iris, "prepare": cmd_prepare, "play": cmd_play, "shaders": cmd_shaders, "status": cmd_status,
             "dlss": cmd_dlss, "emit-env": cmd_emit_env, "report": cmd_report, "load-report": cmd_load_report}[a.cmd](a)
 
 

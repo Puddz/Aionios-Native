@@ -29,7 +29,15 @@
 #include "nxrt/timestep.h"
 #include "nxrt/tt.h"
 
+#include <atomic>
+
 namespace nxrt {
+static std::atomic<ProcessExitHook> process_exit_hook{};
+void set_process_exit_hook(ProcessExitHook hook) { process_exit_hook.store(hook); }
+void notify_process_exit() noexcept {
+    if (auto hook = process_exit_hook.load()) hook();
+}
+
 void install_switch2_hle();   // src/core/switch2.cpp
 void trace_sites_install();   // src/diag/trace_sites.cpp
 namespace {

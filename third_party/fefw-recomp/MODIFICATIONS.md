@@ -614,3 +614,25 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   - `runtime/CMakeLists.txt` and `runtime/src/media/video_ffmpeg.cpp` use the pinned FFmpeg 8.1 headers and resolve the verified libraries only on demand. Match the hardware pixel format to the device and decline unsupported formats so the CPU decoder can take over.
   - `runtime/src/media/video_codec.cpp`, `runtime/src/gfx/play/play_ui.cpp` and `runtime/docs/CONFIG.md` make hardware decoding opt-in. The launcher retrieves the separate download on the next play.
   - `runtime/tests/test_media_vcodec.cpp` checks VP9 decoding with an optional test packet. Tested on Windows with Vulkan Video, CUDA and D3D11VA.
+
+## 2026-12-15
+
+- Correct the F1 title and keep Display help and its navigation tip readable on shorter screens in play_ui.cpp.
+- Include class and role in the Iris bar colour choices in play_ui.cpp.
+- Clear held gameplay bindings and pointer buttons when a foreground HUD takes input focus in play.h and play.cpp.
+- Reserve active HUD shortcuts during FPS and gameplay rebinding in play.h, play.cpp and play_ui.cpp. Release them when HUD input detaches.
+- Check BC3 and BC7 HUD uploads in runtime/src/gfx/overlay.cpp. Failed uploads return no texture handle and retain their image and staging buffer until overlay shutdown.
+
+## 2026-12-14
+
+- Added optional foreground input routing and keyboard binding checks in play.h and play.cpp.
+- Added the opt-in Iris combat analytics setting to the F1 display menu in play_ui.cpp.
+- Serialized configuration file updates from the F1 menu and HUD worker in runtime/src/diag/config.cpp.
+
+## 2026-12-15
+
+- Added a host callback in runtime.h and runtime.cpp before normal process termination in play.cpp and svc_thread.cpp so optional consumers can finish pending writes.
+
+## 2026-12-16
+
+- Updated the Iris help in runtime/src/gfx/play/play_ui.cpp and runtime/docs/CONFIG.md for the standalone ZIP in the data folder.
