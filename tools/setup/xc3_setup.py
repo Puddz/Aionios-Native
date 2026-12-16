@@ -768,7 +768,9 @@ def shader_archives(L):
 def stage_shaders(L, r, state, jobs):
     """Index each archive, pull out the shader blocks, translate them. tools/shader/cache/README.md has the format."""
     st = state.setdefault("shaders", {})
-    want_tool = file_sig(L.harness)
+    # A parser update can discover additional blocks in unchanged archives.
+    # Invalidate the extraction stamp only. The installed shader cache stays append-only.
+    want_tool = [file_sig(L.harness), file_sig(L.shader_tools / "extract_embedded.py")]
     if st.get("tool") != want_tool:
         st.clear()
         st["tool"] = want_tool

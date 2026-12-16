@@ -59,15 +59,18 @@ run writes its own `manifest.tsv`, so two archives sharing a folder lose the fir
 |---|---|---|
 | record payload | zlib | zstd (record version 3); `xbc1_codec.py` picks by the payload's magic |
 | control section | always 0xd8 | its own length at +0x30: 0xd8, 0xe0, 0xf8, 0x108 or 0x170 |
-| layouts | groups (+ `ndsr.pck`) | groups, plus `.wipac` (FirehawkAssetArchive): each program is `[control][code]` back to back |
+| layouts | groups (+ `ndsr.pck`) | HCPS selection tables, nested Firehawk streams, groups and NDSR program offsets |
 
-Measured on 3.0.0: 92,893 records in `bf3.ard`, 17,312 distinct blocks (plus 371 / 465 / 497 / 8,035 from the four
-DLC archives), 23,096 translated programs. The separate add-ons `…3001..3004` carry no NVN2 shaders. Many more
-blocks exist in no archive and only arrive through `NXRT_NVN_DUMP_MISSING`; translate that folder with `--blocks`
-after a run (the setup engine's `play` does it when the game closes). Measured 2026-12-08 after the title screen, a
-save loaded at the City Camp rest spot and its menu: 871 such blocks, of which 6 sit in `main` and 2 match archive
-blocks; the rest are built by the game at run time and are not near-copies of archive blocks. The archives were
-re-extracted to check. After one translation, the same route asks for nothing new. Two compute shaders (a luminance
+On 3.0.0 the updated parser found 21,906 distinct hashes in the 92,893 records of `bf3.ard`.
+The four DLC archives provided 371, 683, 586 and 10,364 respectively, with 28,775 unique hashes
+across the five archives. HCPS selection tables locate code independently of the preceding program's
+padding. Firehawk archives can contain compressed shader groups. NDSR stores code before its control
+table, so treating control padding as forward code produced invalid entries.
+
+The setup checks the extractor stamp alongside the harness stamp. Repeated preparation adds newly
+discovered shaders while retaining earlier entries. Runtime-only blocks still need `NXRT_NVN_DUMP_MISSING`.
+Translate that folder with `--blocks` after a run (the setup engine's `play` does it when the game closes).
+In a private sample, 10 of 1,279 runtime discoveries were absent from both archive inventories. Two compute shaders (a luminance
 histogram, `5f722ce1044057c7` and `be38679c314933f6`) were refused until 2026-12-11 for the instruction `0x59f`: it is
 `SURED`, an atomic add into an image with no result. They translate and pass `spirv-val` now; no test run has shown the
 game dispatching them, so their output has not been compared with anything.
@@ -122,3 +125,18 @@ Nothing in this folder. The preload pack is now `pack.py`; pass `--pack <path>` 
 The three tools here are plain Python with no Windows calls, and the shader harness is .NET 10 with explicit
 `OperatingSystem.IsWindows()` branches, so the whole shader pipeline runs on Linux and macOS as well. Only the
 *runtime* build is Windows-bound today (clang-cl and the MSVC headers).
+
+## Comparing shader inventories
+
+Extract both versions from the same five archives using the same record indexes. Keep each
+version in its own folder, with one subfolder per archive named bf3, bf3_dlc01 through
+bf3_dlc04. Each subfolder must contain the extractor's manifest.tsv. The comparison also
+accepts those manifests named bf3.tsv and bf3_dlcNN.tsv directly under each folder.
+
+    python tools/shader/cache/compare_inventory.py work/ours work/reference --cache xc3/build/boot/shader_cache/spirv --runtime work/missing-xc3/manifest.tsv --details work/private-differences.json
+
+The two optional inputs describe a local cache and a runtime dump. The cache's adjacent
+stage/*/out/results.tsv files can identify translation failures and successful retries.
+A missing file or an archive hash alone does not establish that translation failed.
+The tool deduplicates across archives by the same code SHA-1 prefix used by the runtime.
+The optional private details file must be a new path. Keep it and the manifests out of Git.

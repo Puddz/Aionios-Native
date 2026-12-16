@@ -122,19 +122,125 @@ def ctrl_size(data, off):
     return CONTROL_SIZE
 
 
+def section_groups(data):
+    """HCPS shader selection tables give independent control and code offsets."""
+    base = data.find(b"HCPS")
+    while base >= 0:
+        if base + 48 <= len(data):
+            table, count, _, _, selections, ns, code, nk, controls, nc = struct.unpack_from("<10I", data, base + 8)
+            limit = len(data) - base
+            if (0 < count < 100000 and table + count * 8 <= limit and
+                    selections + ns <= limit and code + nk <= limit and controls + nc <= limit):
+                for i in range(count):
+                    offset = struct.unpack_from("<I", data, base + table + i * 8)[0]
+                    sel = base + selections + offset
+                    if offset + 0x38 > ns or data[sel:sel + 4] != b"SLCT":
+                        continue
+                    co, cs, ko, ks = struct.unpack_from("<4I", data, sel + 0x28)
+                    if co + cs > nc or ko + ks > nk:
+                        continue
+                    c, k = base + controls + co, base + code + ko
+                    end, code_end = c + cs, k + ks
+                    group = []
+                    while c + CONTROL_SIZE <= end and data[c:c + 4] == CONTROL_MAGIC:
+                        stride = ctrl_size(data, c)
+                        size = struct.unpack_from("<I", data, c + 0x44)[0]
+                        if (c + stride > end or struct.unpack_from("<I", data, c + 4)[0] != CONTROL_ID
+                                or not size or k + size > code_end):
+                            break
+                        group.append((c, k, size))
+                        c += stride
+                        k += (size + 255) & ~255
+                    if group:
+                        yield group
+        base = data.find(b"HCPS", base + 4)
+
+
+def firehawk_buffers(data):
+    yield data
+    p = data.find(b"cmp\0")
+    while p >= 0:
+        if p + 16 <= len(data) and data[p + 4:p + 8] in (b"zlib", b"zstd"):
+            packed, unpacked = struct.unpack_from("<II", data, p + 8)
+            if packed and p + 16 + packed <= len(data):
+                try:
+                    nested = decompress(data[p + 16:p + 16 + packed], unpacked)
+                except RuntimeError:
+                    raise
+                except Exception:
+                    # A marker in arbitrary payload bytes need not be a valid stream.
+                    nested = b""
+                if nested and (not unpacked or len(nested) == unpacked):
+                    yield nested
+        p = data.find(b"cmp\0", p + 4)
+
+
+def embedded_groups(data):
+    for group in section_groups(data):
+        yield data, group
+    if not data.startswith(b"ARC\0"):
+        return
+    for buf in firehawk_buffers(data):
+        group = []
+        c = buf.find(CONTROL_MAGIC)
+        while c >= 0:
+            if c + 0xe0 <= len(buf) and struct.unpack_from("<I", buf, c + 4)[0] == CONTROL_ID:
+                size = struct.unpack_from("<I", buf, c + 0x44)[0]
+                a, b = struct.unpack_from("<II", buf, c + 0xd8)
+                delta = (a + b + 7) & ~7
+                if max(0xe0, ctrl_size(buf, c)) <= delta <= 0x2000 and size and c + delta + size <= len(buf):
+                    group.append((c, c + delta, size))
+            c = buf.find(CONTROL_MAGIC, c + 4)
+        if group:
+            yield buf, group
+
+
 def parse_record(data):
     """Return (groups, ndsr_record, ndsr_blocks, entries, programs) for one inflated archive record.
 
     Each entry is (code_bytes, ctrl_bytes, sha1_16, row_str); each program is (vs_u64, fs_u64, gs_u64).
     """
+    groups = 0
+    ndsr_rec = 0
+    ndsr_blk = 0
+    entries = []
+    programs = []
+
+    def build_entry(code_off, size, ctrl_off, buf=data):
+        code = buf[code_off:code_off + size]
+        csz = ctrl_size(buf, ctrl_off)
+        ctrl = buf[ctrl_off:ctrl_off + csz]
+        h = hashlib.sha1(code).hexdigest()[:16]
+        st = struct.unpack_from("<H", ctrl, 0x56)[0]
+        prog_end = struct.unpack_from("<I", ctrl, 0x38)[0]
+        const_size = struct.unpack_from("<I", ctrl, 0x3c)[0]
+        const_off = struct.unpack_from("<I", ctrl, 0x40)[0]
+        row = ("run_%s\t%s\t0x0\t0x%x\t0x0\t0x%x\t0x%x\t0x%x\t0x%x\t0x%x\t%s\tcode_%s.bin\tctrl_%s.bin\n"
+               % (h, STAGE.get(st, "unknown"), size, csz, prog_end, prog_end, const_off, const_size, h, h, h))
+        return st, int(h, 16), (code, ctrl, h, row)
+
+    # Explicit section offsets take precedence over the contiguous-run heuristic.
+    # Adapted from oakosb/xc3-ns2-recomp 52c1a03. Keep variable-size controls.
+    covered = set()
+    for buf, group in embedded_groups(data):
+        items = []
+        for ctrl, pos, size in group:
+            if buf is data:
+                covered.add(ctrl)
+            stage, h, entry = build_entry(pos, size, ctrl, buf)
+            entries.append(entry)
+            items.append((stage, h))
+        groups += 1
+        programs.extend(pair_programs_from_stages(items))
+
     ctrls = []
     j = data.find(CONTROL_MAGIC)
     while j >= 0:
-        if j + ctrl_size(data, j) <= len(data) and struct.unpack_from("<I", data, j + 4)[0] == CONTROL_ID:
+        if j not in covered and j + ctrl_size(data, j) <= len(data) and struct.unpack_from("<I", data, j + 4)[0] == CONTROL_ID:
             ctrls.append(j)
         j = data.find(CONTROL_MAGIC, j + 4)
     if not ctrls:
-        return 0, 0, 0, [], []
+        return groups, ndsr_rec, ndsr_blk, entries, programs
 
     runs, cur = [], [ctrls[0]]
     for c in ctrls[1:]:
@@ -145,25 +251,10 @@ def parse_record(data):
             cur = [c]
     runs.append(cur)
 
-    groups = 0
-    ndsr_rec = 0
-    ndsr_blk = 0
-    entries = []
-    programs = []
-
-    def build_entry(code_off, size, ctrl_off):
-        code = data[code_off:code_off + size]
-        csz = ctrl_size(data, ctrl_off)
-        ctrl = data[ctrl_off:ctrl_off + csz]
-        h = hashlib.sha1(code).hexdigest()[:16]
-        st = struct.unpack_from("<H", ctrl, 0x56)[0]
-        prog_end = struct.unpack_from("<I", ctrl, 0x38)[0]
-        const_size = struct.unpack_from("<I", ctrl, 0x3c)[0]
-        const_off = struct.unpack_from("<I", ctrl, 0x40)[0]
-        row = ("run_%s\t%s\t0x0\t0x%x\t0x0\t0x%x\t0x%x\t0x%x\t0x%x\t0x%x\t%s\tcode_%s.bin\tctrl_%s.bin\n"
-               % (h, STAGE.get(st, "unknown"), size, csz, prog_end, prog_end, const_off, const_size, h, h, h))
-        return st, int(h, 16), (code, ctrl, h, row)
-
+    # NDSR points backwards to its code through the opcode stream below. Treating
+    # table padding as forward code produced 24 bogus XC3 blocks.
+    if data.startswith(NDSR_MAGIC):
+        runs.clear()
     for run in runs:
         end = run[-1] + ctrl_size(data, run[-1])
         # XC3's FirehawkAssetArchive (.wipac) stores each program as [control][code], one after another:
