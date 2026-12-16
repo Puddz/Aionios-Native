@@ -49,8 +49,8 @@ pwsh -File third_party\fefw-recomp\tools\textures\scripts\fetch_third_party.ps1 
 .\tools\run\play.ps1 -Profile xc3dev              # -Headless -Seconds 60 -Shots 1000:7000:250 for a scripted run
 ```
 
-`XC2_ENV` (a script that sets up the toolchain), `XC2_PYTHON`, `XC2_ZIG` and `XC2_PRESS` (scripted button presses,
-e.g. `A@40,A@45`) keep their inherited names. A release is `tools\build\make-package.ps1`; see [docs/BUILD.md](docs/BUILD.md).
+`XC2_ENV` (a script that sets up the toolchain), `XC2_PYTHON`, `XC2_ZIG` and `XC2_PRESS` (scripted buttons and
+sticks, e.g. `A@40,A@45,LSU@50+10,RSR*0.5@52+3`: name, `@` seconds, `+` seconds held; items overlap) keep their inherited names. A release is `tools\build\make-package.ps1`; see [docs/BUILD.md](docs/BUILD.md).
 
 Status: the game boots, loads a save and plays (field, fights, menus) at 60 fps in scripted headless runs; no complete
 playthrough has been verified. The README's Status section says what was checked.

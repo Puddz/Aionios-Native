@@ -1411,11 +1411,15 @@ int main(int argc, char **argv) {
     if (const char* press = std::getenv("XC2_PRESS")) {
         std::shared_ptr<nxrt::hid::ManualInputSource> src = input_src;   // presses land in the live source too
         std::thread([src, spec = std::string(press)] {
-            // A button press at <t> is held 120 ms. A stick deflection (RSU/RSD/RSL/RSR/LSU/...) takes "<t>+<seconds>": held that
-            // long and then centred. Without a window focus nothing can be driven by the keyboard, so this is how a run tilts the
-            // camera on its own (a bug that only shows at a camera angle has to be reproducible in a scripted run).
-            struct Ev { uint64_t at_ms; uint64_t btn; int stick; int32_t x, y; double hold_ms; };
-            std::vector<Ev> evs;
+            // "<name>@<seconds>" or "<name>#<frames of 16 ms>", then "+<seconds held>". A button is held 120 ms unless a
+            // hold is given (ZL@40+2). A stick direction (RSU/RSD/RSL/RSR/LSU/LSD/LSL/LSR) is held 120 ms or its hold and
+            // may carry "*<0..1>" for a partial deflection (LSU*0.5@40+3). Each direction owns one axis and every item
+            // runs on its own clock, so items overlap: LSU@40+10,RSR@42+3 runs forward and turns the camera on the way,
+            // LSU@40+2,LSR@40+2 runs diagonally. Without a window focus nothing can be driven by the keyboard, so this is
+            // how a run moves on its own (checked headless 2026-12-16 on Yzana Plains: camera, running, the main menu's
+            // cursor by d-pad and by stick).
+            struct Act { uint64_t at_ms; uint64_t btn; int stick, axis; int32_t value; bool down; };
+            std::vector<Act> acts;
             size_t i = 0;
             while (i < spec.size()) {
                 size_t j = spec.find_first_of(",; ", i);
@@ -1430,55 +1434,52 @@ int main(int argc, char **argv) {
                 }
                 const size_t at = item.find_first_of("@#");
                 if (at == std::string::npos) continue;
-                const std::string name = item.substr(0, at);
+                std::string name = item.substr(0, at);
+                double scale = 1.0;
+                if (const size_t star = name.find('*'); star != std::string::npos) {
+                    scale = std::clamp(std::atof(name.c_str() + star + 1), 0.0, 1.0);
+                    name.resize(star);
+                }
                 const double when = std::atof(item.c_str() + at + 1);
                 double hold = 0.12;
-                if (const size_t plus = item.find('+', at); plus != std::string::npos) hold = std::atof(item.c_str() + plus + 1);
+                if (const size_t plus = item.find('+', at); plus != std::string::npos) hold = (std::max)(0.0, std::atof(item.c_str() + plus + 1));
                 const uint64_t ms = static_cast<uint64_t>(when * (item[at] == '@' ? 1000.0 : 16.0));
-                uint64_t bit = ~0ull;
-                int stick = -1;
-                int32_t sx = 0, sy = 0;
-                if (name == "RSU") { stick = 1; sy = 32767; }
-                else if (name == "RSD") { stick = 1; sy = -32767; }
-                else if (name == "RSL") { stick = 1; sx = -32767; }
-                else if (name == "RSR") { stick = 1; sx = 32767; }
-                else if (name == "LSU") { stick = 0; sy = 32767; }
-                else if (name == "LSD") { stick = 0; sy = -32767; }
-                else if (name == "LSL") { stick = 0; sx = -32767; }
-                else if (name == "LSR") { stick = 0; sx = 32767; }
-                else if (name == "A") bit = nxrt::hid::btn(nxrt::hid::kBtnA);
-                else if (name == "B") bit = nxrt::hid::btn(nxrt::hid::kBtnB);
-                else if (name == "X") bit = nxrt::hid::btn(nxrt::hid::kBtnX);
-                else if (name == "Y") bit = nxrt::hid::btn(nxrt::hid::kBtnY);
-                else if (name == "PLUS") bit = nxrt::hid::btn(nxrt::hid::kBtnPlus);
-                else if (name == "MINUS") bit = nxrt::hid::btn(nxrt::hid::kBtnMinus);
-                else if (name == "L") bit = nxrt::hid::btn(nxrt::hid::kBtnL);
-                else if (name == "R") bit = nxrt::hid::btn(nxrt::hid::kBtnR);
-                else if (name == "ZL") bit = nxrt::hid::btn(nxrt::hid::kBtnZL);
-                else if (name == "ZR") bit = nxrt::hid::btn(nxrt::hid::kBtnZR);
-                else if (name == "DPD") bit = nxrt::hid::btn(nxrt::hid::kBtnDown);
-                else if (name == "DPU") bit = nxrt::hid::btn(nxrt::hid::kBtnUp);
-                else if (name == "DPL") bit = nxrt::hid::btn(nxrt::hid::kBtnLeft);
-                else if (name == "DPR") bit = nxrt::hid::btn(nxrt::hid::kBtnRight);
-                if (bit != ~0ull) evs.push_back({ms, bit, -1, 0, 0, hold * 1000.0});
-                else if (stick >= 0) evs.push_back({ms, 0, stick, sx, sy, hold * 1000.0});
+                const uint64_t end = ms + static_cast<uint64_t>(hold * 1000.0);
+                const int32_t full = static_cast<int32_t>(std::lround(32767.0 * scale));
+                uint64_t bit = 0;
+                int stick = -1, axis = 0;
+                int32_t v = 0;
+                if (name.size() == 3 && (name[0] == 'R' || name[0] == 'L') && name[1] == 'S' && std::strchr("UDLR", name[2])) {
+                    stick = name[0] == 'R' ? 1 : 0;
+                    axis = (name[2] == 'U' || name[2] == 'D') ? 1 : 0;
+                    v = (name[2] == 'U' || name[2] == 'R') ? full : -full;
+                } else {
+                    for (const route::Bit& b : route::kBits)
+                        if (name == b.name) bit = b.bit;
+                }
+                if (stick < 0 && !bit) {
+                    std::fprintf(stderr, "scripted input: '%s' is not a button or a stick direction, ignored\n", item.c_str());
+                    continue;
+                }
+                acts.push_back({ms, bit, stick, axis, v, true});
+                acts.push_back({end, bit, stick, axis, v, false});
             }
-            std::sort(evs.begin(), evs.end(), [](const Ev& a, const Ev& b) { return a.at_ms < b.at_ms; });
+            std::stable_sort(acts.begin(), acts.end(), [](const Act& a, const Act& b) { return a.at_ms < b.at_ms; });
             const auto start = std::chrono::steady_clock::now();
-            for (const Ev& e : evs) {
+            int32_t pos[2][2] = {{0, 0}, {0, 0}};   // [stick][axis]
+            for (const Act& e : acts) {
                 std::this_thread::sleep_until(start + std::chrono::milliseconds(e.at_ms));
                 if (e.stick < 0) {
-                    src->press(0, e.btn);
-                    std::this_thread::sleep_for(std::chrono::milliseconds(120));
-                    src->release(0, e.btn);
-                    std::fprintf(stderr, "input: pressed button 0x%llx at %llu ms\n", (unsigned long long)e.btn,
-                                 (unsigned long long)e.at_ms);
+                    if (e.down) src->press(0, e.btn);
+                    else src->release(0, e.btn);
+                    if (e.down) std::fprintf(stderr, "input: pressed button 0x%llx at %llu ms\n", (unsigned long long)e.btn, (unsigned long long)e.at_ms);
                 } else {
-                    src->stick(0, e.stick == 1, e.x, e.y);
-                    std::this_thread::sleep_for(std::chrono::milliseconds(static_cast<int>(e.hold_ms)));
-                    src->stick(0, e.stick == 1, 0, 0);
-                    std::fprintf(stderr, "input: %s stick (%d,%d) held %.0f ms at %llu ms\n", e.stick == 1 ? "right" : "left",
-                                 e.x, e.y, e.hold_ms, (unsigned long long)e.at_ms);
+                    // the release only centres the axis if no later item of the same axis has taken it over
+                    if (e.down) pos[e.stick][e.axis] = e.value;
+                    else if (pos[e.stick][e.axis] == e.value) pos[e.stick][e.axis] = 0;
+                    src->stick(0, e.stick == 1, pos[e.stick][0], pos[e.stick][1]);
+                    std::fprintf(stderr, "input: %s stick now (%d,%d) at %llu ms\n", e.stick == 1 ? "right" : "left",
+                                 pos[e.stick][0], pos[e.stick][1], (unsigned long long)e.at_ms);
                 }
             }
         }).detach();

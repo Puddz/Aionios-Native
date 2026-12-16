@@ -14,6 +14,8 @@ settings files (nxrt.ini, controls.ini, launcher.ini) are put back afterwards, w
     --seconds N         how long the game runs (default 40)
     --headless          no window (the runtime renders off screen; window settings then do nothing)
     --press SPEC        XC2_PRESS for the run, e.g. A@40,A@45
+                        (NAME@seconds, +seconds held; sticks LSU/LSD/LSL/LSR/RSU/..., *0..1 for a partial
+                        deflection; items overlap: A@40,LSU@50+10,RSR*0.5@52+3)
     --ini FILE:SEC/KEY=VALUE  a key the launcher does not offer, written straight into nxrt.ini or controls.ini
                         (e.g. controls.ini:fps/in_screenshots=1); repeatable, put back afterwards like the rest
     --env KEY=VALUE     extra environment for the run; repeatable
