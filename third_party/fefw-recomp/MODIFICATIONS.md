@@ -654,3 +654,4 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - In runtime/src/kernel/svc_memory.cpp, MapPhysicalMemory reserves the 64 KiB granules it adds next to each other in runs of up to 2 MiB instead of one by one. Unmapped pages are decommitted at once; a run is released when its last page goes.
 - In runtime/src/mem/write_watch.cpp and write_watch.h, ask Windows for written pages once per reservation (about 2,000 calls a frame before in XC3, 1.2 to 1.5 ms on the submitting thread; 0.3 ms after). The pollers share one query. Arming alias-window pages checks a table of mapped pages instead of walking VirtualQuery. Added a test to runtime/tests/test_svc_memory.cpp.
 - In runtime/src/diag/sampler.cpp, `[prof] sample_offsets = *` gives exact offsets for modules without a symbol map.
+- Regenerated runtime/docs/CONFIG.md for `[xc3] gate_catch_up`.

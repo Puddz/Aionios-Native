@@ -1654,8 +1654,9 @@ int main(int argc, char **argv) {
         if (!lim) return 0;
         const double fps = lim->effective_fps();
         const float own = c->v[0].f[0];
-        // Never shorter than 1/144 s: with the gate at 1/240 s or off, the field load crashed every time (3 of 3 runs, a spatial
-        // query in 0x710100b7e0 reading a node that was not there yet, 43 s into the scripted route); 120 and 144 ran clean.
+        // Never shorter than 1/144 s on average (the catch-up below takes at most a tenth off single frames): with the gate at
+        // 1/240 s or off, the field load crashed every time (3 of 3 runs, a spatial query in 0x710100b7e0 reading a node that was
+        // not there yet, 43 s into the scripted route); 120 and 144 ran clean.
         constexpr double kMaxGameFps = 144.0;
         float t = own;
         if (own > 0 && own <= 1.0f / 59.5f && (fps <= 0 || fps > 60.5))
@@ -1665,7 +1666,22 @@ int main(int argc, char **argv) {
             logged = t;
             NXLOG_I("xc3", "frame gate: the game's own wait %.2f ms, used %.2f ms (limiter %.1f fps)", own * 1e3, t * 1e3, fps);
         }
-        c->v[0].f[0] = t;
+        // The game starts this wait again after every frame, so a frame that is 0.3 ms late moves all later ones: work of 6.2 ms on
+        // average but sometimes 7.2 never reached 144. Above 60 fps the next waits are shorter by what was lost, each by a tenth at
+        // most and 1.5 ms in all, so the average stays at the limit. A frame over 3 ms late (a load, a hitch) is not made up.
+        float use = t;
+        static const bool catch_up = nxrt::config_get_bool("xc3", "gate_catch_up", true);
+        if (catch_up && t > 0 && t < own) {
+            static float lost = 0;
+            constexpr float kGate = 0.997f;   // the game's own factor, applied to v0 right after this hook
+            use = t - lost < t * 0.9f ? t * 0.9f : t - lost;
+            const float spent = c->v[8].f[0];
+            if (spent > use * kGate) {        // the wait ends with this turn
+                const float late = spent - t * kGate;
+                lost = late > 0.003f ? 0.0f : std::clamp(lost + late, 0.0f, 0.0015f);
+            }
+        }
+        c->v[0].f[0] = use;
         // The game's own frame rate (main+0x1b089a0, 30 or 60, set once at start by 0x7100013260 and read through
         // 0x710143d4e0 in about 110 places). The world moves by the clock, but the screen layouts and other per-frame
         // animation step by 30 / this value a frame: with the gate lifted to 120 the objective marker's pulse took 58
