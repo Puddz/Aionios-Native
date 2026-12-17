@@ -998,8 +998,8 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
         static constexpr const char* kDenseZh[] = {"默认", "1.25 倍", "1.5 倍", "2 倍"};
         static constexpr const char* kDenseEn[] = {"Default", "1.25x", "1.5x", "2x"};
         card_ini_choice(p, "grass_dense", "浓密草地显示距离", "Dense grass distance",
-                        "浓密的草地离镜头多远仍会出现（游戏原本为 50 米）。此项会降低帧率：测试中 1.5 倍仍为 60 帧，2 倍约 40 帧。修改后实时生效。",
-                        "How far from the camera the thick carpet of grass is planted (50 m in the game). This costs frame rate: in testing 1.5x kept 60 fps and 2x dropped to about 40. Applies live.",
+                        "浓密的草地离镜头多远仍会出现（游戏原本为 50 米）。此项会降低帧率：测试中 1.5 倍仍为 60 帧，2 倍约 40 帧。调低实时生效，调高在读取存档后生效。",
+                        "How far from the camera the thick carpet of grass is planted (50 m in the game). This costs frame rate: in testing 1.5x kept 60 fps and 2x dropped to about 40. A lower choice applies live, a higher one after loading a save.",
                         "xc3", "grass_dense_distance", "1", kDense, kDenseZh, kDenseEn, 4, false);
         card_ini_choice(p, "field_model_distance", "原野模型显示距离", "Field model draw distance",
                         "让原野上的部分模型（如伊扎纳平原的机甲）在更远处出现。数值越高越耗性能。不会改变所有敌人或地形的显示距离。修改后实时生效。",

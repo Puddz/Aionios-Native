@@ -655,3 +655,4 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - In runtime/src/mem/write_watch.cpp and write_watch.h, ask Windows for written pages once per reservation (about 2,000 calls a frame before in XC3, 1.2 to 1.5 ms on the submitting thread; 0.3 ms after). The pollers share one query. Arming alias-window pages checks a table of mapped pages instead of walking VirtualQuery. Added a test to runtime/tests/test_svc_memory.cpp.
 - In runtime/src/diag/sampler.cpp, `[prof] sample_offsets = *` gives exact offsets for modules without a symbol map.
 - Regenerated runtime/docs/CONFIG.md for `[xc3] gate_catch_up`.
+- In runtime/src/gfx/play/play_ui.cpp, the Dense grass distance card says a lower choice applies live and a higher one after loading a save (the grass cell pool is made larger then). Regenerated runtime/docs/CONFIG.md for `[xc3] grass_dense_distance`.

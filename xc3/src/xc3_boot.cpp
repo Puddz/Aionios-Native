@@ -1798,12 +1798,61 @@ int main(int argc, char **argv) {
     // cells are 5 m. The routine walks every cell of the square each frame on the game's main thread, so the cost
     // grows with the square of the range: measured in Everblight Plain, 60 fps to 75 m (1.5), 42 fps at 100 m (2),
     // 30 fps at 150 m. That is why this is its own setting and stops at 2.
+    //
+    // Every layer's cells come from one pool, made by 0x71010603a0 when grass is first planted and again when a save is loaded: a
+    // 2.75 MiB block at the start of a 3.0 MiB allocation, on a free list at +0x128. At the game's ranges it is three
+    // quarters full in Millick Meadows, so at 2 it ran dry and the cells ahead of the party were never planted while
+    // the ones behind kept theirs. When the pool is made, the allocation grows by the square of the setting and the
+    // extra memory goes on the free list as a second block (blocks are linked by pointers, never by address, and the
+    // allocation is freed whole, so nothing else changes). The range is never scaled past what the pool holds: a
+    // higher value picked in the F1 menu after the pool was made shows from the next time it is made (loading a save).
+    static std::atomic<float> s_dense_room{1.0f};   // the multiplier the pool was made for
+    {
+        static uint32_t s_extra = 0;
+        nxrt::hook_add_mid(g_main_base + 0x1060df8, [](Ctx* c, uint64_t, void*) -> int {   // w1 = the allocation's size
+            s_extra = 0;
+            double g = nxrt::config_get_double("xc3", "grass_dense_distance", 1.0);
+            const double mul = g >= 1 ? (g > 2 ? 2 : g) : 1;
+            if (static_cast<uint32_t>(c->x[1]) != 0x2f5a20u || mul <= 1.0) {
+                s_dense_room.store(1.0f);
+                return 0;
+            }
+            s_extra = static_cast<uint32_t>(0x2c0000 * (mul * mul - 1.0)) & ~0xfffu;
+            c->x[1] = 0x2f5a20u + s_extra;
+            return 0;
+        });
+        nxrt::hook_add_mid(g_main_base + 0x1060e8c, [](Ctx* c, uint64_t, void*) -> int {   // the pool's first block is set
+            if (!s_extra) return 0;
+            const uint64_t pool = c->x[19];
+            uint64_t base, first;
+            std::memcpy(&base, reinterpret_cast<const void*>(c->x[20] + 0xb8), 8);
+            std::memcpy(&first, reinterpret_cast<const void*>(pool + 0x128), 8);
+            const uint64_t extra = base + 0x2f5a20u;
+            std::memset(reinterpret_cast<void*>(extra), 0, 0x58);
+            std::memcpy(reinterpret_cast<void*>(extra + 0x1c), &s_extra, 4);
+            std::memcpy(reinterpret_cast<void*>(extra + 0x30), &first, 8);   // after the first block on the free list
+            std::memcpy(reinterpret_cast<void*>(first + 0x28), &extra, 8);
+            std::memcpy(reinterpret_cast<void*>(pool + 0x130), &extra, 8);   // the list's last block
+            const float room = std::sqrt(static_cast<float>(0x2c0000u + s_extra) / 0x2c0000u);
+            s_dense_room.store(room);
+            NXLOG_I("xc3", "dense grass distance: grass cell pool made %.2f MiB (the game's 2.75), room for x%.2f", (0x2c0000u + s_extra) / 1048576.0, room);
+            s_extra = 0;
+            return 0;
+        });
+    }
     {
         static std::atomic<float> s_dense{1.0f};
         static std::atomic<int64_t> s_dense_next{0};
         nxrt::hook_add_mid(g_main_base + 0x1022dd8, [](Ctx* c, uint64_t, void*) -> int {
             if (static_cast<uint32_t>(c->x[12]) != 5) return 0;
-            const float mul = live_mul("grass_dense_distance", "dense grass", s_dense, s_dense_next, 2.0f);
+            float mul = live_mul("grass_dense_distance", "dense grass", s_dense, s_dense_next, 2.0f);
+            const float room = s_dense_room.load(std::memory_order_relaxed);
+            if (mul > room) {
+                static std::atomic<bool> said{false};
+                if (!said.exchange(true))
+                    NXLOG_I("xc3", "dense grass distance: x%.2f asked for, the grass cell pool holds x%.2f: the rest applies after loading a save", mul, room);
+                mul = room;
+            }
             if (mul <= 1.0f) return 0;
             const float own = c->v[8].f[0];
             if (own > 0.0f && own < 500.0f) c->v[8].f[0] = own * mul;

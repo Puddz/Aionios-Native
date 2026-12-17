@@ -35,6 +35,10 @@ entryhook 7101022160   # grass cells in range, layers of kind 1 and 2 (s0 = rang
 entryhook 7101022d00   # the same for layers of kind 3 (the ones in mode 0 replace s0 with a fixed 50 m)
 entryhook 7101023840   # the same for dense layers with a range of 40 m or more
 midhook 7101022dd8     # kind 3: the range is settled in s8 and the cell size in w12 (5 m = mode 0, the dense cover's fixed 50 m)
+# Every layer's cells come from one pool, made once by 0x71010603a0 (2.75 MiB at the start of one 3.0 MiB allocation).
+# With grass_dense_distance above 1 xc3_boot.cpp makes the allocation larger and puts the extra on the pool's free list.
+midhook 7101060df8     # grass cell pool: w1 = the allocation's size, before the allocation call
+midhook 7101060e8c     # grass cell pool: the first free block is set up (x19 = the pool, [x20 + 0xb8] = the allocation)
 
 # Field model draw distance. The camera test compares horizontal distance squared with s4. The hook
 # selects the two passes from 0x710056f530 called by 0x7100577b20, leaving other object types alone.

@@ -412,7 +412,7 @@
     },
     {
       "id": "grass_dense_distance", "label": "Dense grass distance", "group": "Display", "in": "main", "key": "xc3/grass_dense_distance", "default": "1",
-      "help": "How far from the camera the thick carpet of grass is planted (50 m in the game). This costs frame rate, because the game works through every patch of it each frame: in testing 1.5x kept 60 fps and 2x dropped to about 40. Changed in the game's F1 menu, it applies straight away.",
+      "help": "How far from the camera the thick carpet of grass is planted (50 m in the game). This costs frame rate, because the game works through every patch of it each frame: in testing 1.5x kept 60 fps and 2x dropped to about 40. Changed in the game's F1 menu, a lower choice applies straight away and a higher one after loading a save.",
       "choices": [
         { "value": "1", "label": "Default" },
         { "value": "1.25", "label": "1.25x" },
