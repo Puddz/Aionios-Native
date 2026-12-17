@@ -197,6 +197,7 @@ $flags = @('-target', 'x86_64-windows-gnu', "-mcpu=$($variants[$Cpu].mcpu)", '-s
            '-fno-threadsafe-statics', '-DNX_INLINE_INDIRECT')
 $queryHeader = Get-Item -LiteralPath (Join-Path $root 'src\xc3_query.h') -ErrorAction Stop
 $vectorHeader = Get-Item -LiteralPath (Join-Path $root 'src\xc3_vector.h') -ErrorAction Stop
+$occlusionHeader = Get-Item -LiteralPath (Join-Path $root 'src\xc3_occlusion.h') -ErrorAction Stop
 $todo = @()
 foreach ($m in $modules) {
     $dir = Join-Path $LiftDir $m
@@ -216,6 +217,10 @@ foreach ($m in $modules) {
             $extra = @('-include', $vectorHeader.FullName)
             if ($vectorHeader.LastWriteTime -gt $changed) { $changed = $vectorHeader.LastWriteTime }
         }
+        if ($m -eq 'main' -and $s.BaseName -eq 'c_0150') {
+            $extra = @('-include', $occlusionHeader.FullName)
+            if ($occlusionHeader.LastWriteTime -gt $changed) { $changed = $occlusionHeader.LastWriteTime }
+        }
         if ($m -eq 'main' -and $s.BaseName -eq 'c_0168') {
             $extra = @('-O3')
             if ($PSCommandPath -and (Get-Item $PSCommandPath).LastWriteTime -gt $changed) {
@@ -224,11 +229,11 @@ foreach ($m in $modules) {
         }
         if ((Test-Path $o) -and ((Get-Item $o).LastWriteTime -gt $changed)) { continue }
         $src = $s.FullName
-        if ($m -eq 'main' -and $s.BaseName -eq 'c_014d') {
+        if ($m -eq 'main' -and $s.BaseName -in 'c_014d', 'c_0150') {
             $src = Join-Path $od $s.Name
             $py = if ($env:XC2_PYTHON) { $env:XC2_PYTHON } else { 'python' }
-            & $py -B -c 'import sys; sys.path.insert(0,sys.argv[1]); from pathlib import Path; from xc3_setup import plane_source; plane_source(Path(sys.argv[2]),Path(sys.argv[3]))' (Join-Path $repo 'tools/setup') $s.FullName $src
-            if ($LASTEXITCODE) { throw 'could not prepare the visibility tests' }
+            & $py -B -c 'import sys; sys.path.insert(0,sys.argv[1]); from pathlib import Path; from xc3_setup import unit_source; unit_source(sys.argv[4],Path(sys.argv[2]),Path(sys.argv[3]))' (Join-Path $repo 'tools/setup') $s.FullName $src "$m/$($s.BaseName)"
+            if ($LASTEXITCODE) { throw "could not prepare $m/$($s.BaseName)" }
         }
         $todo += [pscustomobject]@{ Src = $src; Obj = $o; Dir = $dir; Extra = $extra }
     }

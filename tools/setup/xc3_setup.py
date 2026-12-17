@@ -518,7 +518,14 @@ OBJ_MANIFEST = "sources.json"      # in cache/build/obj: which source bytes each
 UNIT_FLAGS = {
     "main/c_016c": ["-O3", "-include", "xc3_query.h"],
     "main/c_014d": ["-include", "xc3_vector.h"],
+    "main/c_0150": ["-include", "xc3_occlusion.h"],
     "main/c_0168": ["-O3"],  # recursive visibility traversal
+}
+# Calls in the 3.0.0 lift replaced by the header's version, which gets the lifted function as its fallback:
+# (the guest return address before the call, the function, the replacement).
+UNIT_CALLS = {
+    "main/c_014d": [("7100fa03b8", "f_7100f9fff0", "xc3_planes"), ("7100fa05b8", "f_7100f9fff0", "xc3_planes")],
+    "main/c_0150": [("7100fc7790", "f_7100fc77a0", "xc3_sightline")],
 }
 
 
@@ -529,21 +536,25 @@ def unit_flags(L, source):
     return flags or []
 
 
-def plane_code(data):
-    """Specialise only the two stack-based visibility calls in the 3.0.0 lift.
+def unit_code(rel, data):
+    """Specialise only the calls listed for a unit of the 3.0.0 lift.
 
     Both build paths compile a private copy beside the object. Leave other
     callers and the original lift intact. An unfamiliar lift runs unchanged.
     """
-    calls = [b"0x7100fa" + lr + b"ULL; f_7100f9fff0(c);" for lr in (b"03b8", b"05b8")]
-    if all(data.count(call) == 1 for call in calls):
-        for call in calls:
-            data = data.replace(call, call.replace(b"f_7100f9fff0(c)", b"xc3_planes(c, f_7100f9fff0)"))
+    calls = [(b"0x%s" % lr.encode() + b"ULL; %s(c);" % fn.encode(), fn.encode(), to.encode())
+             for lr, fn, to in UNIT_CALLS.get(rel, [])]
+    if all(data.count(call) == 1 for call, _, _ in calls):
+        for call, fn, to in calls:
+            data = data.replace(call, call.replace(fn + b"(c)", to + b"(c, " + fn + b")"))
     return data
 
 
-def plane_source(source, output):
-    output.write_bytes(plane_code(source.read_bytes()))
+def unit_source(rel, source, output):
+    """The file to compile for a unit: the lifted source, or a copy at `output` with its calls replaced."""
+    if rel not in UNIT_CALLS:
+        return source
+    output.write_bytes(unit_code(rel, source.read_bytes()))
     return output
 
 
@@ -561,7 +572,7 @@ def source_hashes(L):
             h.update(extra)
             rel = "%s/%s" % (d.name, s.stem)
             data = s.read_bytes()
-            h.update(plane_code(data) if rel == "main/c_014d" else data)
+            h.update(unit_code(rel, data))
             if rel in UNIT_FLAGS:
                 flags = UNIT_FLAGS[rel]
                 h.update("\0".join(flags).encode())
@@ -687,7 +698,7 @@ def stage_compile(L, r, state, jobs):
     def one(item):
         s, o = item
         o.parent.mkdir(parents=True, exist_ok=True)
-        src = plane_source(s, o.with_suffix(".cpp")) if (s.parent.name, s.stem) == ("main", "c_014d") else s
+        src = unit_source("%s/%s" % (s.parent.name, s.stem), s, o.with_suffix(".cpp"))
         p = subprocess.run([str(L.zig), "c++"] + flags + unit_flags(L, s) + [
                             "-I" + str(L.include), "-I" + str(s.parent), "-c", str(src),
                             "-o" + str(o)], capture_output=True, text=True, errors="replace", env=env,

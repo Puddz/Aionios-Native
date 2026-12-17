@@ -13,6 +13,7 @@ class QueryBuildTests(unittest.TestCase):
     def test_scoped_rebuild(self):
         self.check_unit("c_016c", "xc3_query.h", ["-O3"])
         self.check_unit("c_014d", "xc3_vector.h", [])
+        self.check_unit("c_0150", "xc3_occlusion.h", [])
 
     def test_traversal_flags(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -32,10 +33,16 @@ class QueryBuildTests(unittest.TestCase):
             for lines, count in [(calls, 2), (calls[1:], 0), (calls + calls, 0)]:
                 text = "\n".join(lines)
                 source.write_text(text)
-                setup.plane_source(source, output)
+                setup.unit_source("main/c_014d", source, output)
                 self.assertEqual(source.read_text(), text)
                 self.assertEqual(output.read_text().count("xc3_planes("), count)
                 self.assertIn(calls[-1], output.read_text())
+
+    def test_sightline_call(self):
+        call = b"c->x[30] = 0x7100fc7790ULL; f_7100fc77a0(c);"
+        want = b"c->x[30] = 0x7100fc7790ULL; xc3_sightline(c, f_7100fc77a0);"
+        self.assertEqual(setup.unit_code("main/c_0150", call), want)
+        self.assertEqual(setup.unit_code("main/c_0151", call), call)
 
     def check_unit(self, unit, filename, flags_prefix):
         with tempfile.TemporaryDirectory() as tmp:
