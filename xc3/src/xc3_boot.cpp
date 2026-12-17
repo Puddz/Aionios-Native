@@ -49,6 +49,7 @@
 #include "nxrt/platform.h"
 #include "nxrt/play.h"
 #include "xc3_prompts.h"
+#include "xc3_title.h"
 #include "xc3_touch.h"
 
 #include <memory>
@@ -1647,6 +1648,7 @@ int main(int argc, char **argv) {
             last_prompt_frame = presented;
             nxrt::play::external_selftest_tick();
             xc3::prompts::tick();
+            xc3::title::tick();
         }
         nxrt::FrameLimiter* lim = g_fast_frames ? nxrt::play::limiter() : nullptr;
         if (!lim) return 0;
