@@ -1,84 +1,82 @@
-<div align="center">
+> [!WARNING]
+> **AI is used heavily in this project.** I use AI tools to write code, investigate bugs, run tests and draft
+> documentation. Mistakes can slip through. Please back up your saves before trying a new build.
 
-# Aionios Native — Xenoblade Chronicles 3 · Nintendo Switch 2 Edition
+# Aionios Native
 
-**Ahead-of-Time (Static) Recompilation for Windows x86-64 · Native Vulkan Renderer**
+A native Windows port of *Xenoblade Chronicles 3 – Nintendo Switch 2 Edition*. Your PC translates the game's
+ARM64 code to C++ ahead of time, compiles it for x86-64 and renders the game's graphics through Vulkan.
 
-[![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg?style=flat-square)](LICENSE)
-
-</div>
-
----
-
-*Xenoblade Chronicles 3 – Nintendo Switch 2 Edition*, recompiled to run natively on Windows through Vulkan. **It is
-not an emulator:** the game's ARM64 program is translated to C++ ahead of time, compiled for your PC, and linked
-against a runtime that stands in for the Switch's system software and replays its NVN graphics commands on Vulkan.
+**[Download the latest Windows release](https://github.com/Puddz/Aionios-Native/releases/latest)** ·
+[Quickstart](docs/QUICKSTART.md) · [Settings](docs/SETTINGS.md) ·
+[Troubleshooting](docs/TROUBLESHOOTING.md) · [Report a bug](docs/BUG-REPORTS.md)
 
 > [!IMPORTANT]
-> **This repository and its releases contain no game code, game assets or keys, and nothing here decrypts anything.**
-> You need your own copy of the game. The playable program and the shader cache are built on your own PC from that
-> copy and are never distributed.
+> **Bring your own copy of the game.** The repository and releases contain no game code, assets or keys.
+> The tools do not decrypt anything. Your PC builds the playable program and shader cache from your own dump.
+
+## How far have I played?
+
+I've made it to **Chapter 2** without any trouble so far. The playthrough is going slowly because I keep
+stopping to add things and fix things. At this rate, the feature list might get to Chapter 3 before I do.
+
+I haven't verified a full playthrough yet. If you hit a problem, press **F8** to capture the moment, then use
+**Bug report** in the launcher. [Check what the report contains](docs/BUG-REPORTS.md) before sharing it,
+especially your saves and screenshots.
 
 ## How to play
 
-**You need**
+| What you need | Details |
+|---|---|
+| Game | Version **3.0.0** of the Nintendo Switch 2 Edition as one `.nup` file, including the add-on content that holds most of the game data |
+| System | Windows 10 or 11 (64-bit), a Vulkan 1.3 graphics card and current drivers |
+| Memory and storage | 16 GB of RAM (24 GB or more recommended) and about 45 GB of free disk space |
+| First build | Internet access to download the Zig compiler from ziglang.org (about 100 MB) |
 
-- your own copy of *Xenoblade Chronicles 3 – Nintendo Switch 2 Edition*, version **3.0.0**, as one `.nup` file
-  (the dump includes the add-on content, which holds most of the game's data; about 32 GB);
-- Windows 10 or 11 (64-bit), a graphics card with Vulkan 1.3 and current drivers, 16 GB of RAM (24 GB or more is
-  better), and about 45 GB of free disk space;
-- an internet connection for the first build: it downloads the Zig compiler the game is compiled with (about
-  100 MB, from ziglang.org).
+1. Download `Aionios-Native-v<version>-Windows-x64.zip` from the [releases page](https://github.com/Puddz/Aionios-Native/releases/latest)
+   and extract it to a folder with enough free space.
+2. Run `Aionios.exe`, choose your `.nup` and press **Build**. The first build unpacks about 32 GB, compiles the game
+   and translates roughly 29,000 shaders. If you close the launcher, **Build** resumes where it stopped.
+3. Press **Play**. Press **F1** in game to adjust the display, graphics and controls.
 
-**Steps**
+Using [RecompLauncher](https://github.com/elripalda/RecompLauncher)? Add the game, pick your `.nup` when prompted
+and press **Play**. It runs the same setup.
 
-1. Download `Aionios-Native-v<version>-Windows-x64.zip` from the releases and unpack it where the 45 GB are free.
-2. Run `Aionios.exe`, choose your `.nup` and press **Build**. The first build unpacks the game, translates and
-   compiles it with the bundled compiler and translates about 23,000 shaders. This is the long part; if you close
-   it, the next Build continues where it stopped.
-3. Press **Play**. In game, **F1** opens the overlay (window size, HDR, controls).
-
-With [RecompLauncher](https://github.com/elripalda/RecompLauncher), add the game, pick your `.nup` when asked and
-press Play: it runs the same setup for you.
-
-The first minutes in a new area can stutter while the game meets shaders it builds at run time. They are translated
-in the background while you play (what they draw appears about a second later) and kept, so the next session is smooth. Saves are in `recompdata\save`, logs in `recompdata\logs`. More:
-[`tools/build/PACKAGE-README.txt`](tools/build/PACKAGE-README.txt) and [docs/SETTINGS.md](docs/SETTINGS.md).
-
-## Status
-
-A test build. What has been checked, mostly by scripted runs that press buttons, take screenshots and read the log:
-
-- The game boots, plays its title film, reaches the title screen and loads a save.
-- The field and the pause menu draw the same at 1920 x 1080, 2560 x 1440 and 3840 x 2160.
-- Fights run: the Heroes' Vault's missions, which are fights from start to result screen, were played by script.
-- 60 fps is the baseline; higher frame rates are an option, with animation speed kept right.
-- About eleven hours of scripted play in the Heroes' Vault ran without a crash.
-
-What has not been checked: **nobody has verified a complete playthrough**, so expect problems in places the tests
-never reached. Two of the game's compute shaders cannot be translated yet. Bug reports are welcome: the launcher's
-**Make a bug report** button collects what is needed into one zip.
+Your saves live in `recompdata\save` and logs in `recompdata\logs`. When updating, extract the new release over
+the existing install. The next launch rebuilds what changed. See the [package guide](tools/build/PACKAGE-README.txt)
+for more details.
 
 ## Features
 
-- **Launcher** (`Aionios.exe`): builds the game from your `.nup`, then starts it. One screen for setup, settings,
-  saves, mods and bug reports.
-- **Display:** window mode and monitor, resolution up to 4K, frame-rate limit above 60 fps, field of view,
-  16:10, 21:9 and 32:9 with the HUD kept in shape, HDR, V-sync.
-- **Graphics:** render quality, the game's own upscaler or NVIDIA DLSS/DLAA with optional frame generation
-  (NVIDIA's files are downloaded on request from NVIDIA's own release, never shipped here), texture filtering,
-  low-latency mode.
-- **Audio and controller:** volume, output device and speaker layout; rumble, dead zones and Nintendo or Xbox
-  button layout. Switch, Xbox and PlayStation icons can follow the active controller.
-  HD Rumble through [RenHDrum](https://github.com/trzz1214/RenHDrum) on the controllers it supports
-  (DualSense, Switch Pro, Xbox and others); nobody has checked it by feel on a real controller yet.
-- **Saves and mods:** import a save from your Switch; mods are folders in `recompdata\mods`, laid over the game's
-  files.
-- **Heroes' Vault (standalone):** the Switch 2 Edition's mission mode started on its own, with a separate save that
-  never touches the main game. It is hidden until you switch it on in the launcher's advanced settings, and no
-  person has play-tested it yet. See [docs/HEROES_VAULT.md](docs/HEROES_VAULT.md).
+### Display and graphics
 
-Every setting is listed in [docs/SETTINGS.md](docs/SETTINGS.md).
+- Choose a monitor, window mode, resolution up to 4K, field of view, HDR, V-sync and frame limits above 60 FPS.
+- Play at **16:9, 16:10, 21:9 or 32:9**. Keep the HUD and menus centred at their original proportions or stretch them.
+- Choose the built-in temporal upscaler or NVIDIA DLSS/DLAA. On RTX 40-series and newer cards, enable frame
+  generation full-time or only when needed. The launcher downloads NVIDIA's files on request.
+- Adjust texture filtering, low latency and how far away grass, field models and pickups appear.
+- Setup packs translated shaders for faster loading. New areas can still stutter as the game creates additional
+  shaders. The port translates and caches them in the background.
+
+### Controls and audio
+
+- Choose Nintendo or Xbox button layouts independently of the icons. **Auto** follows the active controller,
+  or you can switch between Switch, Xbox and PlayStation icons during play.
+- Configure key bindings, stick dead zones, rumble strength and HD Rumble on supported controllers.
+- Select an audio device, speaker layout and volume.
+
+### Launcher, saves and mods
+
+- Import Switch saves, keep automatic save backups and manage file replacement mods in `recompdata\mods`.
+- Enable [Heroes' Vault](docs/HEROES_VAULT.md) in the launcher's advanced settings to start missions directly
+  with a separate save.
+- Install [Iris](docs/SETTINGS.md#optional-iris-combat-meter) separately for combat analytics. With Iris enabled,
+  **F2** opens history and settings and **F3** toggles the meter. Standalone Heroes' Vault sessions disable Iris.
+- Look for **Aionios Native Edition** on the English title screen. The port changes the banner at runtime
+  without editing your game files.
+
+See [Settings](docs/SETTINGS.md) for the full list and [Renderer validation](docs/RENDERER-VALIDATION.md)
+for test results and known limitations.
 
 ## Target program
 
@@ -103,24 +101,38 @@ The full build and the release package: [docs/BUILD.md](docs/BUILD.md).
 
 ## Repository layout
 
-| Path | Description |
+| Path | What's inside |
 |---|---|
-| [`xc3/`](xc3/README.md) | Game-specific code: boot code (`src/`), hook sites (`sites/`), lift configuration (`recomp/`), the DLL build (`release/`) |
-| [`launcher/`](launcher/README.md) | `Aionios.exe`, the Windows launcher (`.nup` import, build, play), and `recomplauncher.json` |
-| [`third_party/fefw-recomp/`](third_party/fefw-recomp/MODIFICATIONS.md) | Switch OS and NVN → Vulkan runtime (changes listed in `MODIFICATIONS.md`) |
-| [`tools/`](tools/README.md) | Build, run, shader, setup and CI tooling |
-| [`config/`](config/) | Runtime settings table (`keys.tsv`), install template (`nxrt.ini.in`), dev run profiles |
-| [`docs/`](docs/) | Build, environment, architecture and troubleshooting notes |
+| [`xc3/`](xc3/README.md) | Game boot code, title screen, controller icons, combat plug-in host, Heroes' Vault, hook sites and recompilation settings |
+| [`launcher/`](launcher/README.md) | Tauri Windows launcher, settings and RecompLauncher manifest |
+| [`config/`](config/) | Runtime settings, installation template and development profiles |
+| [`tools/`](tools/README.md) | Build, setup, launch, modding and analysis tools |
+| [`tools/shader/cache/`](tools/shader/cache/README.md) | Shader extraction, translation, packing and inventory comparison |
+| [`tools/tests/`](tools/tests/) | Regression tests, gameplay scripts and renderer benchmarks |
+| [`third_party/fefw-recomp/`](third_party/fefw-recomp/MODIFICATIONS.md) | Switch services, Vulkan renderer, shader translator and local changes |
+| [`docs/`](docs/) | [Architecture](docs/ARCHITECTURE.md), build guides, settings, tests and troubleshooting |
+| [`licenses/`](licenses/) | Third-party licence texts |
 
-## Credits and legal notice
+## Credits
 
-* Forked from **[weile10000/xc2-ns2-recomp](https://github.com/weile10000/xc2-ns2-recomp)** (GPL-3.0), the XC2 Switch 2 Edition recomp. See [xc3/PROVENANCE.md](xc3/PROVENANCE.md).
-* **[nxrecomp](https://github.com/drakolordx7/nxrecomp)** — static ARM64 → C++ recompiler
-* `Goldoire/fefw-recomp` *(upstream removed)* — the Switch runtime and NVN/NVN2 Vulkan replay, vendored at [`third_party/fefw-recomp/`](third_party/fefw-recomp/MODIFICATIONS.md)
-* **Ryujinx** (MIT) — the Maxwell shader translator behind `spirv_harness`
-* **[RenHDrum](https://github.com/trzz1214/RenHDrum)** (Three-Dola, MIT OR Apache-2.0) — HD Rumble on real controllers
-* **[seedds/nxnative](https://github.com/seedds/nxnative)** — the Opus HLE path and the XC3 NS2 profile used as a reference
-* Vendored libraries: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+**Puddz** maintains Aionios Native. Thanks to everyone who tests builds, reports problems and shares fixes.
+
+| Project or contributor | Contribution |
+|---|---|
+| [weile10000/xc2-ns2-recomp](https://github.com/weile10000/xc2-ns2-recomp) | This port began as a fork of the XC2 project (GPL-3.0-or-later) and uses its boot code and build tools |
+| [drakolordx7/nxrecomp](https://github.com/drakolordx7/nxrecomp) | Static ARM64 to C++ recompiler |
+| `Goldoire/fefw-recomp` | Switch runtime and NVN/NVN2 to Vulkan renderer, preserved through the XC2 fork after the upstream repository was removed |
+| [oakosb/xc3-ns2-recomp](https://github.com/oakosb/xc3-ns2-recomp) | Reference and adapted work on transform feedback, shader extraction and translation, volume rendering, controller icons and display support |
+| KazimeirzOdnowiciel | Particle shader fix shared through [MorpheusCode117/xc3-ns2-recomp](https://github.com/MorpheusCode117/xc3-ns2-recomp) and oakosb's fork |
+| Ryujinx (MIT) | Maxwell shader translator used by `spirv_harness` |
+| [seedds/nxnative](https://github.com/seedds/nxnative) | Opus audio decoding and the XC3 Switch 2 profile used as a reference |
+| [Three-Dola / RenHDrum](https://github.com/trzz1214/RenHDrum) | HD Rumble support (MIT or Apache-2.0) |
+| [elripalda/RecompLauncher](https://github.com/elripalda/RecompLauncher) | Alternative launcher and setup integration |
+
+See [project provenance](xc3/PROVENANCE.md), [runtime modifications](third_party/fefw-recomp/MODIFICATIONS.md)
+and [third-party notices](THIRD_PARTY_NOTICES.md) for individual licences and attribution.
+
+## Licence and legal notice
 
 **Licence:** GPL-3.0-or-later ([LICENSE](LICENSE)). No licence here grants any rights to Nintendo's game code or assets.
 
