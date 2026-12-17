@@ -61,6 +61,7 @@
 
 void xc3_vault_config();                       // xc3_vault.cpp: [xc3] vault, before the game starts
 void xc3_vault_install(uint64_t main_base);   // xc3_vault.cpp
+void xc3_grass_install(uint64_t main_base);   // xc3_grass.cpp
 #include <vector>
 
 #include "xc3ns2/xc3ns2_game.h"
@@ -1632,6 +1633,7 @@ int main(int argc, char **argv) {
     }
 
     xc3_vault_install(main_base);   // [xc3] vault: the standalone Heroes' Vault (xc3_vault.cpp)
+    xc3_grass_install(main_base);   // [xc3] grass_native: the grass instance build in native code (xc3_grass.cpp)
 
     // The frame-rate gate (xc3/sites/sites-main.txt). XC3 ends each frame in 0x7101443300, spinning on a stopwatch until
     // period * vsyncs * 0.997 seconds have passed (period 1/60, vsyncs 1 on Switch 2): its own 60 fps lock, below the
@@ -1795,9 +1797,10 @@ int main(int argc, char **argv) {
     // Dense grass distance: [xc3] grass_dense_distance, 1..2 (default 1). The thick carpet of grass is a layer of kind 3
     // in mode 0: 0x7101022d00 throws the range it was handed away and plants it within a fixed 50 m, in 5 m cells. At
     // 0x7101022dd8 the range is settled in s8 and the cell size in w12 for all three modes; this scales s8 when the
-    // cells are 5 m. The routine walks every cell of the square each frame on the game's main thread, so the cost
-    // grows with the square of the range: measured in Everblight Plain, 60 fps to 75 m (1.5), 42 fps at 100 m (2),
-    // 30 fps at 150 m. That is why this is its own setting and stops at 2.
+    // cells are 5 m. The cost grows with the square of the range, and most of it was not this routine but the instance
+    // build that rewrites every planted plant's record each frame (0x7101029620): unlocked in Millick Meadows, 140 fps
+    // at 1 and about 90 at 2 with the game's code; since v0.1.60 that build is native (xc3_grass.cpp) and 2 holds 144.
+    // The setting still stops at 2 (the cell pool below, and the planting walk itself, grow with the square too).
     //
     // Every layer's cells come from one pool, made by 0x71010603a0 when grass is first planted and again when a save is loaded: a
     // 2.75 MiB block at the start of a 3.0 MiB allocation, on a free list at +0x128. At the game's ranges it is three

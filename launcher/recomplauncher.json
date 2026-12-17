@@ -853,7 +853,7 @@
     {
       "id": "grass_dense_distance",
       "label": "Dense grass distance",
-      "help": "How far from the camera the thick carpet of grass is planted (50 m in the game). This costs frame rate, because the game works through every patch of it each frame: in testing 1.5x kept 60 fps and 2x dropped to about 40. Changed in the game's F1 menu, a lower choice applies straight away and a higher one after loading a save.",
+      "help": "How far from the camera the thick carpet of grass is planted (50 m in the game). The game redoes every plant of it each frame; since v0.1.60 that work runs as native code, and in testing on a fast PC 2x held 144 fps in Millick Meadows (about 90 before). Changed in the game's F1 menu, a lower choice applies straight away and a higher one after loading a save.",
       "in": "main",
       "choices": [
         {

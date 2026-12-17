@@ -656,3 +656,4 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - In runtime/src/diag/sampler.cpp, `[prof] sample_offsets = *` gives exact offsets for modules without a symbol map.
 - Regenerated runtime/docs/CONFIG.md for `[xc3] gate_catch_up`.
 - In runtime/src/gfx/play/play_ui.cpp, the Dense grass distance card says a lower choice applies live and a higher one after loading a save (the grass cell pool is made larger then). Regenerated runtime/docs/CONFIG.md for `[xc3] grass_dense_distance`.
+- In runtime/src/gfx/play/play_ui.cpp, the Dense grass distance card says what it costs since the grass instance build runs as native code. Regenerated runtime/docs/CONFIG.md for `[xc3] grass_native` and `[xc3] grass_dense_distance`.

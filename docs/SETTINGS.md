@@ -29,6 +29,7 @@ range, texture LOD bias, ASTC quality, the two GPU memory switches, the spatial
 sharpener, HDR highlight boost, UI brightness and test patterns, the counter hotkey. Only in the
 launcher: the output device list of this PC, and the launcher's own two options. In neither:
 `[xc3] no_aggro`, a developer switch for test runs (field enemies do not notice the party), set in `nxrt.ini` by hand.
+`[xc3] grass_native`, a developer switch (on by default): `false` runs the game's own grass instance build, `check` runs both and compares them.
 
 What the launcher offers today (`launcher.ini` is the launcher's own file):
 
@@ -57,7 +58,7 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Iris custom blue | `nxrt.ini` | `[xc3] iris_blue` | `224`. Set the blue channel of the custom bar colour. |
 | Field of view | `nxrt.ini` | `[xc3] fov` | `0` (the game's own; 5, 10, 15, 20 degrees wider) |
 | Grass draw distance | `nxrt.ini` | `[xc3] grass_distance` | `1` (the game's own; 1.5, 2, 3, 4 times as far). Changed in the F1 menu, it applies in the running game |
-| Dense grass distance | `nxrt.ini` | `[xc3] grass_dense_distance` | `1` (the game's own 50 m; 1.25, 1.5, 2 times as far). Costs frame rate at 2. Changed in the F1 menu, a lower choice applies in the running game and a higher one after loading a save (the grass cell pool is made larger then) |
+| Dense grass distance | `nxrt.ini` | `[xc3] grass_dense_distance` | `1` (the game's own 50 m; 1.25, 1.5, 2 times as far). Since v0.1.60 the per-frame work on its plants runs as native code (`[xc3] grass_native`); 2 held 144 fps in Millick Meadows on a fast PC. Changed in the F1 menu, a lower choice applies in the running game and a higher one after loading a save (the grass cell pool is made larger then) |
 | Field model draw distance | `nxrt.ini` | `[xc3] field_model_distance` | `1` (original), `1.25`, `1.5` or `2`. Applies live. On Yzana Plains, 2x makes the machines appear within 200 m and disappear beyond 240 m instead of 100 m and 120 m. Other types of enemies and terrain have separate checks. |
 | Pickup draw distance | `nxrt.ini` | `[xc3] pickup_distance` | `1` (the game's own 30 m; 1.5, 2, 3, 4 times as far). Changed in the F1 menu, it applies in the running game |
 | Display aspect | `nxrt.ini` | `[xc3] aspect` | `16:9` (off), `16:10`, `21:9`, `32:9` |

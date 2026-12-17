@@ -39,6 +39,10 @@ midhook 7101022dd8     # kind 3: the range is settled in s8 and the cell size in
 # With grass_dense_distance above 1 xc3_boot.cpp makes the allocation larger and puts the extra on the pool's free list.
 midhook 7101060df8     # grass cell pool: w1 = the allocation's size, before the allocation call
 midhook 7101060e8c     # grass cell pool: the first free block is set up (x19 = the pool, [x20 + 0xb8] = the allocation)
+# The grass instance build (0x7101029620, once per layer a frame on the main thread) runs as native code in xc3_grass.cpp
+# ([xc3] grass_native); the midhook before its return compares the two when that setting is `check`.
+entryhook 7101029620   # grass instance records (x0 self, x1 table, x2 camera, x3 buffer, x4/x5 cell lists, s0)
+midhook 710102a228     # its return, for grass_native = check
 
 # Field model draw distance. The camera test compares horizontal distance squared with s4. The hook
 # selects the two passes from 0x710056f530 called by 0x7100577b20, leaving other object types alone.
