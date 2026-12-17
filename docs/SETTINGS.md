@@ -151,7 +151,7 @@ Starting with v0.1.51 the game includes the combat v1 host. Iris is a separate n
 
 - In Aionios Native, open Mods and choose **Install or update Iris**. Pick the standalone ZIP, then enable **Iris.zip** after building the game.
 - In RecompLauncher, choose the optional Iris ZIP in Easy Setup and run preparation. Enable **Iris combat analytics** under Display. To update manually, use **Open Mods Folder** and replace **Iris.zip** without extracting it. Clear the old Easy Setup selection first so future setup runs do not reinstall it.
-- Restart the game. F2 opens history and settings. F3 toggles the meter. These controls use the same setting as F1 and both launchers.
+- In game, open **F1 > Iris** for the plug-in, meter, history and appearance settings. Restart after enabling the plug-in. F2 opens history and settings. F3 toggles the meter. These controls use the same setting as F1 and both launchers.
 - To remove Iris, disable it, close the game, clear any Easy Setup selection and delete only `recompdata/mods/Iris.zip`. Keep `recompdata/mods/Iris/` for local history. Existing development users can install their standalone ZIP using these steps. Back up saves and history before changing installations.
 
 The combat v1 package contains exactly `mods/Iris/{manifest.json,Iris.dll,README.md,assets/iris.svg}`. Its manifest declares schema 1, ID Iris, platform windows-x64, library Iris.dll, entry IrisOpenV1 and version 1 for combat, canvas and input. The limit is 16 MiB compressed and uncompressed. The host checks the supported game build separately from the port version. Keep v1 entry points, sizes and layouts stable across port releases. Incompatible interfaces need a new version. File replacement mods keep their existing loader and switches.

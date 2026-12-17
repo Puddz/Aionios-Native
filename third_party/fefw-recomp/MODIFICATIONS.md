@@ -650,3 +650,4 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - Regenerated runtime/docs/CONFIG.md for the developer switch `[xc3] no_aggro`.
 - In runtime/src/gfx/nvn/nvn_prewarm.cpp, build recorded stream-out pipelines with a geometry shader ahead again, and guess them for programs with the same shader interfaces, also when the vertex shader is set in a program of its own.
 - In runtime/src/gfx/nvn/nvn_shaders.cpp and nvn_shaders.h, write every shader of the cache to the preload pack, not only those of the order file, so a new area does not open separate files on the game thread. The pack header counts rows without a usable file. Updated runtime/docs/CONFIG.md.
+- Moved the XC3 Iris controls from Display to a dedicated top-level Iris tab in the F1 settings menu.
