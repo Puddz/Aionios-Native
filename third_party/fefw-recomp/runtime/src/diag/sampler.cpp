@@ -150,7 +150,7 @@ std::string frame_name(uint64_t addr, std::unordered_map<uint64_t, std::string>&
         }
     } else if (si.module != "?" && !si.module.empty()) {
         char b[32];
-        std::snprintf(b, sizeof b, "!+0x%llx", static_cast<unsigned long long>(si.offset & ~0xfffull));   // 4 KiB buckets: no symbols for other modules
+        std::snprintf(b, sizeof b, "!+0x%llx", static_cast<unsigned long long>(std::find(offsets.begin(), offsets.end(), "*") != offsets.end() ? si.offset : si.offset & ~0xfffull));   // 4 KiB buckets: no symbols for other modules ("*": exact)
         n = si.module + b;
     } else n = "unknown";
     for (char& c : n)

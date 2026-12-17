@@ -481,6 +481,49 @@ NXTEST(capture_parallel_tracks_each_pool_and_preserves_overlapping_polls) {
     teardown();
 }
 
+// A large map shares host reservations of up to 2 MiB: holes in them, a remap of a hole, the write record across them, and their release.
+NXTEST(map_physical_memory_runs) {
+    namespace ww = nxrt::mem::ww;
+    setup();
+    const uint64_t addr = mem::kAliasBase + 0x4000000 + 3 * kPg, size = 5 * kMiB, npages = size / kPg;
+    CHECK_EQ(svc(0x2C, addr, size).rc, 0u);
+    CHECK(ww::reservation_end(addr) - addr > 64 * 1024);
+    for (uint64_t i = 0; i < npages; ++i) *word_at(addr + i * kPg) = i + 1;
+
+    ww::Region* r = ww::region_create(addr, size);
+    CHECK(ww::region_is_vamm(r));
+    CHECK(ww::arm(r, 0, npages));
+    std::vector<uint64_t> out;
+    ww::capture_poll(r, out);
+    CHECK(out.empty());
+    for (uint64_t i = 0; i < npages; i += 2) *word_at(addr + i * kPg) = i + 1;   // more than one batch of results
+    ww::capture_poll(r, out);
+    CHECK_EQ(out.size(), npages / 2);
+    for (uint64_t i = 0; i < out.size(); ++i) CHECK_EQ(out[i], 2 * i);
+
+    const uint64_t hole = addr + 100 * kPg, hole_size = 700 * kPg;               // across a reservation boundary
+    CHECK_EQ(svc(0x2D, hole, hole_size).rc, 0u);
+    CHECK(!mem::is_mapped(hole, kPg));
+    CHECK(!ww::arm(r, 99, 2));                                                   // a page of the hole cannot be tracked
+    CHECK_EQ(*word_at(hole - kPg), 100ull);
+    CHECK_EQ(*word_at(hole + hole_size), 801ull);
+    CHECK_EQ(svc(0x2C, addr, size).rc, 0u);                                      // fills the hole only
+    CHECK_EQ(*word_at(hole), 0ull);
+    CHECK_EQ(*word_at(hole + hole_size - kPg), 0ull);
+    CHECK_EQ(*word_at(hole - kPg), 100ull);
+    CHECK(ww::arm(r, 0, npages));
+    ww::region_destroy(r);
+
+    CHECK_EQ(svc(0x2D, addr, size / 2).rc, 0u);
+    CHECK_EQ(svc(0x2D, addr + size / 2, size / 2).rc, 0u);
+    for (uint64_t a = addr & ~0xffffull; a < addr + size; a += 0x10000) {
+        MEMORY_BASIC_INFORMATION mi{};
+        VirtualQuery(reinterpret_cast<void*>(a), &mi, sizeof mi);
+        CHECK_EQ(mi.State, static_cast<DWORD>(MEM_FREE));
+    }
+    teardown();
+}
+
 NXTEST(map_physical_memory_errors) {
     setup();
     const uint64_t addr = mem::kAliasBase + 0x40000;

@@ -65,6 +65,14 @@ void release_written(Region* r, uint64_t page);
 // Statistics since the last call (then reset): tracked pages dropped by forget (Map/UnmapPhysicalMemory), reservations capture_poll could
 // not query.
 void capture_stats(uint64_t* forgot_pages, uint64_t* poll_fail);
+// The host reservations behind MapPhysicalMemory. GetWriteWatch answers for one reservation at a time, so the pollers ask here how far the
+// one holding an address reaches. svc_memory.cpp records [addr, addr + size) after reserving it and clears it before releasing it
+// (64 KiB granules of the alias window). Reading takes no lock.
+void set_reservation(uint64_t addr, uint64_t size);
+void clear_reservation(uint64_t addr, uint64_t size);
+uint64_t reservation_end(uint64_t addr);   // the end of addr's granule when nothing is recorded there
+// The pages of [addr, addr + size) MapPhysicalMemory has mapped (call after the commit), or no longer has (call before forget).
+void set_mapped(uint64_t addr, uint64_t size, bool on);
 
 // Any thread: the operating system is about to write [p, p + n) (a file read into guest memory): armed pages in the range become writable
 // and count as written. Cheap when no region exists.
