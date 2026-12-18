@@ -278,7 +278,7 @@ struct Dispatcher {
     ChainTracker chains;
     SimulationTracker clock;
     BattleModeV2 opening{};
-    bool have_opening{}, after_victory{};
+    bool have_opening{}, after_battle{};
     // A repeated start cannot repair an unknown or conflicting value.
     void match_mode(const BattleModeV2& mode){
         if(opening.campaign!=mode.campaign) opening.campaign=0;
@@ -527,7 +527,7 @@ struct Dispatcher {
         observe_form(s,sink);
         hit.source=s.member_id;
         hit.flags|=party_source;
-        after_victory=false;
+        after_battle=false;
         observed_hp(hit);
         chains.contact(hit);
         sink.contact(hit);
@@ -666,7 +666,7 @@ struct Dispatcher {
             return;
         case Signal::begin:
             healing={};
-            after_victory=false;
+            after_battle=false;
             if(have_opening) match_mode(sample.mode);
             else opening=sample.mode;
             have_opening=true;
@@ -678,7 +678,7 @@ struct Dispatcher {
             return;
         case Signal::gap: self_origins={}; unity={}; effects.clear(); targets.gap(); opening={}; rescues={}; ordinary={}; clock.gap(); chains.gap(); origins={}; healing={}; bonuses={}; flag(sink,sample.slot && sample.slot<std::uint32_t(Why::count)?Why(sample.slot):Why::site_read); return;
         case Signal::join:
-            after_victory=false;
+            after_battle=false;
             if(entries.size()<256 || entries.contains(sample.enemy_key)){
                 auto& entry=entries[sample.enemy_key];
                 entry.joined=true;
@@ -724,7 +724,7 @@ struct Dispatcher {
             first_hp.clear();
             omitted_hp.clear();
             const auto ending=battle.finish(sample.loss);
-            after_victory=ending.consistent && ending.outcome==Outcome::victory;
+            after_battle=ending.consistent && ending.outcome!=Outcome::unknown;
             sink.ending(ending,sample.cancels);
             bool full{};
             const auto* timing=chains.finish(e.time_us,ending.outcome,&clock,&sample,&full);
@@ -880,9 +880,10 @@ struct Dispatcher {
         }
         if (sample.signal==Signal::reaction && !src) return;
         if (sample.signal==Signal::contact && e.flags==revival && !e.source && dst) {
-            // Automatic field revivals follow the victory marker. They have
+            // Automatic field revivals follow the end of a battle: a victory,
+            // and also an escape or a defeat that left members down. They have
             // no helper and must not leave a gap pending for the next fight.
-            if(after_victory) return;
+            if(after_battle) return;
             RescueV1 packet;
             const bool verified=recover_helpers(sample,packet);
             e.target=dst;
@@ -917,7 +918,7 @@ struct Dispatcher {
                 sink.reaction(e,sample.reaction_kind);
             return;
         }
-        if(e.result!=Result::heal) after_victory=false;
+        if(e.result!=Result::heal) after_battle=false;
         observed_hp(e);
         chains.contact(e);
         sink.contact(e);
