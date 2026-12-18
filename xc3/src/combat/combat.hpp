@@ -75,9 +75,9 @@ constexpr const char* why_text(Why why){
     case Why::unity_campaign: return "a Unity hit outside Future Redeemed";
     case Why::opening_hp: return "an enemy's HP at the end did not add up (hits by others, or a missed hit)";
     case Why::form_no_change: return "a hit changed no HP on a target that is not an active Ouroboros";
-    case Why::level_refill: return "a level-up refill did not match its request";
+    case Why::level_refill: return "a full HP refill by the game did not match its request";
     case Why::self_damage: return "enemy self-damage did not match its request";
-    case Why::level_partial: return "a partial level-up refill without its request";
+    case Why::level_partial: return "a level-up refill without its request";
     case Why::aura_owner: return "a summon hit without a known owner";
     case Why::revival: return "a party member was revived and the helpers could not be verified";
     case Why::no_source: return "an HP change without a source or target";

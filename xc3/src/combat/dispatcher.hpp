@@ -130,10 +130,14 @@ struct Dispatcher {
             return;
         }
     }
+    // The same request refills a member whose level did not change: seen at
+    // kills soon after a class change, with the HP cap a little higher in the
+    // next battle, so most likely a class rank. The request and its store
+    // identify the refill; a higher level is not required.
     bool confirm_level(const Sample& s,const SelfOrigin& p) const {
         const auto& e=s.value;
         return have_opening && battle.has_defeat() && p.member && s.level_refill &&
-            s.stats.level>p.level && s.stats.level<=255 && e.time_us-p.at<=100000 &&
+            s.stats.level>=p.level && s.stats.level<=255 && e.time_us-p.at<=100000 &&
             p.actors==s.actors && p.actor==e.target && e.target==e.source &&
             p.member==roster.lookup(e.target) && e.result==Result::heal &&
             e.flags==has_action && !e.action && !e.art && !s.heal_art && !s.aura &&
