@@ -1520,6 +1520,10 @@ int main(int argc, char **argv) {
     // the ideal processor of console core 0 (the game's main thread) and at times ran it on a slower core: the same Colony 9 frame took it
     // 10.8 or 14 ms. On the fast cores that hold no console core it stays near 11 ms. Nothing changes on a CPU with fewer than two such cores.
     if (!nxrt::config_has("sched", "render_place")) nxrt::config_set("sched", "render_place", "spare");
+    // [sched] solo_core = 2: console core 2 holds the game's own render thread (guest-83), which sets the frame time in Colony 9 and the
+    // City. Other guest threads ran on its physical core's second hardware thread; with that core kept for it, Colony 9 walking at 144
+    // fps had 0 to 1 slow frames from the game's side instead of 14 to 20 (7800X3D). Nothing changes on a CPU without SMT.
+    if (!nxrt::config_has("sched", "solo_core")) nxrt::config_set("sched", "solo_core", "2");
     // [nvn] tex_prep_stage_kb = 64: a background texture result of 64 KiB or more comes in its own upload buffer, filled by the worker, so
     // the render thread only records the copy. Walking in Millick Meadows (v0.1.61, 144 fps) streams about 130 textures a second, most of
     // them 64 KiB to 1 MiB: with the runtime's 1024 they were copied into upload memory on the render thread (8 to 9 slow frames a minute

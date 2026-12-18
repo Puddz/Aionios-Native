@@ -392,7 +392,26 @@ void sched_apply(KThread& t) {
         // The pool as affinity, the console core's processor as the ideal one: Windows runs the thread there when it is free and on any idle
         // processor of the pool otherwise, instead of leaving it ready behind whatever holds that one processor.
         const int c = t.ideal_core >= 0 && (t.core_mask >> t.ideal_core & 1) ? t.ideal_core : (t.core_mask ? lowest_bit(t.core_mask) : 0);
-        const DWORD_PTR m = static_cast<DWORD_PTR>(si.pool);
+        DWORD_PTR m = static_cast<DWORD_PTR>(si.pool);
+        // [sched] solo_core = N (default -1, off): the physical core of console core N's processor, both hardware threads, is kept for the
+        // threads whose ideal core is N; every other guest thread leaves it. Only on a core with two or more hardware threads: on a CPU
+        // without SMT the pool would lose a whole core. Xenoblade 3 sets 2, the core of its own render thread, which sets the frame time in
+        // busy places: without it other guest threads ran on that core's second hardware thread and took from it.
+        static const int solo = static_cast<int>(config_get_int("sched", "solo_core", -1));
+        if (solo >= 0 && solo < si.cores) {
+            uint64_t phys = 0;
+            for (uint64_t f : cores_fastest_first(si.pool, true))
+                if (f & si.host_masks[solo]) phys = f & si.pool;
+            if (std::popcount(static_cast<unsigned long long>(phys)) >= 2) {
+                static bool logged = false;
+                if (!logged) {
+                    logged = true;
+                    NXLOG_I("sched", "solo_core = %d: physical core %llx is kept for the threads of console core %d", solo, (unsigned long long)phys, solo);
+                }
+                const uint64_t mine = c % si.cores == solo ? phys : (si.pool & ~phys);
+                if (mine) m = static_cast<DWORD_PTR>(mine);
+            }
+        }
         SetThreadAffinityMask(h, m);
         PROCESSOR_NUMBER pn{};
         pn.Group = 0;
