@@ -181,6 +181,28 @@ void log_model() {
         NXLOG_I("sched", "console core model ON, affinity strict: host masks%s for cores 0..%d", m.c_str(), g_info.cores - 1);
 }
 
+// [sched] render_place = spare (host_place.cpp) under the soft model: one fast physical core with two or more hardware threads that holds
+// no console core and is not processor 0's is kept for the render thread alone, and the guest threads leave it (`pool`). On a Ryzen 7
+// 7800X3D the render thread otherwise ran on processor 0's core (interrupts) or shared core 7 with guest threads, and its replay of the same
+// frame took 4.4 to 6.2 ms; alone on core 7, 4.4 ms. The guest threads take processor 0's core in exchange, so they keep as many
+// processors as before: without it Colony 9 lost frames on the game's side in one run. Millick Meadows at 144 fps, 1% low 111 -> 127-134.
+// A core of one hardware thread (no SMT, e.g. a Core Ultra 9 285HX) is not kept: nothing changes there.
+void reserve_render_core(uint64_t proc) {
+    std::string how = config_get_str("sched", "render_place", "off");
+    for (char& ch : how) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    if (how != "spare" || !g_info.soft || !g_info.active) return;
+    uint64_t used = 0;
+    for (int i = 0; i < g_info.cores; ++i) used |= g_info.host_masks[i];
+    for (uint64_t c : cores_fastest_first(g_info.pool, true)) {
+        if ((c & used) || (c & 1) || std::popcount(static_cast<unsigned long long>(c)) < 2) continue;
+        g_info.render_core = c;
+        g_info.pool = (g_info.pool & ~c) | (cpu0_core_mask() & proc);
+        NXLOG_I("sched", "render_place = spare: physical core %llx is kept for the render thread; guest threads leave it and take processor 0's core %llx instead",
+                (unsigned long long)c, (unsigned long long)(cpu0_core_mask() & proc));
+        return;
+    }
+}
+
 void init_locked() {
     if (g_done) return;
     g_done = true;
@@ -198,6 +220,7 @@ void init_locked() {
     DWORD_PTR proc = 0, sys = 0;
     GetProcessAffinityMask(GetCurrentProcess(), &proc, &sys);
     uint64_t usable = proc;
+    const uint64_t usable_all = proc;
     std::string cpus = config_get_str("sched", "host_cpus", "");
     int slot = -1;
     if (!cpus.empty()) {
@@ -253,6 +276,7 @@ void init_locked() {
                 if (chosen >> b & 1) g_info.host_masks[k++] = 1ull << b;
             g_info.slot = slot;
             g_info.active = k == nc;
+            reserve_render_core(usable_all);
             log_model();
             return;
         }

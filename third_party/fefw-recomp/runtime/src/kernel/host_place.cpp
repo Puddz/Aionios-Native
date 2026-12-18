@@ -12,7 +12,8 @@
 //   spare          affinity = the fastest physical cores (the highest EfficiencyClass) that hold no console core, when there are two or
 //                  more of them; otherwise nothing is changed. Xenoblade 3 NS2's default (xc3_boot.cpp): Windows gave the render thread
 //                  the ideal processor of console core 0 and at times ran it on a slower core, 64 to 99 fps for the same frame; on the
-//                  two spare performance cores of a Core Ultra 9 285HX it was 81 to 97 fps;
+//                  two spare performance cores of a Core Ultra 9 285HX it was 81 to 97 fps. When the console core model kept a core
+//                  for it (sched.cpp, reserve_render_core: SMT CPUs), that core alone;
 //   <hex mask>     affinity = that mask (ideal = its lowest processor).
 // [sched] place_log = 1 logs every registered host thread's ideal processor once the game runs (diagnostic).
 // A placer thread looks for the named threads in the diag registry every 2 s for the first 120 s (the render thread starts with the
@@ -110,6 +111,10 @@ void place(const ThreadRecord& r, const std::string& how, const SchedInfo& si) {
                 dedicated = true;
             }
         }
+    } else if (how == "spare" && si.render_core) {     // kept for it alone by the console core model (sched.cpp, reserve_render_core)
+        aff = si.render_core;
+        ideal = low_bit(aff);
+        dedicated = true;
     } else if (how == "spare") {
         uint64_t spare = fast_cores();
         int n = 0;
@@ -140,7 +145,7 @@ void place(const ThreadRecord& r, const std::string& how, const SchedInfo& si) {
         SetThreadPriorityBoost(h, TRUE);
     }
     NXLOG_I("sched", "render_place = %s: %s (tid %u) ideal processor %d -> %d, affinity %llx%s", how.c_str(), r.name.c_str(), r.host_tid, before, ideal_of(h),
-            (unsigned long long)aff, dedicated ? " (dedicated core, above_normal)" : "");
+            (unsigned long long)aff, !dedicated ? "" : how == "apart" ? " (dedicated core, above_normal)" : " (a core of its own)");
     CloseHandle(h);
 }
 
