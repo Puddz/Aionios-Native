@@ -50,7 +50,8 @@ and has them translated in the background while the game runs; their programs li
 | path | what |
 |---|---|
 | `xc3/` | the game-specific half: boot code (`src/`), hook sites (`sites/`), lift configuration (`recomp/`), the DLL build (`release/`) |
-| `launcher/` | `Aionios.exe` (Tauri) and `recomplauncher.json` |
+| `launcher/` | `Aionios.exe` (Tauri) and its settings table |
+| `recomplauncher.json` | the RecompLauncher manifest, generated from `launcher/settings.json` |
 | `third_party/fefw-recomp/` | the runtime fork (GPL-3.0), see its MODIFICATIONS.md |
 | `tools/` | build, run, setup, shader, CI, lifter, mods and analysis tools; see [tools/README.md](../tools/README.md) |
 | `config/` | the settings table, the install template and the developer run profile |

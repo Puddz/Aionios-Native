@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Writes the settings, config and groups blocks of launcher/recomplauncher.json from launcher/settings.json.
+"""Writes the settings, config and groups blocks of recomplauncher.json from launcher/settings.json.
 
 launcher/settings.json describes every launcher setting once; Aionios.exe builds its Settings panel from it, and
 RecompLauncher reads the same settings from recomplauncher.json. This script keeps the two in step.
@@ -18,7 +18,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SETTINGS = ROOT / "launcher" / "settings.json"
-MANIFEST = ROOT / "launcher" / "recomplauncher.json"
+# At the top of the repository: RecompLauncher's repository check looks for it next to the README.
+MANIFEST = ROOT / "recomplauncher.json"
 
 
 def build(table):
@@ -91,15 +92,15 @@ def main(argv=None):
     new = render(json.loads(old), table)
     if a.check:
         if old != new:
-            print("launcher/recomplauncher.json is out of date: run python tools/build/gen_launcher_manifest.py")
+            print("recomplauncher.json is out of date: run python tools/build/gen_launcher_manifest.py")
             return 1
-        print("launcher/recomplauncher.json matches launcher/settings.json")
+        print("recomplauncher.json matches launcher/settings.json")
         return 0
     if old != new:
         MANIFEST.write_text(new, encoding="utf-8", newline="\n")
         print("wrote " + str(MANIFEST.relative_to(ROOT)))
     else:
-        print("launcher/recomplauncher.json is up to date")
+        print("recomplauncher.json is up to date")
     return 0
 
 

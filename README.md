@@ -105,7 +105,8 @@ The full build and the release package: [docs/BUILD.md](docs/BUILD.md).
 | Path | What's inside |
 |---|---|
 | [`xc3/`](xc3/README.md) | Game boot code, title screen, controller icons, combat plug-in host, Heroes' Vault, hook sites and recompilation settings |
-| [`launcher/`](launcher/README.md) | Tauri Windows launcher, settings and RecompLauncher manifest |
+| [`launcher/`](launcher/README.md) | Tauri Windows launcher and its settings |
+| [`recomplauncher.json`](recomplauncher.json) | RecompLauncher manifest, generated from the launcher's settings |
 | [`config/`](config/) | Runtime settings, installation template and development profiles |
 | [`tools/`](tools/README.md) | Build, setup, launch, modding and analysis tools |
 | [`tools/shader/cache/`](tools/shader/cache/README.md) | Shader extraction, translation, packing and inventory comparison |
