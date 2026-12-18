@@ -21,6 +21,7 @@ This directory is a **modified fork** of `Goldoire/fefw-recomp` (the original Gi
 
 | `file` | date | change |
 |---|---|---|
+| `runtime/src/gfx/nvn/nvn_gpu_texture.cpp`, `runtime/docs/CONFIG.md` | 2026-12-18 | Count a texture upload's non-zero bytes only for the texdump (`[nvn] trace_dump_tex`), not on every upload; document `[nvn] tex_prep_stage_kb`. |
 | `runtime/include/nxrt/kernel.h`, `runtime/src/kernel/{sched.cpp,host_place.cpp}`, `runtime/docs/CONFIG.md` | 2026-12-18 | `[sched] render_place = spare` keeps one spare physical core with two hardware threads for the render thread alone; the guest threads take processor 0's core instead. |
 | `runtime/include/nxrt/gfx_tuning.h`, `runtime/src/gfx/vk_device.cpp`, `runtime/src/gfx/nvn/nvn_prewarm.cpp`, `runtime/src/media/{video_codec.cpp,video_ffmpeg.cpp}` | 2026-12-15 | Warm opt-in Vulkan Video after graphics startup on a previously successful NVIDIA GPU and driver. Preserve first-use fallback and the crash guard. |
 | `runtime/src/gfx/nvn/{nvn_gpu_pool.cpp,nvn_pool_policy.h}`, `runtime/tests/gfx/test_nvn_pool_import.cpp` | 2026-12-15 | Split automatic NVIDIA host imports during mirror capture while keeping 128 MiB mirrors. Test override and non-capture paths. |

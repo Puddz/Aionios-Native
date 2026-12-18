@@ -1520,6 +1520,11 @@ int main(int argc, char **argv) {
     // the ideal processor of console core 0 (the game's main thread) and at times ran it on a slower core: the same Colony 9 frame took it
     // 10.8 or 14 ms. On the fast cores that hold no console core it stays near 11 ms. Nothing changes on a CPU with fewer than two such cores.
     if (!nxrt::config_has("sched", "render_place")) nxrt::config_set("sched", "render_place", "spare");
+    // [nvn] tex_prep_stage_kb = 64: a background texture result of 64 KiB or more comes in its own upload buffer, filled by the worker, so
+    // the render thread only records the copy. Walking in Millick Meadows (v0.1.61, 144 fps) streams about 130 textures a second, most of
+    // them 64 KiB to 1 MiB: with the runtime's 1024 they were copied into upload memory on the render thread (8 to 9 slow frames a minute
+    // from it, 1% low 119-121); with 64, 0 or 1 such frames, 1% low 127-129 (two alternated pairs). The same bytes are uploaded.
+    if (!nxrt::config_has("nvn", "tex_prep_stage_kb")) nxrt::config_set("nvn", "tex_prep_stage_kb", "64");
     xc3_vault_config();
     // XC3's control.nacp (SupportedLanguageFlag 0x70DE) has no American English, so default to British English.
     nxrt::config_set("system", "language", "BritishEnglish");

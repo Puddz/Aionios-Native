@@ -2075,12 +2075,14 @@ void tex_ensure_current(Texture* t, Frame& f) {
     {   // what the copy was given, for the texdump history line
         // Counted over the prepared data in host memory, never over the staging buffer: that one is write-combined, and reading
         // it back costs tens of ms per MB (a render thread upload of 9 MB took 1.7 s that way).
-        const uint64_t n = std::min<uint64_t>(prep.data.size(), 1u << 20);
+        // Only for the texdump ([nvn] trace_dump_tex): a byte loop over up to 1 MiB per upload on the render thread otherwise.
+        static const bool count_nz = !nxrt::config_get_str("nvn", "trace_dump_tex", "").empty();
+        const uint64_t n = count_nz ? std::min<uint64_t>(prep.data.size(), 1u << 20) : 0;
         uint64_t nz = 0;
         for (uint64_t i = 0; i < n; ++i) nz += prep.data[static_cast<size_t>(i)] != 0;
         g->h_uploads++;
         g->h_last_bytes = bytes;
-        g->h_last_nonzero = prep.data.empty() ? ~0ull : nz;   // ~0: the data came with the staging buffer (background job), not counted
+        g->h_last_nonzero = prep.data.empty() || !count_nz ? ~0ull : nz;   // ~0: not counted (staged by a background job, or no texdump)
         g->h_last_layers = g->layers;
         g->h_last_regions = static_cast<uint32_t>(regions.size());
     }
