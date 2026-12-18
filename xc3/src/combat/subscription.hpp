@@ -41,6 +41,8 @@ class Subscription {
     }
 public:
     std::uint64_t errors{};
+    // Host diagnostics. Called on the worker for every gap, before delivery.
+    void (*note_gap)(Why,std::uint64_t) noexcept=nullptr;
     Subscription()=default;
     Subscription(const Subscription&)=delete;
     ~Subscription(){ close(); }
@@ -157,10 +159,10 @@ public:
         if(target_fn && target_fn(api.state,&event)!=1) ++errors;
     }
     void effect(const EffectV1& event){
-        if(effect_fn && effect_fn(api.state,&event)!=1){ ++errors; gap(); }
+        if(effect_fn && effect_fn(api.state,&event)!=1){ ++errors; gap(Why::subscriber); }
     }
     void shield(const ShieldV1& event){
-        if(shield_fn && shield_fn(api.state,&event)!=1){ ++errors; gap(); }
+        if(shield_fn && shield_fn(api.state,&event)!=1){ ++errors; gap(Why::subscriber); }
     }
     void enemies(const EnemiesV1& event){
         if(enemies_fn && enemies_fn(api.state,&event)!=1) ++errors;
@@ -204,24 +206,31 @@ public:
         if(!timed_end_fn) { end(time); return; }
         if(timed_end_fn(api.state,time,&timing)!=1) ++errors;
     }
-    void gap(){ MessageV1 m; m.topic=Topic::gap; send(m); }
-    void loss(std::uint64_t count){ MessageV1 m; m.topic=Topic::loss; m.value=count; send(m); }
+    // The reason rides in the value field, which older plug-ins ignore.
+    void gap(Why why=Why::unknown){
+        if(note_gap) note_gap(why,0);
+        MessageV1 m; m.topic=Topic::gap; m.value=std::uint64_t(why); send(m);
+    }
+    void loss(std::uint64_t count){
+        if(note_gap) note_gap(Why::queue_loss,count);
+        MessageV1 m; m.topic=Topic::loss; m.value=count; send(m);
+    }
     void member(PartyV1 p,PartyStats stats={}){
         if(party_v3){
             PartyV3 value{3,sizeof(PartyV3),p.slot,p.member_id,stats.level,stats.job,stats.role,stats.equipped};
-            if(party_v3(api.state,&value)!=1){ ++errors; gap(); }
+            if(party_v3(api.state,&value)!=1){ ++errors; gap(Why::subscriber); }
             return;
         }
         if(party_fn){
             PartyV2 value{2,sizeof(PartyV2),p.slot,p.member_id,stats.level,stats.job,stats.role};
-            if(party_fn(api.state,&value)!=1){ ++errors; gap(); }
+            if(party_fn(api.state,&value)!=1){ ++errors; gap(Why::subscriber); }
             return;
         }
         MessageV1 m; m.topic=Topic::party; m.party=p; m.value=stats.pack(); send(m);
     }
     void rescue(const RescueV1& event){
-        if(!rescue_fn){gap(); contact(event.recovery); return;}
-        if(rescue_fn(api.state,&event)!=1){++errors; gap();}
+        if(!rescue_fn){gap(Why::revival); contact(event.recovery); return;}
+        if(rescue_fn(api.state,&event)!=1){++errors; gap(Why::subscriber);}
     }
     void contact(const ApplicationV1& e){
         MessageV1 m;

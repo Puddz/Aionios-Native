@@ -110,7 +110,7 @@ struct Producer {
     }
 
     bool waiting() const { return awaiting; }
-    void gap() { awaiting = false; barrier={}; pending_class={}; send(Signal::gap); }
+    void gap(Why why=Why::site_read) { awaiting = false; barrier={}; pending_class={}; send(Signal::gap,{},why); }
     void simulation(SimulationStep step) {
         Sample s{};
         s.signal=Signal::simulation;
@@ -120,7 +120,7 @@ struct Producer {
     }
     void finish(uint8_t loss, std::uint32_t cancels=UINT32_MAX,BattleModeV2 mode={},float seconds=-1,
                 std::uint32_t chain_total=UINT32_MAX) {
-        if (awaiting) gap();
+        if (awaiting) gap(Why::no_store);
         Sample s{};
         s.signal = Signal::end;
         s.value.time_us = timestamp();
@@ -206,9 +206,11 @@ struct Producer {
         s.enemy = enemy;
         channel.submit(s);
     }
-    void send(Signal type,BattleModeV2 mode={}) {
+    // A gap carries its reason in the otherwise unused slot field.
+    void send(Signal type,BattleModeV2 mode={},Why why=Why::unknown) {
         Sample sample{};
         sample.signal = type;
+        sample.slot=std::uint32_t(why);
         sample.mode=mode;
         sample.value.time_us = timestamp();
         channel.submit(sample);
@@ -255,11 +257,11 @@ struct Producer {
         channel.submit(s);
     }
     void marker(uint32_t type,BattleModeV2 mode={}) {
-        if (type == 1 && awaiting) gap();
+        if (type == 1 && awaiting) gap(Why::no_store);
         if (type <= 1) send(type ? Signal::end : Signal::begin,mode);
     }
     void contact(uint64_t owner,uint64_t target,uint32_t art,uint32_t action,int32_t delta,bool miss,std::uint32_t traits=0,std::uint64_t actors=0,std::uint64_t slot=0,bool returns_delta=false,std::uint32_t heal_art=0,std::uint32_t aura=0) {
-        if (awaiting) send(Signal::gap);
+        if (awaiting) send(Signal::gap,{},Why::no_store);
         pending = {};
         pending.signal = Signal::contact;
         pending.actors=actors;
@@ -297,11 +299,11 @@ struct Producer {
         auto& e = pending.value;
         if (e.target != target || (delta < 0) != (e.result == Result::damage) ||
             e.amount != (delta < 0 ? 0u - uint32_t(delta) : uint32_t(delta))) {
-            send(Signal::gap);
+            send(Signal::gap,{},Why::store_mismatch);
             return;
         }
         if((e.flags&revival) && (before || floor || !maximum || after>maximum || e.amount!=after)){
-            send(Signal::gap);
+            send(Signal::gap,{},Why::store_mismatch);
             return;
         }
         e.before = before;
@@ -331,7 +333,7 @@ struct Producer {
             e.result==Result::damage && delta<0 && e.amount==0u-std::uint32_t(delta)) {
             pending.signal=Signal::unchanged;
             channel.submit(pending);
-        } else send(Signal::gap);
+        } else send(Signal::gap,{},Why::no_change);
     }
 };
 }

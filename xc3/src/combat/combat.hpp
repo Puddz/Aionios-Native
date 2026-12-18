@@ -51,6 +51,42 @@ inline constexpr std::uint32_t block_flags=has_block|blocked;
 inline constexpr std::uint32_t periodic_flags=has_periodic|periodic;
 using ApplicationFlagsV1=std::uint32_t (*)() noexcept;
 enum class Outcome : std::uint32_t { unknown, victory, defeat, escape };
+// Why a capture was marked unreliable. Diagnostic only: it goes to the log and
+// rides along in the gap message, and no subscriber may depend on a value.
+enum class Why : std::uint32_t {
+    unknown, site_read, no_store, store_mismatch, no_change, queue_loss, stale_opponent,
+    effect_order, effect_limit, form_unconfirmed, roster, campaign_switch, unity_campaign,
+    opening_hp, form_no_change, level_refill, self_damage, level_partial, aura_owner,
+    revival, no_source, signal, shutdown, subscriber, count
+};
+constexpr const char* why_text(Why why){
+    switch(why){
+    case Why::site_read: return "a hooked site could not read its event";
+    case Why::no_store: return "an HP request was followed by another before its HP store";
+    case Why::store_mismatch: return "an HP store did not match its request";
+    case Why::no_change: return "an HP request returned with no store";
+    case Why::queue_loss: return "the event queue was full";
+    case Why::stale_opponent: return "an event named an enemy that had already left";
+    case Why::effect_order: return "a status ended before it began";
+    case Why::effect_limit: return "too many open statuses or opponents";
+    case Why::form_unconfirmed: return "an Ouroboros hit was not confirmed by the roster";
+    case Why::roster: return "an invalid party roster update";
+    case Why::campaign_switch: return "the campaign changed during a battle";
+    case Why::unity_campaign: return "a Unity hit outside Future Redeemed";
+    case Why::opening_hp: return "an enemy's HP at the end did not add up (hits by others, or a missed hit)";
+    case Why::form_no_change: return "a hit changed no HP on a target that is not an active Ouroboros";
+    case Why::level_refill: return "a level-up refill did not match its request";
+    case Why::self_damage: return "enemy self-damage did not match its request";
+    case Why::level_partial: return "a partial level-up refill without its request";
+    case Why::aura_owner: return "a summon hit without a known owner";
+    case Why::revival: return "a party member was revived and the helpers could not be verified";
+    case Why::no_source: return "an HP change without a source or target";
+    case Why::signal: return "an unknown event";
+    case Why::shutdown: return "the capture was interrupted";
+    case Why::subscriber: return "the plug-in rejected an event";
+    default: return "unknown";
+    }
+}
 // Encounter participants in first-join order. An index here is not an
 // application target ID. Distinct enemies can share a species and level.
 struct EnemyV1 { std::uint32_t species{},level{}; };

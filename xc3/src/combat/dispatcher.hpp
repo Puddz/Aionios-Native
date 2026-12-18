@@ -11,6 +11,11 @@ namespace combat {
 // Worker only. A subscriber sees stable party IDs and encounter-local opponent
 // IDs. Guest addresses never leave the host.
 struct Dispatcher {
+    // A sink may take the reason or only the fact.
+    template<class Sink> static void flag(Sink& sink,Why why){
+        if constexpr(requires { sink.gap(why); }) sink.gap(why);
+        else sink.gap();
+    }
     // Keep one owner per actor and status, even if several party
     // members cast the same Art. World handles stay in the worker.
     using EffectKey=std::pair<std::uint64_t,std::uint32_t>;
@@ -21,7 +26,7 @@ struct Dispatcher {
         if(i==effects.end()) return;
         auto span=i->second;
         effects.erase(i);
-        if(at<span.begin){ sink.gap(); return; }
+        if(at<span.begin){ flag(sink,Why::effect_order); return; }
         span.end=at;
         if constexpr(requires { sink.effect(span); }) sink.effect(span);
     }
@@ -348,7 +353,7 @@ struct Dispatcher {
         if(hit!=first_hp.end() && hit->second.last_change.first>old->exit_at) return;
         auto omitted=omitted_hp.find(current.actor);
         if(omitted!=omitted_hp.end()){
-            if(omitted->second>=old->at || (hit!=first_hp.end() && omitted->second>=hit->second.at)) sink.gap();
+            if(omitted->second>=old->at || (hit!=first_hp.end() && omitted->second>=hit->second.at)) flag(sink,Why::opening_hp);
             omitted_hp.erase(omitted);
         }
         for(auto i=effects.lower_bound({current.actor,0});i!=effects.end() && i->first.first==current.actor;){
@@ -490,7 +495,7 @@ struct Dispatcher {
     void abandon_form(Sink& sink) {
         if(!pending_form.source) return;
         pending_form={};
-        sink.gap();
+        flag(sink,Why::form_unconfirmed);
     }
     template<class Sink>
     void confirm_form(Sample& s,Sink& sink) {
@@ -538,7 +543,7 @@ struct Dispatcher {
         }
         if((sample.signal==Signal::contact || sample.signal==Signal::effect ||
             sample.signal==Signal::reaction || sample.signal==Signal::status_mask) &&
-           stale_opponent(sample)){ sink.gap(); return; }
+           stale_opponent(sample)){ flag(sink,Why::stale_opponent); return; }
         if(sample.signal==Signal::status_mask){
             for(auto i=effects.lower_bound({e.target,0});i!=effects.end() && i->first.first==e.target;){
                 const auto key=(i++)->first;
@@ -555,7 +560,7 @@ struct Dispatcher {
             if(!member || !e.art || !e.action || !e.target) return;
             const auto target=roster.lookup(e.target);
             if(effects.size()>=4096 || (!target && opponents.size()+retired_count>=65536)){
-                sink.gap(); return;
+                flag(sink,Why::effect_limit); return;
             }
             const auto id=target?std::uint64_t(target):
                 opponent_id(e.target);
@@ -587,7 +592,7 @@ struct Dispatcher {
         }
         switch (sample.signal) {
         case Signal::roster_size:
-            if (sample.slot > roster.members.size()) { pending_form={}; sink.gap(); return; }
+            if (sample.slot > roster.members.size()) { pending_form={}; flag(sink,Why::roster); return; }
             for (auto i = sample.slot; i < roster.members.size(); ++i) {
                 if (!roster.members[i].actor) continue;
                 roster.members[i] = {};
@@ -601,7 +606,7 @@ struct Dispatcher {
                 // from the new world, even if slot zero did not change.
                 const auto campaign=sample.mode.campaign;
                 if(campaign && roster_campaign && campaign!=roster_campaign){
-                    if(have_opening) sink.gap();
+                    if(have_opening) flag(sink,Why::campaign_switch);
                     for(std::uint32_t i=0;i<roster.members.size();++i)
                         if(roster.members[i].actor) sink.member(PartyV1{1,sizeof(PartyV1),i,0});
                     roster={};
@@ -617,7 +622,7 @@ struct Dispatcher {
                 }
                 const auto old = roster.members;
                 const bool valid=roster.update(sample.slot,e.source,sample.member_id,sample.stats);
-                if(!valid) { pending_form={}; sink.gap(); }
+                if(!valid) { pending_form={}; flag(sink,Why::roster); }
                 for (std::uint32_t i=0; i<old.size(); ++i) {
                     const auto& entry=roster.members[i];
                     PartyV1 member{1,sizeof(PartyV1),i,entry.id};
@@ -671,7 +676,7 @@ struct Dispatcher {
             clock.begin(e.time_us,chains.start());
             sink.begin(e.time_us);
             return;
-        case Signal::gap: self_origins={}; unity={}; effects.clear(); targets.gap(); opening={}; rescues={}; ordinary={}; clock.gap(); chains.gap(); origins={}; healing={}; bonuses={}; sink.gap(); return;
+        case Signal::gap: self_origins={}; unity={}; effects.clear(); targets.gap(); opening={}; rescues={}; ordinary={}; clock.gap(); chains.gap(); origins={}; healing={}; bonuses={}; flag(sink,sample.slot && sample.slot<std::uint32_t(Why::count)?Why(sample.slot):Why::site_read); return;
         case Signal::join:
             after_victory=false;
             if(entries.size()<256 || entries.contains(sample.enemy_key)){
@@ -702,7 +707,7 @@ struct Dispatcher {
         case Signal::end: {
             match_mode(sample.mode);
             if(confirmed_unity && opening.campaign!=2){
-                sink.gap();
+                flag(sink,Why::unity_campaign);
                 opening={};
             }
             confirmed_unity=false;
@@ -714,7 +719,7 @@ struct Dispatcher {
             opening={};
             if constexpr(requires { sink.enemies(EnemiesV1{}); })
                 if(auto rosterData=battle.identities()) sink.enemies(*rosterData);
-            if(opening_gap()) sink.gap();
+            if(opening_gap()) flag(sink,Why::opening_hp);
             entries.clear();
             first_hp.clear();
             omitted_hp.clear();
@@ -756,7 +761,7 @@ struct Dispatcher {
             const auto id=roster.lookup(e.target);
             const auto lead=id-form_base;
             if(!form_id(lead) || active_forms[(lead-1)/2]!=id || roster.lookup(e.source))
-                sink.gap();
+                flag(sink,Why::form_no_change);
             return;
         }
         case Signal::simulation:
@@ -792,7 +797,7 @@ struct Dispatcher {
         case Signal::contact: {
             const auto proof=take_self(sample.queue_slot);
             if(proof.member){
-                if(!confirm_level(sample,proof)){ sink.gap(); return; }
+                if(!confirm_level(sample,proof)){ flag(sink,Why::level_refill); return; }
                 if(e.before!=e.after){
                     // Preserve the HP transition with no player attribution.
                     e.sequence=++sequence;
@@ -804,7 +809,7 @@ struct Dispatcher {
                 return;
             }
             if(sample.self_damage){
-                if(!confirm_self(sample,proof)){ sink.gap(); return; }
+                if(!confirm_self(sample,proof)){ flag(sink,Why::self_damage); return; }
                 e.source=e.target=opponent_id(e.target);
                 e.sequence=++sequence;
                 observed_hp(e,true);
@@ -817,7 +822,7 @@ struct Dispatcher {
                 for(const auto& m:roster.members)
                     if(m.actor==e.target && m.stats.level && sample.stats.level>m.stats.level){
                         // A partial store needs its matching level request.
-                        if(e.before!=e.after) sink.gap();
+                        if(e.before!=e.after) flag(sink,Why::level_partial);
                         return;
                     }
             }
@@ -826,7 +831,7 @@ struct Dispatcher {
             if(e.result==Result::damage) e.flags|=traits;
             break;
         }
-        default: sink.gap(); return;
+        default: flag(sink,Why::signal); return;
         }
         auto src = roster.lookup(e.source);
         const auto dst = roster.lookup(e.target);
@@ -845,7 +850,7 @@ struct Dispatcher {
         if(sample.signal==Signal::contact && sample.aura){
             const auto pilot=aura_owner(sample.aura);
             if(!pilot || (src && src!=pilot)){
-                if(have_opening || dst) sink.gap();
+                if(have_opening || dst) flag(sink,Why::aura_owner);
                 return;
             }
             src=pilot;
@@ -890,11 +895,11 @@ struct Dispatcher {
                     return;
                 }
             }
-            sink.gap();
+            flag(sink,Why::revival);
             sink.contact(e);
             return;
         }
-        if ((!e.source && !src) || !e.target) { sink.gap(); return; }
+        if ((!e.source && !src) || !e.target) { flag(sink,Why::no_source); return; }
         auto resolve = [&](std::uint64_t actor,std::uint32_t member) -> std::uint64_t {
             if (member) return member;
             return opponent_id(actor);
@@ -934,7 +939,7 @@ struct Dispatcher {
             sink.loss(dropped);
         }
         // An interrupted capture has no verified outcome.
-        sink.gap();
+        flag(sink,Why::shutdown);
         sink.end(when);
     }
 };
