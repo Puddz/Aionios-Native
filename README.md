@@ -70,7 +70,8 @@ for more details.
 - Import Switch saves, keep automatic save backups and manage file replacement mods in `recompdata\mods`.
 - Enable [Heroes' Vault](docs/HEROES_VAULT.md) in the launcher's advanced settings to start missions directly
   with a separate save.
-- Install [Iris](docs/SETTINGS.md#optional-iris-combat-meter) separately for combat analytics. With Iris enabled,
+- Install [Iris](docs/SETTINGS.md#optional-iris-combat-meter) separately for combat analytics: download `Iris.zip`
+  from [Puddz/Aionios-Iris](https://github.com/Puddz/Aionios-Iris/releases). With Iris enabled,
   **F2** opens history and settings and **F3** toggles the meter. Standalone Heroes' Vault sessions disable Iris.
 - Look for **Aionios Native Edition** on the English title screen. The port changes the banner at runtime
   without editing your game files.

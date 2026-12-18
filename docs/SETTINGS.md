@@ -148,7 +148,7 @@ python tools/ci/check_play_settings.py  # controls.ini keys: read and written, n
 
 ## Optional Iris combat meter
 
-Starting with v0.1.51 the game includes the combat v1 host. Iris is a separate native Windows plug-in and is off by default. Only install a ZIP from a source you trust. The version check establishes compatibility, not authorship.
+Starting with v0.1.51 the game includes the combat v1 host. Iris is a separate native Windows plug-in and is off by default. Download `Iris.zip` from the [Aionios-Iris releases page](https://github.com/Puddz/Aionios-Iris/releases); its source is in the same repository. Only install a ZIP from a source you trust. The version check establishes compatibility, not authorship.
 
 - In Aionios Native, open Mods and choose **Install or update Iris**. Pick the standalone ZIP, then enable **Iris.zip** after building the game.
 - In RecompLauncher, choose the optional Iris ZIP in Easy Setup and run preparation. Enable **Iris combat analytics** under Display. To update manually, use **Open Mods Folder** and replace **Iris.zip** without extracting it. Clear the old Easy Setup selection first so future setup runs do not reinstall it.
