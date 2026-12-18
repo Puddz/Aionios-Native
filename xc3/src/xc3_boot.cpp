@@ -1689,6 +1689,12 @@ int main(int argc, char **argv) {
             }
         }
         c->v[0].f[0] = use;
+        // Above 60 fps the render thread holds a present that would come sooner than one gate period after the previous one (less a
+        // quarter millisecond), so the frames reach the screen as evenly as the gate hands them over ([nvn] present_smooth).
+        {
+            const uint64_t want = (t > 0 && t < own) ? static_cast<uint64_t>(static_cast<double>(t) * 1e9) : 0;
+            if (nxrt::present_smooth_period_ns() != want) nxrt::set_present_smooth_period_ns(want);
+        }
         // The game's own frame rate (main+0x1b089a0, 30 or 60, set once at start by 0x7100013260 and read through
         // 0x710143d4e0 in about 110 places). The world moves by the clock, but the screen layouts and other per-frame
         // animation step by 30 / this value a frame: with the gate lifted to 120 the objective marker's pulse took 58

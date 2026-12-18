@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // nvnQueuePresentTexture: the window texture is drawn into the Renderer's frame (swapchain or headless image) and presented.
 // The shell's FrameLimiter, when given, paces the frame (begin_frame before the image is acquired).
+#include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -30,7 +32,61 @@
 
 namespace nxrt::media { bool media_film_active(); }
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <immintrin.h>
+#endif
+
+namespace nxrt {
+namespace {
+std::atomic<uint64_t> g_smooth_period_ns{0};
+}
+void set_present_smooth_period_ns(uint64_t ns) { g_smooth_period_ns.store(ns, std::memory_order_relaxed); }
+uint64_t present_smooth_period_ns() { return g_smooth_period_ns.load(std::memory_order_relaxed); }
+}  // namespace nxrt
+
 namespace nxrt::nvn::be::gpu {
+
+namespace {
+// [nvn] present_smooth (default true; acts only while a game module has set a period): see frame_limiter.h. The wait is a high-resolution
+// timer for all but the last 0.6 ms and a spin for the rest. A present that is already later than its slot is never held.
+void present_smooth_wait() {
+    static const bool on = nxrt::config_get_bool("nvn", "present_smooth", true);
+    static const uint64_t slack_ns = static_cast<uint64_t>(std::max<int64_t>(0, nxrt::config_get_int("nvn", "present_smooth_slack_us", 250))) * 1000ull;
+    static uint64_t last_ns = 0;
+    const uint64_t period = nxrt::present_smooth_period_ns();
+    uint64_t now = FrameLimiter::now_ns();
+    if (!on || period == 0 || period <= slack_ns || last_ns == 0 || now < last_ns || now - last_ns >= period - slack_ns) {
+        last_ns = now;
+        return;
+    }
+    const uint64_t target = last_ns + period - slack_ns;
+    {
+        nxrt::HitchTimer ht(nxrt::kHpRenderLimiter);
+#ifdef _WIN32
+        constexpr uint64_t kSpinNs = 600000;
+        if (target - now > kSpinNs + 200000) {
+            thread_local HANDLE tl_timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+            if (tl_timer) {
+                LARGE_INTEGER due;
+                due.QuadPart = -static_cast<LONGLONG>((target - now - kSpinNs) / 100);
+                if (SetWaitableTimerEx(tl_timer, &due, 0, nullptr, nullptr, nullptr, 0)) WaitForSingleObject(tl_timer, 20);
+            }
+        }
+        while ((now = FrameLimiter::now_ns()) < target) _mm_pause();
+#else
+        while ((now = FrameLimiter::now_ns()) < target) {}
+#endif
+    }
+    last_ns = now;
+}
+}  // namespace
 
 namespace {
 struct CaptureEnd {
@@ -134,6 +190,7 @@ void present_on_render_thread(Window* w, int index, bool again) {
     if (!w || index < 0 || static_cast<size_t>(index) >= w->textures.size()) return;
     Texture* t = w->textures[index].get();
     if (!t) return;
+    if (!again) present_smooth_wait();
     if (!again) counters().presents.fetch_add(1, std::memory_order_relaxed);
     // the freeze watchdog counts presented frames (and the test runner its frames); a frame shown again while the game waits on the player counts too
     { NXFT("present.frame_tick"); diag_frame_tick(); }

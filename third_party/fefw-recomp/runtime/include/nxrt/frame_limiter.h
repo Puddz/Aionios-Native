@@ -90,4 +90,12 @@ bool frame_limiter_unpaced();
 // present_interval_hz. A game module that raises the game's own display rate sets it (fefw's fps120: 120). Safe from any thread.
 void set_present_interval_hz(double hz);
 double present_interval_hz_override();
+
+// Present smoothing (nvn_present.cpp, [nvn] present_smooth): with a period set, the render thread presents a frame no sooner than that
+// period, less [nvn] present_smooth_slack_us, after the previous one. A game whose own frame boundary is paced (XC3's frame gate) hands
+// its frames over evenly, but the replay that turns each into Vulkan calls takes a different time every frame, and the present follows the
+// replay at once: the gaps between presents then swing by that difference. Holding an early present back evens them out, for a little
+// latency. 0 (default) = off. A game module sets it while the game runs above 60 fps. Safe from any thread.
+void set_present_smooth_period_ns(uint64_t ns);
+uint64_t present_smooth_period_ns();
 }  // namespace nxrt
