@@ -1529,6 +1529,11 @@ int main(int argc, char **argv) {
     // them 64 KiB to 1 MiB: with the runtime's 1024 they were copied into upload memory on the render thread (8 to 9 slow frames a minute
     // from it, 1% low 119-121); with 64, 0 or 1 such frames, 1% low 127-129 (two alternated pairs). The same bytes are uploaded.
     if (!nxrt::config_has("nvn", "tex_prep_stage_kb")) nxrt::config_set("nvn", "tex_prep_stage_kb", "64");
+    // [nvn] submit_batch = frame above 60 fps: the frame's command buffers go to the GPU in one vkQueueSubmit2, the present's, instead of
+    // one each. At 144 fps the render thread has little slack (Colony 9: replay 6.2 ms of 6.9), and a submission that the driver held for
+    // 1.6 ms every few seconds made a late frame. Alternated pairs on v0.1.64 (7800X3D): fewer slow frames in all six places, 1% low equal or
+    // up (Colony 9 walking 129.2/121.5/125.9 -> 131.7/127.3/126.0, the City 128.6 -> 131.3). At 60 fps the runtime default stays.
+    if (g_fast_frames && !nxrt::config_has("nvn", "submit_batch")) nxrt::config_set("nvn", "submit_batch", "frame");
     xc3_vault_config();
     // XC3's control.nacp (SupportedLanguageFlag 0x70DE) has no American English, so default to British English.
     nxrt::config_set("system", "language", "BritishEnglish");
