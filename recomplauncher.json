@@ -23,7 +23,8 @@
     {
       "id": "iris",
       "label": "Iris combat meter (optional, trusted native ZIP only)",
-      "role": "dlc",
+      "help": "Iris.zip from github.com/Puddz/Aionios-Iris/releases. It is not part of the game: leave this empty to play without it.",
+      "role": "other",
       "optional": true,
       "formats": [
         {
