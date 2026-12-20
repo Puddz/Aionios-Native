@@ -20,6 +20,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "nxrt/audio_sink.h"
+#include "nxrt/cheats.h"
 #include "nxrt/config.h"
 #include "nxrt/extras.h"
 #include "extras/hdr_pattern.h"
@@ -218,7 +219,7 @@ struct Page {
     double monitors_at = -1e9;
     std::vector<std::string> audio_devices;
     bool audio_loaded = false;
-    int active_tab = 0;   // 0 Display, 1 Graphics, 2 Audio, 3 Controls, 4 Gameplay, 5 Overlay, 6 Iris
+    int active_tab = 0;   // 0 Display, 1 Graphics, 2 Audio, 3 Controls, 4 Gameplay, 5 Overlay, 6 Iris, 7 Cheats
 };
 
 void mark(Page& p) { p.dirty = true; }
@@ -2020,6 +2021,108 @@ void tab_iris(const LiveStatus& live, Page& p, float bottom_h) {
     pane_end(live);
 }
 
+// ---- Tab 7: Cheats ----------------------------------------------------------------------------------------------------------------
+// Behind a question: the tab opens only after the player agreed once ([xc3] cheats = true, asked again after switching it off).
+// The battle reward rates ([xc3] reward_*, xc3/src/xc3_rewards.cpp) apply live. Below them, the cheats of the player's own mods
+// (mods/<name>/cheats), read when the menu opens and after each switch: a title "Group = choice" is one choice of a group (one at
+// a time), any other title a plain switch. The runtime rewrites mods/.cheats_enabled.tsv and reloads at once.
+constexpr int kCheatsTab = 7;
+std::vector<nxrt::cheats::CheatEntry> g_cheats;
+bool g_ask_cheats = false;   // open the question on the next frame
+
+void refresh_cheats() { g_cheats = nxrt::cheats::list_available(); }
+bool cheats_on() { return config_get_bool("xc3", "cheats", false); }
+
+void tab_cheats(const LiveStatus& live, Page& p, float bottom_h) {
+    pane_begin("tab_cheats", bottom_h);
+    bool on = true;
+    if (card_toggle("cheats_on", "金手指", "Cheats", "关闭后恢复游戏原本的奖励。之后再打开此页时会再次询问。",
+                    "Off puts the game's own rewards back. Opening this tab asks again after that.", &on, false, true)) {
+        std::string err;
+        if (config_write("xc3", "cheats", "false", &err)) {
+            set_notice(p, tr("金手指已关闭：恢复游戏原本的奖励", "Cheats off: the game's own rewards are back"), false);
+            p.active_tab = 0;
+            g_pane.shown.valid = false;
+            g_pane.focus_first = true;
+        } else {
+            set_notice(p, std::string(tr("无法写入 ", "Could not save ")) + "cheats: " + err, true);
+        }
+        pane_end(live);
+        return;
+    }
+    static constexpr const char* kRate[] = {"0", "0.25", "0.5", "0.75", "1", "1.25", "1.5", "2", "3", "4", "5", "10"};
+    static constexpr const char* kRateNames[] = {"0x", "0.25x", "0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x", "3x", "4x", "5x", "10x"};
+    constexpr int kRates = static_cast<int>(sizeof kRate / sizeof kRate[0]);
+    card_group("战斗奖励", "Battle rewards");
+    card_ini_choice(p, "reward_exp", "经验值倍率", "EXP rate", "打倒敌人获得的经验值。1x 为游戏原本的数值，从下一个敌人开始生效。",
+                    "EXP from defeated enemies. 1x is the game's own amount. Applies from the next enemy.",
+                    "xc3", "reward_exp", "1", kRate, kRateNames, kRateNames, kRates, false);
+    card_ini_choice(p, "reward_class_exp", "职业经验倍率", "Class EXP rate", "打倒敌人获得的职业经验。1x 为游戏原本的数值，从下一个敌人开始生效。",
+                    "Class EXP from defeated enemies. 1x is the game's own amount. Applies from the next enemy.",
+                    "xc3", "reward_class_exp", "1", kRate, kRateNames, kRateNames, kRates, false);
+    card_ini_choice(p, "reward_gold", "金币倍率", "Gold rate", "打倒敌人获得的金币。1x 为游戏原本的数值，从下一个敌人开始生效。",
+                    "Gold from defeated enemies. 1x is the game's own amount. Applies from the next enemy.",
+                    "xc3", "reward_gold", "1", kRate, kRateNames, kRateNames, kRates, false);
+    if (!g_cheats.empty()) {
+        ImGui::Dummy(ImVec2(0.0f, px(6.0f)));
+        ImGui::PushStyleColor(ImGuiCol_Text, kDimText);
+        ImGui::TextWrapped("%s", tr("以下金手指来自你自己放入 mods 文件夹的模组，更改立即生效。关闭会停止它，但它已经改变的内容会保留到游戏重启，除非它有恢复原值的选项。",
+                                    "The cheats below come from mods you put in the mods folder yourself. A change applies at once. "
+                                    "Switching one off stops it, but what it already changed stays until the game restarts, unless it "
+                                    "has a choice that puts the game's own values back."));
+        ImGui::PopStyleColor();
+    }
+    bool changed = false;
+    std::string last_mod;
+    std::vector<std::string> done;   // groups already drawn, as "mod\tgroup"
+    for (std::size_t i = 0; i < g_cheats.size() && !changed; ++i) {
+        const auto& c = g_cheats[i];
+        if (c.mod != last_mod) {
+            card_group(c.mod.c_str(), c.mod.c_str());
+            last_mod = c.mod;
+        }
+        const std::string id = "cheat_" + std::to_string(i);
+        std::string err;
+        if (c.group.empty()) {
+            bool on = c.enabled;
+            if (card_toggle(id.c_str(), c.title.c_str(), c.title.c_str(), "", "", &on, false, true)) {
+                if (nxrt::cheats::set_enabled(c.mod, c.title, on, &err)) {
+                    set_notice(p, c.title + (on ? tr("：已开启", ": on") : tr("：已关闭", ": off")), false);
+                } else {
+                    set_notice(p, std::string(tr("无法保存：", "Could not save: ")) + err, true);
+                }
+                changed = true;
+            }
+            continue;
+        }
+        const std::string key = c.mod + "\t" + c.group;
+        if (std::find(done.begin(), done.end(), key) != done.end()) continue;
+        done.push_back(key);
+        std::vector<std::string> items, titles;
+        int idx = -1;
+        for (const auto& o : g_cheats) {
+            if (o.mod != c.mod || o.group != c.group) continue;
+            if (o.enabled && idx < 0) idx = static_cast<int>(items.size());
+            items.push_back(o.choice);
+            titles.push_back(o.title);
+        }
+        items.push_back(tr("关闭", "Off"));
+        const int off = static_cast<int>(items.size()) - 1;
+        if (idx < 0) idx = off;
+        const int was = idx;
+        if (card_choice_vec(id.c_str(), c.group.c_str(), c.group.c_str(), "一次只能选一个，立即生效。", "One choice at a time. Applies at once.",
+                            &idx, items) && idx != was) {
+            const bool ok = idx == off ? nxrt::cheats::set_enabled(c.mod, titles[static_cast<std::size_t>(was)], false, &err)
+                                       : nxrt::cheats::set_enabled(c.mod, titles[static_cast<std::size_t>(idx)], true, &err);
+            if (ok) set_notice(p, c.group + ": " + items[static_cast<std::size_t>(idx)], false);
+            else set_notice(p, std::string(tr("无法保存：", "Could not save: ")) + err, true);
+            changed = true;
+        }
+    }
+    if (changed) refresh_cheats();
+    pane_end(live);
+}
+
 // ---- Tab bar helper -----------------------------------------------------------------------------------------------------------------
 void draw_category_tabs(Page& p) {
     struct TabDef {
@@ -2034,8 +2137,20 @@ void draw_category_tabs(Page& p) {
         {"玩法", "Gameplay"},
         {"界面与快捷键", "Overlay"},
         {"Iris", "Iris"},
+        {"金手指", "Cheats"},
     };
     constexpr int kTabCount = static_cast<int>(sizeof kTabs / sizeof kTabs[0]);
+    // the Cheats tab asks first, every time until the player agrees (a "Not now" leaves the current tab as it is)
+    auto go = [&](int t) {
+        if (t == kCheatsTab && !cheats_on()) {
+            g_ask_cheats = true;
+            return;
+        }
+        p.active_tab = t;
+        g_pane.shown.valid = false;
+        g_pane.focus_first = true;
+    };
+    if (p.active_tab == kCheatsTab && !cheats_on()) p.active_tab = 0;   // switched off from outside (the file)
 
     const float total_w = ImGui::GetContentRegionAvail().x;
     const float gap = px(8.0f);
@@ -2052,11 +2167,7 @@ void draw_category_tabs(Page& p) {
         const bool hov = ImGui::IsItemHovered();
         const bool foc = ImGui::IsItemFocused();
         ImGui::PopID();
-        if (clicked) {
-            p.active_tab = i;
-            g_pane.shown.valid = false;
-            g_pane.focus_first = true;
-        }
+        if (clicked) go(i);
         const ImU32 bg = sel ? IM_COL32(28, 86, 102, 235)
                              : (hov || foc) ? IM_COL32(24, 64, 82, 195) : IM_COL32(12, 24, 40, 175);
         dl->AddRectFilled(pos, ImVec2(pos.x + btn_w, pos.y + btn_h), bg, px(8.0f));
@@ -2074,15 +2185,39 @@ void draw_category_tabs(Page& p) {
     }
 
     // L1 / R1 gamepad shoulder buttons switch tabs cleanly
-    if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false)) {
-        p.active_tab = (p.active_tab + kTabCount - 1) % kTabCount;
-        g_pane.shown.valid = false;
-        g_pane.focus_first = true;
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false)) go((p.active_tab + kTabCount - 1) % kTabCount);
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)) go((p.active_tab + 1) % kTabCount);
+
+    if (g_ask_cheats) {
+        ImGui::OpenPopup("##cheats_confirm");
+        g_ask_cheats = false;
     }
-    if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)) {
-        p.active_tab = (p.active_tab + 1) % kTabCount;
-        g_pane.shown.valid = false;
-        g_pane.focus_first = true;
+    if (ImGui::BeginPopupModal("##cheats_confirm", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) {
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + px(460.0f));
+        ImGui::TextUnformatted(tr("开启金手指？", "Turn on cheats?"));
+        ImGui::Dummy(ImVec2(0.0f, px(4.0f)));
+        ImGui::TextUnformatted(tr("金手指会改变游戏的玩法，例如战斗获得的经验值、职业经验和金币。你的选择和设置的倍率会被记住，可以随时在此页关闭。",
+                                  "Cheats change how the game plays, such as the EXP, class EXP and gold battles give. Your choice and "
+                                  "the rates you set are remembered. You can turn cheats off again in this tab."));
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy(ImVec2(0.0f, px(6.0f)));
+        if (ImGui::Button(tr("开启", "Turn on"), ImVec2(px(120.0f), 0.0f))) {
+            std::string err;
+            if (config_write("xc3", "cheats", "true", &err)) {
+                p.active_tab = kCheatsTab;
+                g_pane.shown.valid = false;
+                g_pane.focus_first = true;
+                refresh_cheats();
+            } else {
+                set_notice(p, std::string(tr("无法写入 ", "Could not save ")) + "cheats: " + err, true);
+            }
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine();
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();   // "Not now" has the focus: a stray confirm press turns nothing on
+        if (ImGui::Button(tr("暂不", "Not now"), ImVec2(px(120.0f), 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
     }
 }
 
@@ -2093,7 +2228,10 @@ void draw_settings_page(UiHost& host) {
     Page& p = page;
     static int last_frame = -2;
     const int frame = ImGui::GetFrameCount();
-    if (frame != last_frame + 1) g_pane.focus_first = true;
+    if (frame != last_frame + 1) {
+        g_pane.focus_first = true;
+        refresh_cheats();   // the menu has just opened: read the cheats again (a mod may have been added or changed)
+    }
     last_frame = frame;
     if (!p.loaded) {
         p.edit = host.settings();
@@ -2116,6 +2254,7 @@ void draw_settings_page(UiHost& host) {
         case 3: tab_controls(host, live, p, bottom_h); break;
         case 4: tab_gameplay(live, p, bottom_h); break;
         case 6: tab_iris(live, p, bottom_h); break;
+        case 7: tab_cheats(live, p, bottom_h); break;
         default: tab_overlay(host, live, p, bottom_h); break;
     }
 

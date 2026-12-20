@@ -59,4 +59,27 @@ void exec_program(const CheatProgram& prog, const RuntimeConfig& cfg, uint64_t h
 size_t loaded_count();
 void clear();
 
+// ---- Switching cheats while the game runs (the F1 menu's Cheats tab) ----
+// A cheat titled "Group = choice" belongs to that group of its mod: switching one choice on switches the others off.
+struct CheatEntry {
+    std::string mod;
+    std::string title;
+    std::string group;    // empty for a plain switch
+    std::string choice;   // the part after " = ", or the whole title
+    bool enabled = false;
+};
+
+// "Group = choice" -> "Group", anything else -> "".
+std::string group_of(const std::string& title);
+// Every cheat this game build can run from the mods folder ([fs] mods), switched on or not, mods in name order, cheats in
+// file order. Disabled mods and pure .text patches (applied by the setup, not live) are left out. Empty without [fs] mods.
+std::vector<CheatEntry> list_available();
+// Switches one cheat on or off: rewrites mods/.cheats_enabled.tsv and reloads the cheats before the next frame.
+bool set_enabled(const std::string& mod, const std::string& title, bool on, std::string* err = nullptr);
+// The text of .cheats_enabled.tsv after that switch (other lines and comments kept). Used by set_enabled and the tests.
+std::string rewrite_enabled_tsv(const std::string& text, const std::string& mod, const std::string& title, bool on);
+// Reads the cheat list again before the next frame. The frame tick also does this by itself when .cheats_enabled.tsv
+// changes on disk (checked once a second), so a tool that edits the file applies without a restart.
+void reload();
+
 }  // namespace nxrt::cheats

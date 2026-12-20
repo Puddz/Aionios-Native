@@ -672,3 +672,10 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 
 - XC3 marks 960x540 as a dynamic scene size. NVN scales its viewport and attachments with the scene to keep water shading aligned with half-resolution ambient occlusion. Added attachment scale tests for 1440p and 4K.
 - The DLSS replay and TAAU shaders stabilize nearly stationary detail across dynamic input sizes on the native preset. Preserve compatible history and return to DLAA after sustained native rendering. Documented the optional stabilization filter in the configuration reference.
+- In runtime/src/core/cheats.cpp and runtime/include/nxrt/cheats.h, cheats can be switched while the game runs: `list_available`
+  lists every cheat of the mods folder for this build, `set_enabled` rewrites mods/.cheats_enabled.tsv (a title `Group = choice`
+  switches the other choices of its group off) and the list is read again before the next frame, also when another program
+  changes the file (checked once a second). Test in runtime/tests/test_cheats.cpp.
+- In runtime/src/gfx/play/play_ui.cpp, a Cheats tab in the F1 menu: it asks before it opens (`[xc3] cheats`), holds XC3's battle
+  reward rates and a switch for each cheat of the player's own mods. Regenerated runtime/docs/CONFIG.md for `[xc3] cheats` and
+  `reward_exp`, `reward_class_exp`, `reward_gold`.

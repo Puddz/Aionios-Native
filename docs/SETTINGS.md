@@ -26,7 +26,7 @@ option is added or its choices change, change both `launcher/settings.json` and 
 
 Only in the menu, because they are tuning or need the game running: window size, key bindings, stick centre and outer
 range, texture LOD bias, ASTC quality, the two GPU memory switches, the spatial
-sharpener, HDR highlight boost, UI brightness and test patterns, the counter hotkey. Only in the
+sharpener, HDR highlight boost, UI brightness and test patterns, the counter hotkey, and the Cheats tab (below). Only in the
 launcher: the output device list of this PC, and the launcher's own two options. In neither:
 `[xc3] no_aggro`, a developer switch for test runs (field enemies do not notice the party), set in `nxrt.ini` by hand.
 `[xc3] grass_native`, a developer switch (on by default): `false` runs the game's own grass instance build, `check` runs both and compares them.
@@ -146,6 +146,25 @@ python tools/ci/check_play_settings.py  # controls.ini keys: read and written, n
   runtime reports.
 - **The overlay is missing entirely**: the game still runs; `--gfx window` plus editing the two files by hand is the way
   back in. The settings page is not a single point of failure.
+
+## Cheats (F1 menu)
+
+The F1 menu's last tab, **Cheats**, asks first: *Turn on cheats?* **Turn on** opens it and is remembered
+(`[xc3] cheats = true`); **Not now** leaves everything as it is and the tab asks again on the next click. Switching
+**Cheats** off in the tab puts the game's own rewards back, and the tab asks again after that. The tab is in the menu
+only, not in the launcher, so that a player always meets the question in the game first.
+
+| option | file | key | default |
+|---|---|---|---|
+| EXP rate | `nxrt.ini` | `[xc3] reward_exp` | `1` (the game's own); 0x to 10x |
+| Class EXP rate | `nxrt.ini` | `[xc3] reward_class_exp` | `1` |
+| Gold rate | `nxrt.ini` | `[xc3] reward_gold` | `1` |
+
+The rates apply to enemies defeated in battle, from the next one on, while the game runs. They do nothing while
+`cheats` is off. Below them the tab lists the cheats of mods you installed yourself (`recompdata/mods/<name>/cheats/<build
+id>.txt`, Atmosphere format) with a switch each; a change applies at once. A cheat titled `Group = choice` is one choice
+of a group, and only one choice of a group is on at a time. A mod's own cheat that rewrites the reward table should not
+be used together with the rates above.
 
 ## Optional Iris combat meter
 

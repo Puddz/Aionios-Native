@@ -5,7 +5,8 @@
 > decodes every path of the 3.0.0 `bf3.arh`), but **the runtime's mod loader does not reach XC3's archive yet**:
 > `apply_mods` in `fs_romfs.cpp` overlays only the program's own romfs, which holds just `dummy.bin`, and knows the
 > archive only as `bf2.ard` / `bf2.arh`. XC3 reads `bf3.ard` from add-on content `010074F013263009`. So a file mod
-> that replaces game data has no effect in this port today; cheats (`mods/<name>/cheats/`) do work. The tools below
+> that replaces game data has no effect in this port today; cheats (`mods/<name>/cheats/`) do work, and the F1 menu's Cheats tab switches them while the game runs
+> ([docs/SETTINGS.md](../../docs/SETTINGS.md#cheats-f1-menu)). The tools below
 > have not been re-tested on XC3.
 
 Everything the mod work needs lives here, so a future round finds it in one place instead of across

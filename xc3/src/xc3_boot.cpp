@@ -62,6 +62,8 @@
 void xc3_vault_config();                       // xc3_vault.cpp: [xc3] vault, before the game starts
 void xc3_vault_install(uint64_t main_base);   // xc3_vault.cpp
 void xc3_grass_install(uint64_t main_base);   // xc3_grass.cpp
+void xc3_rewards_init(uint64_t main_base);    // xc3_rewards.cpp
+void xc3_rewards_tick();
 #include <vector>
 
 #include "xc3ns2/xc3ns2_game.h"
@@ -1660,6 +1662,7 @@ int main(int argc, char **argv) {
 
     xc3_vault_install(main_base);   // [xc3] vault: the standalone Heroes' Vault (xc3_vault.cpp)
     xc3_grass_install(main_base);   // [xc3] grass_native: the grass instance build in native code (xc3_grass.cpp)
+    xc3_rewards_init(main_base);    // [xc3] cheats + reward_*: battle reward multipliers, run from the frame gate below (xc3_rewards.cpp)
 
     // The frame-rate gate (xc3/sites/sites-main.txt). XC3 ends each frame in 0x7101443300, spinning on a stopwatch until
     // period * vsyncs * 0.997 seconds have passed (period 1/60, vsyncs 1 on Switch 2): its own 60 fps lock, below the
@@ -1677,6 +1680,7 @@ int main(int argc, char **argv) {
             nxrt::play::external_selftest_tick();
             xc3::prompts::tick();
             xc3::title::tick();
+            xc3_rewards_tick();
         }
         nxrt::FrameLimiter* lim = g_fast_frames ? nxrt::play::limiter() : nullptr;
         if (!lim) return 0;

@@ -35,6 +35,11 @@ struct State {
     bool pending_config_load = false;
     bool initialized = false;
     bool warned_unsafe = false;
+    bool started = false;                       // init_from_config ran: a reload has a base to load against
+    bool reloading = false;                     // the next load is a reload (logged even with nothing on)
+    bool tsv_known = false;                     // .cheats_enabled.tsv existed at the last load
+    std::filesystem::file_time_type tsv_time{}; // its time then
+    uint64_t next_check_ms = 0;                 // when the frame tick looks at the file again
 };
 
 State& state() {
@@ -627,8 +632,19 @@ static void load_from_config_locked(uint64_t main_base) {
     std::error_code ec;
     const std::filesystem::path mods_dir(mods_str);
     if (!std::filesystem::is_directory(mods_dir, ec)) return;
+    {
+        const auto tsv = mods_dir / ".cheats_enabled.tsv";
+        st.tsv_time = std::filesystem::last_write_time(tsv, ec);
+        st.tsv_known = !ec;
+        ec.clear();
+    }
+    const bool reloading = st.reloading;
+    st.reloading = false;
     const auto enabled_map = read_cheats_enabled_tsv(mods_dir);
-    if (enabled_map.empty()) return;
+    if (enabled_map.empty()) {
+        if (reloading) NXLOG_I(kTag, "reloaded: no cheat switched on");
+        return;
+    }
 
     for (const auto& [mod_name, titles] : enabled_map) {
         if (list_has(disabled, mod_name)) continue;
@@ -660,9 +676,34 @@ static void load_from_config_locked(uint64_t main_base) {
             }
         }
     }
-    if (!st.programs.empty()) {
-        NXLOG_I(kTag, "loaded %zu active runtime cheat(s) from %s (text_end=0x%llx)",
+    if (!st.programs.empty() || reloading) {
+        NXLOG_I(kTag, "%s %zu active runtime cheat(s) from %s (text_end=0x%llx)", reloading ? "reloaded:" : "loaded",
                 st.programs.size(), mods_str.c_str(), static_cast<unsigned long long>(text_end));
+    }
+}
+
+// Asks for a fresh load before the next frame. The caller holds st.mu.
+static void request_reload_locked(State& st) {
+    if (!st.started) return;
+    st.pending_config_load = true;
+    st.initialized = false;
+    st.reloading = true;
+}
+
+// Once a second: has .cheats_enabled.tsv been written since the last load? The caller holds st.mu.
+static void watch_tsv_locked(State& st) {
+    if (!st.started || st.pending_config_load) return;
+    const uint64_t now = GetTickCount64();
+    if (now < st.next_check_ms) return;
+    st.next_check_ms = now + 1000;
+    const std::string mods_str = config_get_str("fs", "mods", "");
+    if (mods_str.empty()) return;
+    std::error_code ec;
+    const auto t = std::filesystem::last_write_time(std::filesystem::path(mods_str) / ".cheats_enabled.tsv", ec);
+    const bool known = !ec;
+    if (known != st.tsv_known || (known && t != st.tsv_time)) {
+        NXLOG_I(kTag, "the list of cheats switched on changed on disk: reloading");
+        request_reload_locked(st);
     }
 }
 
@@ -672,6 +713,8 @@ void init_from_config(uint64_t main_base) {
     st.pending_main_base = main_base;
     st.pending_config_load = true;
     st.initialized = false;
+    st.started = true;
+    st.reloading = false;
     st.programs.clear();
     if (!st.nso_bid.empty() && st.nso_text_end > 0) {
         load_from_config_locked(main_base);
@@ -690,6 +733,7 @@ void tick() {
     {
         State& st = state();
         std::lock_guard<std::mutex> lk(st.mu);
+        watch_tsv_locked(st);
         if (st.pending_config_load && !st.initialized) {
             load_from_config_locked(st.pending_main_base);
         }
@@ -716,6 +760,148 @@ void clear() {
     std::lock_guard<std::mutex> lk(st.mu);
     st.programs.clear();
     st.initialized = false;
+    st.started = false;
+    st.pending_config_load = false;
+}
+
+std::string group_of(const std::string& title) {
+    const size_t eq = title.find(" = ");
+    if (eq == std::string::npos || eq == 0) return {};
+    std::string g = trim(title.substr(0, eq));
+    return trim(title.substr(eq + 3)).empty() ? std::string() : g;
+}
+
+std::string rewrite_enabled_tsv(const std::string& text, const std::string& mod, const std::string& title, bool on) {
+    const std::string group = group_of(title);
+    const std::string lmod = to_lower(trim(mod));
+    std::string out;
+    size_t pos = 0;
+    while (pos < text.size()) {
+        const size_t nl = text.find('\n', pos);
+        std::string line = text.substr(pos, (nl == std::string::npos ? text.size() : nl) - pos);
+        pos = nl == std::string::npos ? text.size() : nl + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t tab = line.find('\t');
+        if (!line.empty() && line[0] != '#' && tab != std::string::npos && tab != 0) {
+            const std::string m = trim(line.substr(0, tab)), t = trim(line.substr(tab + 1));
+            // this cheat, or (when switching a choice on) another choice of the same group of the same mod
+            if (to_lower(m) == lmod && (t == title || (on && !group.empty() && group_of(t) == group))) continue;
+        }
+        if (line.empty()) continue;
+        out += line;
+        out += '\n';
+    }
+    if (on) out += trim(mod) + "\t" + title + "\n";
+    return out;
+}
+
+std::vector<CheatEntry> list_available() {
+    std::vector<CheatEntry> out;
+    const std::string mods_str = config_get_str("fs", "mods", "");
+    if (mods_str.empty()) return out;
+    const std::string exefs_str = config_get_str("fs", "exefs", "");
+    auto [bid, text_end] = exefs_str.empty() ? std::pair<std::string, uint64_t>{"", 0} : read_main_exefs_info(exefs_str);
+    {
+        State& st = state();
+        std::lock_guard<std::mutex> lk(st.mu);
+        if (bid.empty()) bid = st.nso_bid;
+        if (text_end == 0) text_end = st.nso_text_end;
+    }
+    const auto disabled = split_csv(config_get_str("mods", "disabled", ""));
+    const auto pending = split_csv(config_get_str("mods", "pending_rebuild", ""));
+    std::error_code ec;
+    const std::filesystem::path mods_dir(mods_str);
+    if (!std::filesystem::is_directory(mods_dir, ec)) return out;
+    const auto enabled_map = read_cheats_enabled_tsv(mods_dir);
+    std::vector<std::filesystem::path> dirs;
+    for (const auto& e : std::filesystem::directory_iterator(mods_dir, ec))
+        if (e.is_directory(ec) && e.path().filename().string().rfind('.', 0) != 0) dirs.push_back(e.path());
+    std::sort(dirs.begin(), dirs.end());
+    for (const auto& mod_dir : dirs) {
+        const std::string mod_name = mod_dir.filename().string();
+        if (list_has(disabled, mod_name) || list_has(pending, mod_name)) continue;
+        std::vector<std::string> on;
+        for (const auto& [m, titles] : enabled_map)
+            if (to_lower(m) == to_lower(mod_name)) on.insert(on.end(), titles.begin(), titles.end());
+        std::set<std::string> listed;
+        std::set<std::filesystem::path> seen;
+        for (const auto& root : cheat_roots_for_mod(mod_dir)) {
+            std::vector<std::filesystem::path> files;
+            for (const auto& e : std::filesystem::directory_iterator(root, ec))
+                if (e.is_regular_file(ec) && to_lower(e.path().extension().string()) == ".txt") files.push_back(e.path());
+            std::sort(files.begin(), files.end());
+            for (const auto& fp : files) {
+                if (!cheat_bid_matches(fp.stem().string(), bid)) continue;
+                if (!seen.insert(std::filesystem::weakly_canonical(fp, ec)).second) continue;
+                std::ifstream in(fp, std::ios::binary);
+                if (!in) continue;
+                const std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                // every section title in file order, then the parser itself decides which ones would run
+                std::vector<std::string> titles;
+                size_t pos = 0;
+                while (pos < content.size()) {
+                    const size_t nl = content.find('\n', pos);
+                    const std::string line = trim(content.substr(pos, (nl == std::string::npos ? content.size() : nl) - pos));
+                    pos = nl == std::string::npos ? content.size() : nl + 1;
+                    if (line.size() >= 2 && line.front() == '[' && line.back() == ']') titles.push_back(trim(line.substr(1, line.size() - 2)));
+                }
+                const auto runnable = parse_txt_filtered(mod_name, content, text_end, titles);
+                for (const auto& prog : runnable) {
+                    if (!listed.insert(prog.title).second) continue;
+                    CheatEntry c;
+                    c.mod = mod_name;
+                    c.title = prog.title;
+                    c.group = group_of(prog.title);
+                    c.choice = c.group.empty() ? prog.title : trim(prog.title.substr(prog.title.find(" = ") + 3));
+                    c.enabled = list_has(on, prog.title);
+                    out.push_back(std::move(c));
+                }
+            }
+        }
+    }
+    return out;
+}
+
+bool set_enabled(const std::string& mod, const std::string& title, bool on, std::string* err) {
+    const std::string mods_str = config_get_str("fs", "mods", "");
+    if (mods_str.empty()) {
+        if (err) *err = "[fs] mods is not set";
+        return false;
+    }
+    const std::filesystem::path tsv = std::filesystem::path(mods_str) / ".cheats_enabled.tsv";
+    std::string text;
+    {
+        std::ifstream in(tsv, std::ios::binary);
+        if (in) text.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    }
+    const std::string next = rewrite_enabled_tsv(text, mod, title, on);
+    std::filesystem::path tmp = tsv;
+    tmp += L".tmp";
+    {
+        std::ofstream o(tmp, std::ios::binary | std::ios::trunc);
+        o << next;
+        if (!o.good()) {
+            if (err) *err = "could not write " + tmp.string();
+            return false;
+        }
+    }
+    if (!MoveFileExW(tmp.c_str(), tsv.c_str(), MOVEFILE_REPLACE_EXISTING)) {
+        if (err) *err = "could not replace " + tsv.string();
+        std::error_code ec;
+        std::filesystem::remove(tmp, ec);
+        return false;
+    }
+    NXLOG_I(kTag, "%s: %s switched %s", mod.c_str(), title.c_str(), on ? "on" : "off");
+    State& st = state();
+    std::lock_guard<std::mutex> lk(st.mu);
+    request_reload_locked(st);
+    return true;
+}
+
+void reload() {
+    State& st = state();
+    std::lock_guard<std::mutex> lk(st.mu);
+    request_reload_locked(st);
 }
 
 }  // namespace nxrt::cheats

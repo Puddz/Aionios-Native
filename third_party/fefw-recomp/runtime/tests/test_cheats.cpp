@@ -8,6 +8,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <string>
 #include <vector>
 
 #include "nxrt/cheats.h"
@@ -179,4 +180,27 @@ NXTEST(cheats_load_filters_code_patches_and_pending_rebuild) {
     nxrt::cheats::tick_with_buttons(0);
     CHECK_EQ(heap_mem.read<uint32_t>(0x20), 0x777u);
     nxrt::cheats::clear();
+}
+
+NXTEST(cheats_groups_and_enabled_list_rewrite) {
+    using nxrt::cheats::group_of;
+    using nxrt::cheats::rewrite_enabled_tsv;
+    CHECK(group_of("EXP = 2x") == "EXP");
+    CHECK(group_of("Class EXP = 0.5x") == "Class EXP");
+    CHECK(group_of("Infinite HP").empty());
+    CHECK(group_of(" = 2x").empty());
+    CHECK(group_of("EXP = ").empty());
+
+    const std::string start = "# switched on\nOther\tEXP = 3x\nRewards\tEXP = 1x\r\nRewards\tGold = 2x\nRewards\tInfinite HP\n";
+    // a choice switched on replaces the other choices of its group in the same mod, nothing else
+    CHECK(rewrite_enabled_tsv(start, "Rewards", "EXP = 2x", true) ==
+            "# switched on\nOther\tEXP = 3x\nRewards\tGold = 2x\nRewards\tInfinite HP\nRewards\tEXP = 2x\n");
+    // switching a choice off drops only that line
+    CHECK(rewrite_enabled_tsv(start, "Rewards", "Gold = 2x", false) ==
+            "# switched on\nOther\tEXP = 3x\nRewards\tEXP = 1x\nRewards\tInfinite HP\n");
+    // a plain cheat; switching on twice keeps one line
+    CHECK(rewrite_enabled_tsv(start, "Rewards", "Infinite HP", true) ==
+            "# switched on\nOther\tEXP = 3x\nRewards\tEXP = 1x\nRewards\tGold = 2x\nRewards\tInfinite HP\n");
+    CHECK(rewrite_enabled_tsv("", "Rewards", "EXP = 2x", true) == "Rewards\tEXP = 2x\n");
+    CHECK(rewrite_enabled_tsv("", "Rewards", "EXP = 2x", false).empty());
 }
