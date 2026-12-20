@@ -930,8 +930,57 @@ movie_pts_wallclock = 0
 def stage_config(L, r):
     for d in (L.save, L.logs, L.missing):
         d.mkdir(parents=True, exist_ok=True)
+    ensure_ini(L, r.log)
+
+
+def ensure_ini(L, log=None):
+    """nxrt.ini with every line the setup writes, the player's values kept.
+
+    A launcher can make the file before the setup ever ran: RecompLauncher writes the player's choices into
+    {data}/nxrt.ini (recomplauncher.json `config`), and the setup used to keep any file it found. Such a file has no
+    [fs] romfs or [nvn] shader_cache, and the game stopped at boot unable to open its romfs (a player's report of
+    2026-12-20, probably this; reproduced with a one-setting file). A file without [fs] romfs gets every key of
+    ini_text it lacks, in its section or a new one at the end; nothing present is changed. A file with it is left
+    alone."""
     if not L.ini.is_file():
         L.ini.write_text(ini_text(L), encoding="utf-8", newline="\n")
+        return
+    raw = L.ini.read_bytes()
+    text = raw.decode("utf-8-sig", errors="replace")    # the runtime does not skip a byte order mark
+    lines = text.splitlines(keepends=True)
+    nl = "\r\n" if "\r\n" in text else "\n"
+
+    def entries(lines_):
+        cur = ""
+        for i, line in enumerate(lines_):
+            s = line.strip()
+            if s.startswith("[") and s.endswith("]"):
+                cur = s[1:-1].strip().lower()
+                yield i, cur, None, s
+            elif "=" in s and not s.startswith(("#", ";")):
+                yield i, cur, s.split("=", 1)[0].strip().lower(), s
+
+    have, end_of = set(), {}
+    for i, sec, key, _ in entries(lines):
+        end_of[sec] = i + 1                              # after the last line of the section's last occurrence
+        if key is not None:
+            have.add((sec, key))
+    if ("fs", "romfs") in have:
+        return      # the setup wrote it, or the player set the folder: a key left out on purpose stays out
+    missing = {}
+    for _, sec, key, s in entries(ini_text(L).splitlines()):
+        if key is not None and (sec, key) not in have:
+            missing.setdefault(sec, []).append(s)
+    if lines and not lines[-1].endswith(("\n", "\r")):
+        lines[-1] += nl
+    for sec in sorted((s for s in missing if s in end_of), key=lambda s: -end_of[s]):
+        lines[end_of[sec]:end_of[sec]] = [s + nl for s in missing[sec]]
+    for sec in (s for s in missing if s not in end_of):
+        lines += ["[%s]%s" % (sec, nl)] + [s + nl for s in missing[sec]]
+    L.ini.write_bytes("".join(lines).encode("utf-8"))
+    if log and missing:
+        log("settings: added to nxrt.ini what it lacked: %s"
+            % ", ".join("[%s] %s" % (sec, s.split("=", 1)[0].strip()) for sec in missing for s in missing[sec]))
 
 
 def check_tools(L):
@@ -1402,6 +1451,9 @@ def cmd_play(a):
         if cmd_prepare(a) != EXIT_OK:
             print("error: the game needs a new build for this release: run the setup again", flush=True)
             return EXIT_MISSING
+    # A data folder whose nxrt.ini a launcher made before the setup ran (ensure_ini): mended here too, since a finished
+    # build does not run the setup's stages again.
+    ensure_ini(L, Reporter(L.logs / "setup.log").log)
     # DLSS chosen (in the launcher, or in the F1 page last time) but NVIDIA's DLLs not here yet: fetch them first. On failure
     # the runtime says so in its log and upscales with the built-in temporal upscaler instead.
     if (wants_dlss(L) or wants_framegen(L)) and not dlss_ready(L):
