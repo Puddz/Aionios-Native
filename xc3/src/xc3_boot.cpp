@@ -1790,7 +1790,11 @@ int main(int argc, char **argv) {
     // (318 -> 2280 plants) and the three 25 m layers 105 m (40 -> 216 plants each), from a cell pool of 2.9 MB that
     // was under half used. Layers of kind 3 in mode 0 (the densest ground cover) are not changed: the game replaces
     // their range with a fixed 50 m after the hook; [xc3] grass_dense_distance, below, scales that one.
-    // The cell bitmap holds 65536 cells a layer, (2 * range / cell + 1) squared: 4 x 25 m over 20 m cells is 121.
+    // The cell bitmap holds 65536 cells a layer, (2 * range / cell + 1) squared: 4 x 25 m over 20 m cells is 121. It is the
+    // first 8 KiB of the cell pool's allocation and the game never checks it, so a larger range clears and marks the first
+    // planted cells behind it, and the next walk over the layer's cells crashes (0x710101feec). The wide dense routine
+    // 0x7101023840 is the one that gets there: 10 m cells and one square for each of up to 5 detail levels, so 56 cells
+    // to each side is its most. The other two have one square and cells of 10 m or more: 127. The range stops there.
     //
     // The draw distances are read again four times a second, so a change in the F1 menu shows in the running game. The
     // hooks are always there; at 1 they hand the game's own value on untouched.
@@ -1812,7 +1816,13 @@ int main(int argc, char **argv) {
                 const float mul = live_mul("grass_distance", "grass", s_grass, s_grass_next, 4.0f);
                 if (mul <= 1.0f) return 0;
                 const float own = c->v[0].f[0];
-                if (own > 0.0f && own < 500.0f) c->v[0].f[0] = own * mul;
+                const float most = addr == g_main_base + 0x1023840u ? 565.0f : 1275.0f;   // what the cell bitmap holds
+                if (own > 0.0f && own < 500.0f) c->v[0].f[0] = (std::max)(own, (std::min)(own * mul, most));
+                if (own > 0.0f && own < 500.0f && own * mul > most) {
+                    static std::atomic<int> capped{0};
+                    if (capped.fetch_add(1) < 3)
+                        NXLOG_I("xc3", "grass distance: layer %d, the game's %.1f m, stops at %.1f m (the cell bitmap holds no more)", static_cast<int>(c->x[2]), own, c->v[0].f[0]);
+                }
                 static std::atomic<int> lines{0};
                 if (lines.fetch_add(1) < 10)
                     NXLOG_I("xc3", "grass distance at 0x%llx: layer %d, the game's %.1f m, handed on as %.1f m", static_cast<unsigned long long>(addr),
