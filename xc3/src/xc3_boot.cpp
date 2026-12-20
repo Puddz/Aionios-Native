@@ -1540,8 +1540,9 @@ int main(int argc, char **argv) {
     // from it, 1% low 119-121); with 64, 0 or 1 such frames, 1% low 127-129 (two alternated pairs). The same bytes are uploaded.
     if (!nxrt::config_has("nvn", "tex_prep_stage_kb")) nxrt::config_set("nvn", "tex_prep_stage_kb", "64");
     xc3_vault_config();
-    // XC3's control.nacp (SupportedLanguageFlag 0x70DE) has no American English, so default to British English.
-    nxrt::config_set("system", "language", "BritishEnglish");
+    // XC3's control.nacp (SupportedLanguageFlag 0x70DE) has no American English. The player's [system] language is kept (it was overwritten
+    // with British English here, so no other language could be chosen); with "auto" the runtime takes the Windows language, a US English
+    // Windows becomes British English, and a language XC3 lacks falls back to British English as well.
     _putenv_s("NXRT_TITLE_SUPPORTED_LANGUAGES", "Japanese,BritishEnglish,French,German,Italian,Spanish,Korean,SimplifiedChinese,TraditionalChinese");
     nxrt::config_set("system", "region", "USA");
     // F11 (see LiveInput) traces the next frame; with this default the trace also writes every sampled texture's prepared

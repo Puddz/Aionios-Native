@@ -21,6 +21,7 @@ This directory is a **modified fork** of `Goldoire/fefw-recomp` (the original Gi
 
 | `file` | date | change |
 |---|---|---|
+| `runtime/src/services/common.cpp`, `runtime/docs/CONFIG.md` | 2026-12-20 | A language the title lacks, with no sibling it has, falls back to whichever English the title has (British when it has no American English) instead of always American English. |
 | `runtime/docs/CONFIG.md` | 2026-12-18 | Document `[nvn] submit_batch`. |
 | `runtime/src/kernel/sched.cpp`, `runtime/docs/CONFIG.md` | 2026-12-18 | `[sched] solo_core = N` keeps the physical core of console core N for the threads of that core on SMT CPUs; the other guest threads leave it. |
 | `runtime/include/nxrt/frame_limiter.h`, `runtime/src/gfx/nvn/nvn_present.cpp`, `runtime/docs/CONFIG.md` | 2026-12-18 | Present smoothing (`[nvn] present_smooth`): with a period set by the game module, a present that would come sooner than the period after the previous one is held back. |

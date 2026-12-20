@@ -313,6 +313,7 @@ TitleProfile load_profile() {
         bool named = !want.empty() && lower(want) != "auto" && parse_language(want, l);
         if (!named) from = windows_language(l) ? "Windows" : "default";
         if (supported_or_sibling(l, p.supported_languages, pick)) p.language = pick;
+        else if (supported_or_sibling(Language::AmericanEnglish, p.supported_languages, pick)) p.language = pick;  // English, either one the title has
         else p.language = Language::AmericanEnglish;
         if (!named && !want.empty() && lower(want) != "auto") NXLOG_W("services", "language '%s' is not a language name; using %s", want.c_str(), from.c_str());
         NXLOG_I("services", "language %s (from %s; asked for '%s')", language_code(p.language), from.c_str(), want.c_str());
