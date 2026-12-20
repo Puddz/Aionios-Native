@@ -49,6 +49,7 @@ enum class Upscaler { Taau, Bilinear, Fsr3, Dlss, Auto };
 
 struct Settings {
     Upscaler upscaler = Upscaler::Taau;
+    bool stabilize = true;
     int jitter_sign = 0;     // bit 0 flips x, bit 1 flips y (debug)
     int mv_sign = 0;         // the same for the motion vectors
     float max_weight = 12.0f;
@@ -57,7 +58,7 @@ struct Settings {
 
 // [dlss] hot_file (NXRT_DLSS_HOT_FILE): "key=value" lines, re-read four times a second, so the upscaler and its tuning can be
 // A/B'd while the game runs (the ini itself is read once, HANDOVER 90). Keys: upscaler, history_weight, jitter_sign, mv_sign,
-// sharpness. A changed upscaler bumps a generation counter, and a network whose history came from another upscaler resets.
+// sharpness, dlaa_stabilize. A changed upscaler bumps a generation counter, and a network whose history came from another upscaler resets.
 std::atomic<int> g_upscaler_gen{0};
 static int g_upscaler_seen = -1;
 const char* upscaler_name(Upscaler u);   // defined below settings()
@@ -98,6 +99,7 @@ const Settings& settings() {
         r.upscaler = parse_upscaler_str(u);
         if (u != "taau" && u != "bilinear" && u != "spatial" && u != "fsr3" && u != "fsr" && u != "dlss" && u != "auto")
             NXLOG_W(kTag, "[dlss] upscaler = %s is not known: taau", u.c_str());
+        r.stabilize = config_get_bool("dlss", "dlaa_stabilize", true);
         r.jitter_sign = static_cast<int>(config_get_int("dlss", "jitter_sign", 0));
         r.mv_sign = static_cast<int>(config_get_int("dlss", "mv_sign", 0));
         r.max_weight = static_cast<float>(std::clamp(config_get_double("dlss", "history_weight", 12.0), 2.0, 64.0));
@@ -155,6 +157,9 @@ const Settings& settings() {
                         }
                     } else if (k == "history_weight") {
                         s.max_weight = static_cast<float>(std::clamp(std::atof(v.c_str()), 2.0, 64.0));
+                    } else if (k == "dlaa_stabilize") {
+                        s.stabilize = std::atoi(v.c_str()) != 0;
+                        NXLOG_I(kTag, "DLAA stabilization -> %d (hot)", int(s.stabilize));
                     } else if (k == "jitter_sign") {
                         s.jitter_sign = std::atoi(v.c_str());
                     } else if (k == "mv_sign") {
@@ -216,6 +221,7 @@ struct NetGpu {
     History hist;
     Img sdk[4];          // the SDK upscalers' colour, depth, motion (input size) and output (output size)
     Img sdk_up[3];       // colour, depth, motion enlarged to the upscaler's smallest input, when the game's picture is below it
+    bool stable_valid = false;
     bool sdk_valid = false;   // the SDK upscaler's own history holds this network's last frame
     VkExtent2D sdk_in = {}, sdk_out = {};
     Img dump;            // [dlss] dump_every: the input region as rgba16f
@@ -675,8 +681,21 @@ bool run_sdk(Frame& f, Upscaler u, NetGpu& n, const DlssEval& e, const extras::T
     // texture is RGBA8 and screens like Blade Resonance composite it onto a black swapchain with
     // SRC_ALPHA, turning the 3D scene completely black while UI renders on top. Force alpha = 1.0
     // before blit_out().
+    // SDK success invalidates the built-in history. Reuse its first image for the
+    // previous output frame, keeping validity separate so a fallback starts clean.
+    const bool restart = reset || !n.stable_valid;
+    n.stable_valid = false;
     if (VkDescriptorSet aset = f.alloc_set(t->alpha_set_layout())) {
-        t->record_opaque_alpha(f.cb, aset, n.sdk[3].img.view, out);
+        VkImageView history = VK_NULL_HANDLE;
+        static const bool native_preset = config_get_str("upscale", "render_quality", "") == "native";
+        const bool native_size = in.width == out.width && in.height == out.height;
+        if (u == Upscaler::Dlss && (native_size || native_preset) && settings().stabilize &&
+            ensure(n, n.hist.img[0], out, VK_FORMAT_R16G16B16A16_SFLOAT, "DLAA stability")) {
+            to_general(f, n.hist.img[0]);
+            history = n.hist.img[0].img.view;
+            n.stable_valid = true;
+        }
+        t->record_opaque_alpha(f.cb, aset, n.sdk[3].img.view, out, history, n.sdk[2].img.view, restart);
         gpu::memory_barrier(f.cb);
     }
     return true;
@@ -862,8 +881,13 @@ void dlss_replay(gpu::Frame& f, Obj* o) {
     std::copy(tf.mv_offset, tf.mv_offset + 2, prep.mv_offset);
 
     if (u == Upscaler::Fsr3 || u == Upscaler::Dlss) {
-        const bool sdk_reset = p.reset != 0 || !n.sdk_valid || n.sdk_in.width != in_img.width || n.sdk_in.height != in_img.height ||
+        const bool resized = n.sdk_in.width != in_img.width || n.sdk_in.height != in_img.height;
+        // DLSS accepts dynamic input sizes within its active range. Preserve the output history
+        // through these steps, but respect camera cuts, output changes and upscaler switches.
+        const bool keep_history = u == Upscaler::Dlss && settings().stabilize && n.stable_valid;
+        const bool sdk_reset = p.reset != 0 || !n.sdk_valid || (resized && !keep_history) ||
                                n.sdk_out.width != out_img.width || n.sdk_out.height != out_img.height;
+        if (resized && keep_history) NXLOG_D(kTag, "network %u: dynamic input %ux%u, reset %d", net.id, in_img.width, in_img.height, int(sdk_reset));
         if (run_sdk(f, u, n, *e, prep, in_img, out_img, tf.jitter, sdk_reset, frame_ms)) {
             blit_out(f, n.sdk[3].img, out, ro);
             n.sdk_valid = true;

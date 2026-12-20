@@ -7,6 +7,7 @@
 // Choosing DLSS later in the F1 page takes effect at the next start.
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <cmath>
@@ -171,7 +172,13 @@ public:
             if (s.set_options(vp, options(last_mode_, f.out)) != sl::Result::eOk) return fail("slDLSSSetOptions");
             NXLOG_I(kTag, "%s: model preset %s (mode %s)", name(), dlss_preset_in_mode(last_mode_).c_str(), mode_name(last_mode_));
         }
-        if (!same_out || !in_range(range_, f.render)) {
+        // Quality can accept native dimensions too. Return to DLAA after a sustained
+        // native stretch, without recreating the feature on transient dynamic-size spikes.
+        const bool native = f.render.width == f.out.width && f.render.height == f.out.height;
+        constexpr float kRestoreMs = 1500.0f;
+        native_ms_ = native && same_out ? std::min(native_ms_ + f.frame_ms, kRestoreMs) : 0.0f;
+        const bool restore_dlaa = native_ms_ >= kRestoreMs && last_mode_ != sl::DLSSMode::eDLAA;
+        if (!same_out || !in_range(range_, f.render) || restore_dlaa) {
             preset_epoch_ = epoch;
             sl::DLSSMode m = sl::DLSSMode::eDLAA;
             Range rg{f.out.width, f.out.height, f.out.width, f.out.height};
@@ -225,7 +232,7 @@ public:
         c.depthInverted = sl::Boolean::eTrue;
         c.cameraMotionIncluded = sl::Boolean::eTrue;
         c.motionVectors3D = sl::Boolean::eFalse;
-        c.reset = f.reset ? sl::Boolean::eTrue : sl::Boolean::eFalse;
+        c.reset = (f.reset || restore_dlaa) ? sl::Boolean::eTrue : sl::Boolean::eFalse;
         c.motionVectorsJittered = sl::Boolean::eFalse;
         if (s.constants(c, *frame, vp) != sl::Result::eOk) return fail("slSetConstants");
         sl::Resource col = resource(f.color), dep = resource(f.depth), mv = resource(f.motion), out = resource(f.output);
@@ -327,6 +334,7 @@ private:
     bool dlaa_ = false, failed_ = false;
     uint64_t vram_warnings_ = 0;
     sl::DLSSMode last_mode_ = sl::DLSSMode::eCount;
+    float native_ms_ = 0.0f;
     uint32_t preset_epoch_ = 0;
     VkExtent2D last_out_ = {};
     VkExtent2D ranges_out_ = {};

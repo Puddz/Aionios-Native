@@ -65,7 +65,8 @@ public:
     void record(VkCommandBuffer cb, VkDescriptorSet set, const TaauFrame& f);
     void record_prep(VkCommandBuffer cb, VkDescriptorSet set, const TaauPrepFrame& f);
     // Force alpha = 1.0 in place on an rgba16f storage image in GENERAL layout (SDK upscalers such as FSR 4.1.2 write alpha = 0.0).
-    void record_opaque_alpha(VkCommandBuffer cb, VkDescriptorSet set, VkImageView img, VkExtent2D size);
+    void record_opaque_alpha(VkCommandBuffer cb, VkDescriptorSet set, VkImageView img, VkExtent2D size,
+                             VkImageView history, VkImageView motion, bool reset);
 
 private:
     explicit Taau(gfx::Device& dev) : dev_(&dev) {}

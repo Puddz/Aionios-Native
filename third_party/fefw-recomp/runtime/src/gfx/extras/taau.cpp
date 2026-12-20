@@ -98,7 +98,7 @@ bool Taau::init() {
         li.pBindings = b;
         return vkCreateDescriptorSetLayout(d, &li, nullptr, out) == VK_SUCCESS;
     };
-    if (!make_layout(5, 1, &set_layout_) || !make_layout(3, 3, &prep_set_layout_) || !make_layout(0, 1, &alpha_set_layout_)) return false;
+    if (!make_layout(5, 1, &set_layout_) || !make_layout(3, 3, &prep_set_layout_) || !make_layout(0, 3, &alpha_set_layout_)) return false;
 
     auto make_pipe = [&](VkDescriptorSetLayout sl, uint32_t push, const uint32_t* code, size_t code_size, VkPipelineLayout* pl, VkPipeline* pipe) {
         VkPushConstantRange pcr = {VK_SHADER_STAGE_COMPUTE_BIT, 0, push};
@@ -122,7 +122,7 @@ bool Taau::init() {
     };
     return make_pipe(set_layout_, sizeof(TaauPush), kTaauComp, sizeof(kTaauComp), &layout_, &pipe_) &&
            make_pipe(prep_set_layout_, sizeof(PrepPush), kTaauPrepComp, sizeof(kTaauPrepComp), &prep_layout_, &prep_pipe_) &&
-           make_pipe(alpha_set_layout_, 8, kTaauOpaqueAlphaComp, sizeof(kTaauOpaqueAlphaComp), &alpha_layout_, &alpha_pipe_);
+           make_pipe(alpha_set_layout_, 12, kTaauOpaqueAlphaComp, sizeof(kTaauOpaqueAlphaComp), &alpha_layout_, &alpha_pipe_);
 }
 
 void Taau::destroy() {
@@ -220,16 +220,22 @@ void Taau::record_prep(VkCommandBuffer cb, VkDescriptorSet set, const TaauPrepFr
     vkCmdDispatch(cb, (w0 + 7) / 8, (h0 + 7) / 8, 1);
 }
 
-void Taau::record_opaque_alpha(VkCommandBuffer cb, VkDescriptorSet set, VkImageView img, VkExtent2D size) {
-    const VkDescriptorImageInfo ii = {VK_NULL_HANDLE, img, VK_IMAGE_LAYOUT_GENERAL};
-    VkWriteDescriptorSet w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
-    w.dstSet = set;
-    w.dstBinding = 0;
-    w.descriptorCount = 1;
-    w.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    w.pImageInfo = &ii;
-    vkUpdateDescriptorSets(dev_->device(), 1, &w, 0, nullptr);
-    const uint32_t dims[2] = {size.width, size.height};
+void Taau::record_opaque_alpha(VkCommandBuffer cb, VkDescriptorSet set, VkImageView img, VkExtent2D size,
+                             VkImageView history, VkImageView motion, bool reset) {
+    const VkDescriptorImageInfo ii[] = {{VK_NULL_HANDLE, img, VK_IMAGE_LAYOUT_GENERAL},
+                                        {VK_NULL_HANDLE, history ? history : img, VK_IMAGE_LAYOUT_GENERAL},
+                                        {VK_NULL_HANDLE, motion, VK_IMAGE_LAYOUT_GENERAL}};
+    VkWriteDescriptorSet w[3] = {};
+    for (uint32_t i = 0; i < 3; ++i) {
+        w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w[i].dstSet = set;
+        w[i].dstBinding = i;
+        w[i].descriptorCount = 1;
+        w[i].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+        w[i].pImageInfo = &ii[i];
+    }
+    vkUpdateDescriptorSets(dev_->device(), 3, w, 0, nullptr);
+    const uint32_t dims[] = {size.width, size.height, !history ? 0u : reset ? 1u : 2u};
     vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, alpha_pipe_);
     vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, alpha_layout_, 0, 1, &set, 0, nullptr);
     vkCmdPushConstants(cb, alpha_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof dims, dims);

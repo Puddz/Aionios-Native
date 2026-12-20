@@ -671,3 +671,4 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 ## 2026-12-20
 
 - XC3 marks 960x540 as a dynamic scene size. NVN scales its viewport and attachments with the scene to keep water shading aligned with half-resolution ambient occlusion. Added attachment scale tests for 1440p and 4K.
+- The DLSS replay and TAAU shaders stabilize nearly stationary detail across dynamic input sizes on the native preset. Preserve compatible history and return to DLAA after sustained native rendering. Documented the optional stabilization filter in the configuration reference.
