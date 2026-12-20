@@ -1404,6 +1404,10 @@ NXTEST(attachment_scale_xc2_targets) {
     // 1080p Quality: scene=1.0, out=1.0, out_h=1080 -> 3840x2160 targets still downscale to 0.5x (1920x1080)
     CHECK(near_f(gpu::compute_attachment_scale(3840, 2160, T2D, 0, false, 1, 1, 1.0f, 1.0f, 1920, 0, true, 1080), 0.5f));
     CHECK(near_f(gpu::compute_attachment_scale(1280, 720, T2D, 0, false, 1, 1, 1.0f, 1.0f, 1920, 0, true, 1080), 1.0f));
+    // Dynamic 540p scene and half-size AO must keep their 2:1 pixel ratio at 1440p and 4K.
+    CHECK(near_f(gpu::compute_attachment_scale(960, 540, T2D, 0, false, 1, 1, 2.0f, o1440, 1920, 0, true, 1440, true), 2.0f));
+    CHECK(near_f(gpu::compute_attachment_scale(480, 270, T2D, 0, false, 1, 1, 2.0f, o1440, 1920, 0, true, 1440, true), 2.0f));
+    CHECK(near_f(gpu::compute_attachment_scale(960, 540, T2D, 0, false, 1, 1, 3.0f, 2.0f, 1920, 0, true, 2160, true), 3.0f));
     // 4K Ultra Performance: scene=1.0, out=2.0 -> 960x540 stays <= scene (1.0x)
     CHECK(near_f(gpu::compute_attachment_scale(960, 540, T2D, 0, false, 1, 1, 1.0f, 2.0f, 1920, 0, true, 2160), 1.0f));
     // Power-of-two LUT targets (both square 256x256 and rectangular 512x256 toon ramps, issue #115) stay at 1x.

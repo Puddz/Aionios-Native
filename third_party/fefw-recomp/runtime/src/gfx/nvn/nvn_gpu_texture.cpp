@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "nxrt/config.h"
+#include "nxrt/game.h"
 #include "nxrt/render_quality.h"
 #include "nxrt/ftrace.h"
 #include "nxrt/gfx_tuning.h"
@@ -823,14 +824,16 @@ float output_scale_now() {
 }  // namespace
 
 float compute_attachment_scale(int w, int h, int target, int flags, bool compressed, int block_w, int block_h,
-                               float scene, float out, int out_min, int min_w, bool quality_set, int quality_out_h) {
+                               float scene, float out, int out_min, int min_w, bool quality_set, int quality_out_h,
+                               bool scene_960x540) {
     if (scene == 1.0f && out == 1.0f && !quality_set) return 1.0f;
     float sc = w >= out_min ? out : scene;
     // Output-side derivative targets (e.g. XC2's 1536x864 = 0.8 * 1080p) must not inherit `scene` (which assumes 720p base),
     // otherwise 4K native scales 1536x864 -> 4608x2592 and 1440p native scales it -> 3072x1728.
     if (w > 1280 && w < out_min && h > 720) sc = std::min(sc, out);
-    // When [upscale] render_quality locks the 3D ladder at 1280x720, 960x540 belongs to the 1080p half-res path; cap it at `out`.
-    if (quality_set && w == 960 && h == 540) sc = std::min(sc, out);
+    // When 960x540 is a scene size, keep it at the same scale as its 480x270 AO inputs.
+    // Otherwise it belongs to the half-resolution 1080p output chain.
+    if (quality_set && w == 960 && h == 540 && !scene_960x540) sc = std::min(sc, out);
     // Output-side targets taller than 1080 lines (XC2's own 4K set) are drawn at the output height, not scaled past it.
     if (w >= out_min && h > 1080) {
         const float hf = static_cast<float>(h);
@@ -873,7 +876,7 @@ float attachment_scale(const Texture& t) {
     const int blk_w = t.fmt ? t.fmt->block_w : 1;
     const int blk_h = t.fmt ? t.fmt->block_h : 1;
     return compute_attachment_scale(b.width, b.height, b.target, b.flags, compressed, blk_w, blk_h,
-                                    scene, out, out_min, min_w, qs.set, qs.out_h);
+                                    scene, out, out_min, min_w, qs.set, qs.out_h, nxrt::game::info().scene_960x540);
 }
 
 // ---- barriers and copies ----------------------------------------------------------------------------------------------------
