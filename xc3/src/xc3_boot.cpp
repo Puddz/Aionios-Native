@@ -1975,6 +1975,11 @@ int main(int argc, char **argv) {
                 s_hud_fit = true;
                 nxrt::gfx::tuning().ui_squeeze.store(static_cast<float>(s_k));
                 NXLOG_I("xc3", "aspect: centred 16:9 HUD (ratio scale %.4f)", s_k);
+                // The Arts palette (right) and the Tactics label (left) out to the screen's corners, the rest of the HUD stays centred.
+                if (s_k > 1.0 && nxrt::config_get_str("xc3", "arts_palette", "hud") == "corner") {
+                    nxrt::gfx::tuning().ui_tilted_to_edge.store(true);
+                    NXLOG_I("xc3", "aspect: Arts palette in the screen's corners");
+                }
             }
             nxrt::hook_add_mid(g_main_base + 0xfcd1a8, [](Ctx* c, uint64_t, void*) -> int {
                 nxrt::nvn::set_keep_aspect(false);

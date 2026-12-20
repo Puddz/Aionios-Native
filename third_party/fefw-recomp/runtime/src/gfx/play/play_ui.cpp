@@ -980,6 +980,13 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
                         "居中：HUD 与菜单保持 16:9 的形状；拉伸：铺满整个宽度。重启后生效。",
                         "Centred keeps the HUD and menus in their 16:9 shape in the middle; Stretched fills the display. Takes effect after a restart.",
                         "xc3", "hud", "fit", kHud, kHudZh, kHudEn, 2);
+        static constexpr const char* kPal[] = {"hud", "corner"};
+        static constexpr const char* kPalZh[] = {"跟随 HUD", "屏幕两角"};
+        static constexpr const char* kPalEn[] = {"With the HUD", "Screen corners"};
+        card_ini_choice(p, "arts_palette", "战技面板位置", "Arts palette position",
+                        "适用于 21:9 与 32:9 且 HUD 居中时。「屏幕两角」将战斗中的战技移到右侧、战术移到左侧，其余 HUD 仍居中。重启后生效。",
+                        "For 21:9 and 32:9 displays with a centred HUD. Screen corners moves the Arts in battle out to the right and Tactics out to the left; the rest of the HUD stays in the middle. Takes effect after a restart.",
+                        "xc3", "arts_palette", "hud", kPal, kPalZh, kPalEn, 2);
         static constexpr const char* kFov[] = {"0", "5", "10", "15", "20"};
         static constexpr const char* kFovZh[] = {"默认", "+5 度", "+10 度", "+15 度", "+20 度"};
         static constexpr const char* kFovEn[] = {"Default", "+5 degrees", "+10 degrees", "+15 degrees", "+20 degrees"};

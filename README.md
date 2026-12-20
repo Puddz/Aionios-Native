@@ -51,7 +51,7 @@ for more details.
 ### Display and graphics
 
 - Choose a monitor, window mode, resolution up to 4K, field of view, HDR, V-sync and frame limits above 60 FPS.
-- Play at **16:9, 16:10, 21:9 or 32:9**. Keep the HUD and menus centred at their original proportions or stretch them.
+- Play at **16:9, 16:10, 21:9 or 32:9**. Keep the HUD and menus centred at their original proportions or stretch them. With a centred HUD, the battle Arts palette can sit in the screen's corner.
 - Choose the built-in temporal upscaler or NVIDIA DLSS/DLAA. On RTX 40-series and newer cards, enable frame
   generation full-time or only when needed. The launcher downloads NVIDIA's files on request.
 - Adjust texture filtering, low latency and how far away grass, field models and pickups appear.

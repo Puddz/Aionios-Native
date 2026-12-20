@@ -1565,6 +1565,7 @@ bool want_ultrawide_center_ui() {
 struct CurDraw { uint32_t mode = 0, first = 0, count = 0; bool indexed = false; };
 CurDraw g_cur_draw;   // the draw being set up (ui_squeeze_now looks at its corners)
 float g_cur_widen = 1.0f;   // set by ui_squeeze_now: the horizontal factor for this draw's viewport (gfx::tuning().ui_view_aspect)
+float g_cur_shift = 0.0f;   // set by ui_squeeze_now: this draw moves right by this share of the picture's width (gfx::tuning().ui_tilted_to_edge)
 
 // The UI's layer transform is a 4x4 matrix at the head of the vertex stage's uniform block 1 (XC3: identity for the flat HUD). A layer with
 // a perspective projection of its own has a w row that reads z, (0, 0, -1, c), and its aspect is |m11 / m00|. True when that aspect is
@@ -1582,8 +1583,28 @@ bool ui_perspective_layer_at(float view_aspect) {
     return std::abs(a / view_aspect - 1.0f) < 0.01f;
 }
 
+// Which side of the screen a piece of such a layer belongs to, when it is turned about the vertical axis: 1 right, -1 left, 0 neither. Its
+// 3x4 transform heads the vertex stage's uniform block 0; the depth its plane gains along x and y is the turn. XC3 turns the battle
+// palette's groups by 0.058 or 0.068 (right, the attack Arts) and the same the other way (left, the Tactics label), from 0.04 while they
+// come in, and nothing along y.
+// The main menu's pieces on the same layer are flat, or turned along y as well, so they give 0.
+int ui_tilted_side() {
+    const GState::Bind& ub = S.ubo[kVertex][0];
+    if (!ub.addr || ub.size < 48) return 0;
+    const uint8_t* p = static_cast<const uint8_t*>(host_ptr(ub.addr));
+    if (!p) return 0;
+    float t[12];
+    std::memcpy(t, p, sizeof t);
+    const float det = t[0] * t[5] - t[1] * t[4];
+    if (!(std::abs(det) > 1e-12f)) return 0;
+    const float dx = (t[8] * t[5] - t[9] * t[4]) / det, dy = (t[9] * t[0] - t[8] * t[1]) / det;
+    if (!(std::abs(dy) < 0.005f) || !(std::abs(dx) > 0.01f) || !(std::abs(dx) < 0.15f)) return 0;
+    return dx > 0.0f ? 1 : -1;
+}
+
 float ui_squeeze_now() {
     g_cur_widen = 1.0f;
+    g_cur_shift = 0.0f;
     const float k = gfx::tuning().ui_squeeze.load(std::memory_order_relaxed);
     const float va = gfx::tuning().ui_view_aspect.load(std::memory_order_relaxed);
     const bool squeezing = k > 0.0f && std::abs(k - 1.0f) > 0.01f, view_wide = va > 0.0f && std::abs(va - 1.0f) > 0.01f;
@@ -1597,6 +1618,7 @@ float ui_squeeze_now() {
     if (view_wide && ui_perspective_layer_at(va)) {
         if (squeezing && k > 1.0f) {
             g_cur_widen = va / k;
+            if (gfx::tuning().ui_tilted_to_edge.load(std::memory_order_relaxed)) g_cur_shift = 0.5f * (1.0f - 1.0f / k) * static_cast<float>(ui_tilted_side());
             return 1.0f;
         }
         g_cur_widen = va;
@@ -1633,6 +1655,7 @@ float ui_squeeze_now() {
 }
 float g_vp_squeeze = 1.0f;
 float g_vp_widen = 1.0f;
+float g_vp_shift = 0.0f;
 
 void set_viewports_and_scissors() {
     VkCommandBuffer cb = F->cb;
@@ -1649,6 +1672,8 @@ void set_viewports_and_scissors() {
     g_vp_centered = center_ui;
     const float squeeze = ui_squeeze_now();
     const float widen = g_cur_widen;
+    const float shift = g_cur_shift * static_cast<float>(P.extent.width);
+    g_vp_shift = g_cur_shift;
     g_vp_squeeze = squeeze;
     g_vp_widen = widen;
     const float uw_base_w = static_cast<float>(gvi.base_w);
@@ -1756,6 +1781,7 @@ void set_viewports_and_scissors() {
             x = static_cast<float>(P.extent.width) * (1.0f - widen) * 0.5f + x * widen;
             w *= widen;
         }
+        x += shift;
         // Upper-left origin: window y is the image row from the top and NDC +y is the top edge of the rectangle (negative height).
         // Lower-left origin (the GL convention): window y 0 is memory row 0 and NDC -y is the first row, so no flip.
         const bool lower_left = S.window_origin == NVN_WINDOW_ORIGIN_MODE_LOWER_LEFT;
@@ -1784,6 +1810,13 @@ void set_viewports_and_scissors() {
                 sc[i].offset.y = std::max(0, static_cast<int32_t>(std::floor(top)));
                 const auto end = std::min(static_cast<int32_t>(P.extent.height), static_cast<int32_t>(std::ceil(bottom)));
                 sc[i].extent.height = static_cast<uint32_t>(std::max(0, end - sc[i].offset.y));
+            }
+            if (shift != 0.0f && !(sc[i].offset.x == 0 && sc[i].extent.width >= P.extent.width)) {   // a clipped piece takes its clip along
+                const int32_t ext = static_cast<int32_t>(P.extent.width), dx = static_cast<int32_t>(std::lround(shift));
+                const int32_t x0 = std::clamp<int32_t>(sc[i].offset.x + dx, 0, ext);
+                const int32_t x1 = std::clamp<int32_t>(sc[i].offset.x + static_cast<int32_t>(sc[i].extent.width) + dx, x0, ext);
+                sc[i].offset.x = x0;
+                sc[i].extent.width = static_cast<uint32_t>(x1 - x0);
             }
             if (center_ui) {
                 const int32_t pad_x_px = std::max<int32_t>(0, static_cast<int32_t>(std::lround(uw_pad_x)));
@@ -5817,7 +5850,7 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
     }
     rs_mark(kRsPipe);
     if (want_ultrawide_center_ui() != g_vp_centered) g_dirty |= kDynVp;
-    if (ui_squeeze_now() != g_vp_squeeze || g_cur_widen != g_vp_widen) g_dirty |= kDynVp;
+    if (ui_squeeze_now() != g_vp_squeeze || g_cur_widen != g_vp_widen || g_cur_shift != g_vp_shift) g_dirty |= kDynVp;
     set_dynamic_state(g_dirty, topo, indexed, index_type);
     rs_mark(kRsDyn);
     if (ubo_fast) {

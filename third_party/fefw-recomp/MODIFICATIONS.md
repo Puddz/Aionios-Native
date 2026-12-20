@@ -21,6 +21,7 @@ This directory is a **modified fork** of `Goldoire/fefw-recomp` (the original Gi
 
 | `file` | date | change |
 |---|---|---|
+| `runtime/include/nxrt/gfx_tuning.h`, `runtime/src/gfx/nvn/nvn_replay.cpp`, `runtime/src/gfx/play/play_ui.cpp`, `runtime/docs/CONFIG.md` | 2026-12-20 | `gfx::tuning().ui_tilted_to_edge`: with a centred HUD on a wide display, the pieces of the perspective UI layer that are turned about the vertical axis (XC3: the battle Arts palette and the Tactics label) move out to the screen's sides; F1 menu card for `[xc3] arts_palette`. |
 | `runtime/include/nxrt/gfx_tuning.h`, `runtime/src/gfx/nvn/nvn_replay.cpp` | 2026-12-20 | `gfx::tuning().ui_view_aspect`: a UI layer drawn through a perspective projection at the game's raised 3D aspect (its vertex block 1 matrix) is widened back by that factor at the viewport and not narrowed again by `ui_squeeze`. |
 | `runtime/src/services/common.cpp`, `runtime/docs/CONFIG.md` | 2026-12-20 | A language the title lacks, with no sibling it has, falls back to whichever English the title has (British when it has no American English) instead of always American English. |
 | `runtime/docs/CONFIG.md` | 2026-12-18 | Document `[nvn] submit_batch`. |

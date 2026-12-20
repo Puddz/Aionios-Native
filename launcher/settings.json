@@ -460,6 +460,14 @@
       ]
     },
     {
+      "id": "arts_palette", "label": "Arts palette position", "group": "Display", "in": "main", "key": "xc3/arts_palette", "default": "hud",
+      "help": "For 21:9 and 32:9 displays with a centred HUD. Screen corners moves the Arts in battle out to the right and Tactics out to the left; the rest of the HUD stays in the middle. Takes effect on the next start.",
+      "choices": [
+        { "value": "hud", "label": "With the HUD" },
+        { "value": "corner", "label": "Screen corners" }
+      ]
+    },
+    {
       "id": "present_mode", "label": "V-sync", "group": "Display", "in": "main", "key": "gfx/present_mode", "default": "fifo",
       "choices": [
         { "value": "fifo", "label": "On" },

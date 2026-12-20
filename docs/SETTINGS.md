@@ -63,6 +63,7 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Pickup draw distance | `nxrt.ini` | `[xc3] pickup_distance` | `1` (the game's own 30 m; 1.5, 2, 3, 4 times as far). Changed in the F1 menu, it applies in the running game |
 | Display aspect | `nxrt.ini` | `[xc3] aspect` | `16:9` (off), `16:10`, `21:9`, `32:9` |
 | HUD aspect | `nxrt.ini` | `[xc3] hud` | `fit` (16:9 shape, centred); `stretch` |
+| Arts palette position | `nxrt.ini` | `[xc3] arts_palette` | `hud` (with the HUD); `corner` (screen corners; 21:9 and 32:9 with a centred HUD) |
 | V-sync | `nxrt.ini` | `[gfx] present_mode` | `fifo` |
 | Render quality, upscaler | `nxrt.ini` | `[upscale] render_quality`, `[dlss] upscaler` | `native`, `taau` |
 | Hardware video decoding (optional 78 MiB download on next launch) | `nxrt.ini` | `[media] hwdec` | `off` |
