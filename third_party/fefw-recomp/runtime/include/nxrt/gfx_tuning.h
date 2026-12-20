@@ -26,6 +26,10 @@ struct Tuning {
     // > 1: the game module presents an anamorphic picture (a wider view squeezed into the 16:9 window texture and stretched at present).
     // The UI drawn into the window texture is then narrowed by this factor about the centre, so the stretch leaves it undistorted.
     std::atomic<float> ui_squeeze{1.0f};
+    // != 1: the game module raised the 3D view's aspect by this factor (display aspect / 16:9). A UI layer drawn through a perspective
+    // projection of its own follows that aspect and comes out narrowed (wide displays) or widened (tall ones) about the centre; its draws
+    // are widened back by this factor, and are not narrowed again by ui_squeeze, so they line up with the rest of the UI in both modes.
+    std::atomic<float> ui_view_aspect{1.0f};
     std::atomic<float> upscale_lod_bias{0.0f};   // automatic negative mip bias from temporal upscaler (material samplers only, issue #79)
     std::atomic<float> render_scale{0.0f};  // the NVN back end's resolution scale from the game's play settings ([display] render_scale); 0 = not set
     std::atomic<bool> game_handles_render_quality{false};   // true when the game module implements [upscale] render_quality in-engine; NVN stays 1.0x

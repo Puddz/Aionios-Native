@@ -1957,6 +1957,9 @@ int main(int argc, char **argv) {
         s_k = ratio / (16.0 / 9.0);
         if (std::fabs(s_k - 1.0) > 0.01) {
             NXLOG_I("xc3", "aspect %s: 3D view ratio %.4f", asp.c_str(), ratio);
+            // The battle Arts palette and the Tactics label are a UI layer with a perspective projection of its own at the 3D view's aspect
+            // (GitHub issue #2: at 21:9 they sat towards the middle in both HUD modes); the replay widens that layer back by this factor.
+            nxrt::gfx::tuning().ui_view_aspect.store(static_cast<float>(s_k));
             // Fit 16:9 UI inside the output. Tall displays use vertical padding.
             if (nxrt::config_get_str("xc3", "hud", "fit") != "stretch") {
                 s_hud_fit = true;

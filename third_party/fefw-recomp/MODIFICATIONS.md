@@ -21,6 +21,7 @@ This directory is a **modified fork** of `Goldoire/fefw-recomp` (the original Gi
 
 | `file` | date | change |
 |---|---|---|
+| `runtime/include/nxrt/gfx_tuning.h`, `runtime/src/gfx/nvn/nvn_replay.cpp` | 2026-12-20 | `gfx::tuning().ui_view_aspect`: a UI layer drawn through a perspective projection at the game's raised 3D aspect (its vertex block 1 matrix) is widened back by that factor at the viewport and not narrowed again by `ui_squeeze`. |
 | `runtime/src/services/common.cpp`, `runtime/docs/CONFIG.md` | 2026-12-20 | A language the title lacks, with no sibling it has, falls back to whichever English the title has (British when it has no American English) instead of always American English. |
 | `runtime/docs/CONFIG.md` | 2026-12-18 | Document `[nvn] submit_batch`. |
 | `runtime/src/kernel/sched.cpp`, `runtime/docs/CONFIG.md` | 2026-12-18 | `[sched] solo_core = N` keeps the physical core of console core N for the threads of that core on SMT CPUs; the other guest threads leave it. |

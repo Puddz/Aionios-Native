@@ -1564,12 +1564,45 @@ bool want_ultrawide_center_ui() {
 // starts with the frame's first blended draw into it.
 struct CurDraw { uint32_t mode = 0, first = 0, count = 0; bool indexed = false; };
 CurDraw g_cur_draw;   // the draw being set up (ui_squeeze_now looks at its corners)
+float g_cur_widen = 1.0f;   // set by ui_squeeze_now: the horizontal factor for this draw's viewport (gfx::tuning().ui_view_aspect)
+
+// The UI's layer transform is a 4x4 matrix at the head of the vertex stage's uniform block 1 (XC3: identity for the flat HUD). A layer with
+// a perspective projection of its own has a w row that reads z, (0, 0, -1, c), and its aspect is |m11 / m00|. True when that aspect is
+// the 3D view's raised one (XC3: the battle Arts palette and the Tactics label, 60 degrees at 2.37 on a 21:9 display); a perspective layer
+// kept at 16:9 (XC3: the main menu's emblem and guest portraits) is left to the ordinary fit.
+bool ui_perspective_layer_at(float view_aspect) {
+    const GState::Bind& ub = S.ubo[kVertex][1];
+    if (!ub.addr || ub.size < 64) return false;
+    const uint8_t* p = static_cast<const uint8_t*>(host_ptr(ub.addr));
+    if (!p) return false;
+    float m[16];
+    std::memcpy(m, p, sizeof m);
+    if (m[12] != 0.0f || m[13] != 0.0f || m[14] > -0.5f || m[0] == 0.0f) return false;
+    const float a = std::abs(m[5] / m[0]) / (16.0f / 9.0f);
+    return std::abs(a / view_aspect - 1.0f) < 0.01f;
+}
+
 float ui_squeeze_now() {
+    g_cur_widen = 1.0f;
     const float k = gfx::tuning().ui_squeeze.load(std::memory_order_relaxed);
+    const float va = gfx::tuning().ui_view_aspect.load(std::memory_order_relaxed);
+    const bool squeezing = k > 0.0f && std::abs(k - 1.0f) > 0.01f, view_wide = va > 0.0f && std::abs(va - 1.0f) > 0.01f;
     if (k < 1.0f && nxrt::media::media_film_active()) return 1.0f;   // the present pass fits movie and subtitles together
-    if (k <= 0.0f || std::abs(k - 1.0f) <= 0.01f || P.ncolor != 1 || !hudless_is_window_texture(P.color[0].tex)) return 1.0f;
+    if ((!squeezing && !view_wide) || P.ncolor != 1 || !hudless_is_window_texture(P.color[0].tex)) return 1.0f;
     if ((S.color.blend_enable_mask & 1u) != 0) hudless_mark_ui_started();
     if (!hudless_ui_started()) return 1.0f;
+    // A perspective layer already carries the display's aspect. On a wide display with the HUD centred that narrowing is the centring
+    // itself (it is not narrowed again); stretched, it is widened back like the rest of the HUD. On a tall display it is narrowed back
+    // across, and the vertical fit still applies.
+    if (view_wide && ui_perspective_layer_at(va)) {
+        if (squeezing && k > 1.0f) {
+            g_cur_widen = va / k;
+            return 1.0f;
+        }
+        g_cur_widen = va;
+        if (!squeezing) return 1.0f;
+    }
+    if (!squeezing) return 1.0f;
     // A piece that spans the whole width (a fade, a tint, a backdrop) keeps the whole width: narrowed, it would leave the sides of the
     // picture untouched. The UI draws one quad at a time whose corners go through a 2D transform at the head of the vertex stage's
     // uniform block 0 (x' = m0 x + m1 y + m3), so the width it covers can be read here.
@@ -1599,6 +1632,7 @@ float ui_squeeze_now() {
     return k;
 }
 float g_vp_squeeze = 1.0f;
+float g_vp_widen = 1.0f;
 
 void set_viewports_and_scissors() {
     VkCommandBuffer cb = F->cb;
@@ -1614,7 +1648,9 @@ void set_viewports_and_scissors() {
     const bool center_ui = is_uw_window && !is_ultrawide_fullscreen_fill();
     g_vp_centered = center_ui;
     const float squeeze = ui_squeeze_now();
+    const float widen = g_cur_widen;
     g_vp_squeeze = squeeze;
+    g_vp_widen = widen;
     const float uw_base_w = static_cast<float>(gvi.base_w);
     const float uw_base_h = static_cast<float>(gvi.base_h);
     const float uw_ui_w = is_wide ? (uw_base_h * (16.0f / 9.0f)) : uw_base_w;
@@ -1715,6 +1751,10 @@ void set_viewports_and_scissors() {
         } else if (squeeze < 1.0f) {
             y = static_cast<float>(P.extent.height) * (1.0f - squeeze) * 0.5f + y * squeeze;
             h *= squeeze;
+        }
+        if (widen != 1.0f) {   // a perspective UI layer (ui_squeeze_now): widened about the centre
+            x = static_cast<float>(P.extent.width) * (1.0f - widen) * 0.5f + x * widen;
+            w *= widen;
         }
         // Upper-left origin: window y is the image row from the top and NDC +y is the top edge of the rectangle (negative height).
         // Lower-left origin (the GL convention): window y 0 is memory row 0 and NDC -y is the first row, so no flip.
@@ -5777,7 +5817,7 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
     }
     rs_mark(kRsPipe);
     if (want_ultrawide_center_ui() != g_vp_centered) g_dirty |= kDynVp;
-    if (ui_squeeze_now() != g_vp_squeeze) g_dirty |= kDynVp;
+    if (ui_squeeze_now() != g_vp_squeeze || g_cur_widen != g_vp_widen) g_dirty |= kDynVp;
     set_dynamic_state(g_dirty, topo, indexed, index_type);
     rs_mark(kRsDyn);
     if (ubo_fast) {
