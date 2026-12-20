@@ -1539,6 +1539,12 @@ int main(int argc, char **argv) {
     // them 64 KiB to 1 MiB: with the runtime's 1024 they were copied into upload memory on the render thread (8 to 9 slow frames a minute
     // from it, 1% low 119-121); with 64, 0 or 1 such frames, 1% low 127-129 (two alternated pairs). The same bytes are uploaded.
     if (!nxrt::config_has("nvn", "tex_prep_stage_kb")) nxrt::config_set("nvn", "tex_prep_stage_kb", "64");
+    // [nvn] fragcoord_pixel_centre: the ambient occlusion shader (quarter size, c43c0661) and the pass that filters its result over time
+    // (a115b587) gather depth texels and weigh them themselves in console pixels. At the 3x scale of a 4K resolution those weights cycled
+    // every three pixels against the scaled texels and drew fine vertical lines on rock and creatures (GitHub issue #3); 2x (1440p)
+    // happened to line up. Their pixel position is now the console's pixel centre. With the first alone a faint grid was left.
+    if (!nxrt::config_has("nvn", "fragcoord_pixel_centre"))
+        nxrt::config_set("nvn", "fragcoord_pixel_centre", "c43c06613749c77f,a115b587bd1cd043");
     xc3_vault_config();
     // XC3's control.nacp (SupportedLanguageFlag 0x70DE) has no American English. The player's [system] language is kept (it was overwritten
     // with British English here, so no other language could be chosen); with "auto" the runtime takes the Windows language, a US English

@@ -131,4 +131,11 @@ bool spirv_add_xfb(const std::vector<uint32_t>& in, std::vector<uint32_t>& out, 
 bool spirv_can_scale_frag_image_atomic(const std::vector<uint32_t>& in);
 bool spirv_scale_frag_image_atomic(const std::vector<uint32_t>& in, std::vector<uint32_t>& out);
 
+// spirv_snap_fragcoord: every gl_FragCoord.x / render_scale[0] and gl_FragCoord.y / render_scale[0] of a fragment shader (an OpFDiv of
+// a load of one FragCoord component by a load of support buffer member 5 element 0) becomes floor(q) + 0.5, the console's pixel centre.
+// For shaders that filter by hand in console pixels (XC3's ambient occlusion: textureGather plus fract() weights): at a scale that is
+// not even, q's fractions shift the weights against the scaled texels in a repeating pattern, drawn as vertical lines on rock.
+// Bit-identical at scale 1. False (out untouched): no such divide, or not a fragment shader.
+bool spirv_snap_fragcoord(const std::vector<uint32_t>& in, std::vector<uint32_t>& out);
+
 }  // namespace nxrt::nvn::be::gpu
