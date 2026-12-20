@@ -239,6 +239,15 @@ public:
         const sl::BaseStructure* inputs[] = {&vp};
         nxrt::gfx::cmd_thread_sync();   // Streamline records into the command buffer itself
         const sl::Result er = s.evaluate(sl::kFeatureDLSS, *frame, inputs, 1, slcb);
+        // eWarnOutOfVRAM (39) is Streamline's warning that the process is over the card's video memory budget, not a failure: it
+        // came on a 6 GB RTX 3060 Laptop after 35 minutes and used to turn DLSS off until the game restarted (issue #1).
+        if (er == sl::Result::eWarnOutOfVRAM) {
+            const uint64_t n = ++vram_warnings_;
+            if (n == 1 || n % 3600 == 0)
+                NXLOG_W(kTag, "slEvaluateFeature: over the video memory budget (Streamline warning %d, %llu times so far): DLSS stays on",
+                        static_cast<int>(er), static_cast<unsigned long long>(n));
+            return true;
+        }
         if (er != sl::Result::eOk) return fail("slEvaluateFeature", static_cast<int>(er));
         return true;
     }
@@ -316,6 +325,7 @@ private:
     }
     gfx::Device* dev_;
     bool dlaa_ = false, failed_ = false;
+    uint64_t vram_warnings_ = 0;
     sl::DLSSMode last_mode_ = sl::DLSSMode::eCount;
     uint32_t preset_epoch_ = 0;
     VkExtent2D last_out_ = {};

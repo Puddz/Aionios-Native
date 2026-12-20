@@ -881,7 +881,7 @@ void dlss_replay(gpu::Frame& f, Obj* o) {
         static bool told = false;
         if (!told) {
             told = true;
-            NXLOG_W(kTag, "%s is not available (its DLLs, or Streamline not started): the built-in temporal upscaler is used", upscaler_name(u));
+            NXLOG_W(kTag, "%s is not available (its DLLs missing, Streamline not started, or it failed: see the line before): the built-in temporal upscaler is used", upscaler_name(u));
         }
     }
 
