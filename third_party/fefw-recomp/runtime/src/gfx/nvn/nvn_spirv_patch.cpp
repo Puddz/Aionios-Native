@@ -2147,4 +2147,83 @@ bool spirv_snap_fragcoord(const std::vector<uint32_t>& in, std::vector<uint32_t>
     return true;
 }
 
+// ---- hand-made bilinear weights of a textureGather taken from the texture's real size ([nvn] gather_weights_real_size) -------------
+bool spirv_gather_weights_real_size(const std::vector<uint32_t>& in, std::vector<uint32_t>& out) {
+    enum : uint32_t {
+        OpExtInstImportOp = 11, OpExtInstOp = 12, OpEntryPointOp = 15, OpTypeIntOp = 21, OpTypeFloatOp = 22, OpTypeVectorOp = 23,
+        OpTypeSampledImageOp = 27, OpConstantOp = 43, OpLoadOp = 61, OpAccessChainOp = 65, OpCompositeExtractOp = 81,
+        OpImageGatherOp = 96, OpImageOp = 100, OpImageQuerySizeLodOp = 103, OpConvertSToFOp = 111,
+        ModelFragment = 4, GlslFma = 50, kWeightBias = 0x3f008000u,   // 0.501953125
+    };
+    if (in.size() < 5) return false;
+    bool fragment = false;
+    uint32_t f32 = 0, i32 = 0, v2i = 0, glsl = 0, zero = 0, bias = 0, gather_var = 0, gather_ty = 0;
+    bool one_texture = true;
+    std::map<uint32_t, uint32_t> int_const;                 // id -> value of a signed 32-bit constant
+    std::map<uint32_t, uint32_t> image_of;                  // sampled image type -> image type
+    std::map<uint32_t, std::vector<uint32_t>> chain;        // access chain result -> base, indices
+    std::map<uint32_t, std::pair<uint32_t, uint32_t>> load; // load result -> type, pointer
+    std::vector<size_t> fmas;
+    for (size_t i = 5; i < in.size();) {
+        const uint32_t len = in[i] >> 16, op = in[i] & 0xffff;
+        if (!len || i + len > in.size()) return false;
+        if (op == OpEntryPointOp && len >= 3 && in[i + 1] == ModelFragment) fragment = true;
+        else if (op == OpExtInstImportOp && len >= 3 &&
+                 std::strncmp(reinterpret_cast<const char*>(&in[i + 2]), "GLSL.std.450", (len - 2) * 4) == 0) glsl = in[i + 1];
+        else if (op == OpTypeIntOp && len >= 4 && in[i + 2] == 32 && in[i + 3] == 1 && !i32) i32 = in[i + 1];
+        else if (op == OpTypeFloatOp && len >= 3 && in[i + 2] == 32 && !f32) f32 = in[i + 1];
+        else if (op == OpTypeVectorOp && len == 4 && i32 && in[i + 2] == i32 && in[i + 3] == 2 && !v2i) v2i = in[i + 1];
+        else if (op == OpTypeSampledImageOp && len == 3) image_of[in[i + 1]] = in[i + 2];
+        else if (op == OpConstantOp && len == 4) {
+            if (i32 && in[i + 1] == i32) { int_const[in[i + 2]] = in[i + 3]; if (in[i + 3] == 0 && !zero) zero = in[i + 2]; }
+            else if (f32 && in[i + 1] == f32 && in[i + 3] == kWeightBias && !bias) bias = in[i + 2];
+        } else if (op == OpAccessChainOp && len >= 5) {
+            chain[in[i + 2]] = std::vector<uint32_t>(in.begin() + static_cast<std::ptrdiff_t>(i + 3), in.begin() + static_cast<std::ptrdiff_t>(i + len));
+        } else if (op == OpLoadOp && len >= 4) load[in[i + 2]] = {in[i + 1], in[i + 3]};
+        else if (op == OpImageGatherOp && len >= 5) {
+            auto l = load.find(in[i + 3]);
+            if (l == load.end()) one_texture = false;
+            else if (!gather_var) { gather_var = l->second.second; gather_ty = l->second.first; }
+            else if (gather_var != l->second.second) one_texture = false;
+        } else if (op == OpExtInstOp && len == 8 && glsl && in[i + 3] == glsl && in[i + 4] == GlslFma && bias && in[i + 7] == bias) fmas.push_back(i);
+        i += len;
+    }
+    auto img = image_of.find(gather_ty);
+    if (!fragment || !f32 || !i32 || !v2i || !zero || !bias || !gather_var || !one_texture || img == image_of.end()) return false;
+    std::map<size_t, uint32_t> hits;                        // the Fma -> 0 for the width, 1 for the height
+    for (size_t at : fmas) {
+        auto l = load.find(in[at + 6]);                     // the factor: a size the game keeps in a uniform block, .x or .y
+        if (l == load.end()) continue;
+        auto c = chain.find(l->second.second);
+        if (c == chain.end() || c->second.size() < 2) continue;
+        auto comp = int_const.find(c->second.back());
+        if (comp == int_const.end() || comp->second > 1) continue;
+        hits[at] = comp->second;
+    }
+    if (hits.empty()) return false;
+
+    uint32_t bound = in[3];
+    out.clear();
+    out.reserve(in.size() + hits.size() * 22);
+    out.insert(out.end(), in.begin(), in.begin() + 5);
+    for (size_t i = 5; i < in.size();) {
+        const uint32_t len = in[i] >> 16;
+        auto h = hits.find(i);
+        if (h != hits.end()) {
+            const uint32_t ld = bound++, im = bound++, sz = bound++, c = bound++, f = bound++;
+            out.insert(out.end(), {(4u << 16) | OpLoadOp, gather_ty, ld, gather_var});
+            out.insert(out.end(), {(4u << 16) | OpImageOp, img->second, im, ld});
+            out.insert(out.end(), {(5u << 16) | OpImageQuerySizeLodOp, v2i, sz, im, zero});
+            out.insert(out.end(), {(5u << 16) | OpCompositeExtractOp, i32, c, sz, h->second});
+            out.insert(out.end(), {(4u << 16) | OpConvertSToFOp, f32, f, c});
+            out.insert(out.end(), {in[i], in[i + 1], in[i + 2], in[i + 3], in[i + 4], in[i + 5], f, in[i + 7]});
+        } else {
+            out.insert(out.end(), in.begin() + static_cast<std::ptrdiff_t>(i), in.begin() + static_cast<std::ptrdiff_t>(i + len));
+        }
+        i += len;
+    }
+    out[3] = bound;
+    return true;
+}
+
 }  // namespace nxrt::nvn::be::gpu

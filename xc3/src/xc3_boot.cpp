@@ -1547,6 +1547,11 @@ int main(int argc, char **argv) {
     // happened to line up. Their pixel position is now the console's pixel centre. With the first alone a faint grid was left.
     if (!nxrt::config_has("nvn", "fragcoord_pixel_centre"))
         nxrt::config_set("nvn", "fragcoord_pixel_centre", "c43c06613749c77f,a115b587bd1cd043");
+    // [nvn] gather_weights_real_size: the ambient occlusion shader blends four depth texels by hand with weights made from the console's
+    // texture size. At a pixel centre they pick one texel; in a texture scaled by 1.74 (4K, render quality balanced) or 1.35 that texel
+    // lies a varying part of a texel off the wanted point, and on distant ground seen at a flat angle the shader took the difference for
+    // occlusion along whole rows: dark bands across the grass (GitHub issue #8). The weights now come from the texture's real size.
+    if (!nxrt::config_has("nvn", "gather_weights_real_size")) nxrt::config_set("nvn", "gather_weights_real_size", "c43c06613749c77f");
     xc3_vault_config();
     // XC3's control.nacp (SupportedLanguageFlag 0x70DE) has no American English. The player's [system] language is kept (it was overwritten
     // with British English here, so no other language could be chosen); with "auto" the runtime takes the Windows language, a US English

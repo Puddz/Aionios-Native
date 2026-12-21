@@ -696,3 +696,8 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - In runtime/src/gfx/nvn/nvn_replay.cpp, a film on a display wider than 16:9 keeps its shape (GitHub issue #7): while a film
   plays, `ui_squeeze_now` narrows every draw to the window texture about the centre by the display's ratio, in both HUD
   modes, and `set_viewports_and_scissors` clears the two bars beside it to black once a frame.
+- In runtime/src/gfx/nvn/nvn_spirv_patch.cpp and nvn_pipeline.cpp, new `[nvn] gather_weights_real_size` (fragment shader hash
+  prefixes; XC3 lists its ambient occlusion): the hand-made bilinear weights of a `textureGather` take the gathered texture's
+  real size instead of the console size the game keeps in a uniform (`spirv_gather_weights_real_size`). At a render scale
+  that is not a whole number the old weights picked one scaled texel a varying distance off the wanted point, and the
+  occlusion drew dark bands across distant grass (GitHub issue #8). Regenerated runtime/docs/CONFIG.md.

@@ -138,4 +138,12 @@ bool spirv_scale_frag_image_atomic(const std::vector<uint32_t>& in, std::vector<
 // Bit-identical at scale 1. False (out untouched): no such divide, or not a fragment shader.
 bool spirv_snap_fragcoord(const std::vector<uint32_t>& in, std::vector<uint32_t>& out);
 
+// spirv_gather_weights_real_size: a fragment shader that blends the four texels of a textureGather by hand takes the weights from
+// fract(uv * size + 0.501953125), with the size read from a uniform block: the console's size. Against a scaled texture those weights
+// (all but 0 at a console pixel centre) pick one scaled texel, whose distance to the wanted point changes from pixel to pixel unless
+// the scale is a whole number; XC3's ambient occlusion then finds occlusion on flat distant ground, row by row. Every such Fma takes
+// textureSize(gathered texture, 0).x or .y instead, so the four texels are blended at the wanted point. Same value at scale 1.
+// False (out untouched): no such Fma, the gathers read more than one texture, or not a fragment shader.
+bool spirv_gather_weights_real_size(const std::vector<uint32_t>& in, std::vector<uint32_t>& out);
+
 }  // namespace nxrt::nvn::be::gpu
