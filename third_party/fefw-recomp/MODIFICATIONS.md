@@ -706,3 +706,7 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   divided by the factor) instead of by the viewport, where the viewport covers the whole target. What the game places
   beyond the HUD's own edge is drawn: the name over a place or a person near the side of a 21:9 picture lost its end at
   the edge of the 16:9 area. The game's own scissors are narrowed as before. Regenerated runtime/docs/CONFIG.md.
+- In runtime/src/gfx/nvn/nvn_replay.cpp, `ui_tilted_side` no longer takes a piece that is turned like one side's group but
+  stands in the other half of the layer: with `[xc3] arts_palette = corner` the Characters menu's stats column, turned like
+  the battle palette's right group and standing on the left, went a quarter of the HUD's width to the right over the Skills
+  and Arts sections (GitHub issue #9).

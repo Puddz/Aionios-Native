@@ -1588,6 +1588,9 @@ bool ui_perspective_layer_at(float view_aspect) {
 // palette's groups by 0.058 or 0.068 (right, the attack Arts) and the same the other way (left, the Tactics label), from 0.04 while they
 // come in, and nothing along y.
 // The main menu's pieces on the same layer are flat, or turned along y as well, so they give 0.
+// A piece turned like the right group but standing in the left half (or the reverse) is not the palette either: the Characters
+// menu's stats column is turned by 0.058 like an attack Art and stands at x 0.04 to 0.23 of the layer (the palette's right group at
+// 0.51 to 0.85, its left at 0 to 0.20), and went a quarter HUD width to the right with the palette (GitHub issue #9).
 int ui_tilted_side() {
     const GState::Bind& ub = S.ubo[kVertex][0];
     if (!ub.addr || ub.size < 48) return 0;
@@ -1599,7 +1602,9 @@ int ui_tilted_side() {
     if (!(std::abs(det) > 1e-12f)) return 0;
     const float dx = (t[8] * t[5] - t[9] * t[4]) / det, dy = (t[9] * t[0] - t[8] * t[1]) / det;
     if (!(std::abs(dy) < 0.005f) || !(std::abs(dx) > 0.01f) || !(std::abs(dx) < 0.15f)) return 0;
-    return dx > 0.0f ? 1 : -1;
+    const int side = dx > 0.0f ? 1 : -1;
+    if (side > 0 ? t[3] < 0.35f : t[3] > 0.65f) return 0;   // on the other half of the layer: not the palette
+    return side;
 }
 
 bool g_cur_film_fit = false;   // set by ui_squeeze_now: this draw is narrowed because a film plays (the bars beside it are cleared)
