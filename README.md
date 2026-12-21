@@ -51,7 +51,7 @@ for more details.
 ### Display and graphics
 
 - Choose a monitor, window mode, resolution up to 4K, field of view, HDR, V-sync and frame limits above 60 FPS.
-- Play at **16:9, 16:10, 21:9 or 32:9**. Keep the HUD and menus centred at their original proportions or stretch them. With a centred HUD, the battle Arts palette can sit in the screen's corner.
+- Play at **16:9, 16:10, 21:9 or 32:9**. Keep the HUD and menus centred at their original proportions or stretch them. With a centred HUD, the battle Arts palette can sit in the screen's corner. Films keep their 16:9 shape on a wide display.
 - Choose the built-in temporal upscaler or NVIDIA DLSS/DLAA. On RTX 40-series and newer cards, enable frame
   generation full-time or only when needed. The launcher downloads NVIDIA's files on request.
 - Adjust texture filtering, low latency and how far away grass, field models and pickups appear.
@@ -67,11 +67,17 @@ for more details.
 
 ### Launcher, saves and mods
 
-- Import Switch saves, keep automatic save backups and manage mods in `recompdata\mods`: replaced files, code patches (built in when the game starts) and cheat lists.
+- Import Switch saves and keep automatic save backups.
+- Choose the game's language in the launcher, or let it follow Windows.
+- Manage mods in `recompdata\mods`. A mod folder can hold added game files, code patches (`.ips`, `.pchtxt`) and cheat
+  lists. Code patches are built into the game when you press Play, in under a minute, because a recompiled game cannot
+  be patched while it runs. Tried with Unburger SW2 0.6.0. See
+  [What a mod folder can hold](docs/SETTINGS.md#what-a-mod-folder-can-hold).
 - Enable [Heroes' Vault](docs/HEROES_VAULT.md) in the launcher's advanced settings to start missions directly
   with a separate save.
-- Cheats, off until you agree in the F1 menu: EXP, class EXP and gold rates for battles, and switches for the
-  cheats of mods you install yourself. See [Cheats](docs/SETTINGS.md#cheats-f1-menu).
+- Cheats, off until you agree in the F1 menu's **Cheats** tab: EXP, class EXP and gold rates for battles (0x to 10x),
+  and a switch for each cheat of the mods you install yourself. Atmosphère cheat codes are supported; one that rewrites
+  game code is built in at the next start like a code patch. See [Cheats](docs/SETTINGS.md#cheats-f1-menu).
 - Install [Iris](docs/SETTINGS.md#optional-iris-combat-meter) separately for combat analytics: download `Iris.zip`
   from [Puddz/Aionios-Iris](https://github.com/Puddz/Aionios-Iris/releases). With Iris enabled,
   **F2** opens history and settings and **F3** toggles the meter. Standalone Heroes' Vault sessions disable Iris.
