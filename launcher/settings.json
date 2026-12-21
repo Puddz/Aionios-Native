@@ -431,6 +431,16 @@
       ]
     },
     {
+      "id": "scenery_distance", "label": "Scenery draw distance", "group": "Display", "in": "main", "key": "xc3/scenery_distance", "default": "1",
+      "help": "Shows rocks, trees, cliffs and buildings from further away and changes them to their detailed models sooner, so less of the scenery appears in front of you when travelling fast. In testing 2x cost up to about 9 percent of the frame rate. With higher values the inside of a distant cave can show darker than the haze around it. Applies live in the F1 menu.",
+      "choices": [
+        { "value": "1", "label": "Default" },
+        { "value": "1.25", "label": "1.25x" },
+        { "value": "1.5", "label": "1.5x" },
+        { "value": "2", "label": "2x" }
+      ]
+    },
+    {
       "id": "pickup_distance", "label": "Pickup draw distance", "group": "Display", "in": "main", "key": "xc3/pickup_distance", "default": "1",
       "help": "Collectables and dropped items on the field are a mote of light from afar and turn into the item itself up close (within 30 m in the game). This shows the item itself from further away. Changed in the game's F1 menu, it applies straight away.",
       "choices": [

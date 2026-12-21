@@ -710,3 +710,5 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   stands in the other half of the layer: with `[xc3] arts_palette = corner` the Characters menu's stats column, turned like
   the battle palette's right group and standing on the left, went a quarter of the HUD's width to the right over the Skills
   and Arts sections (GitHub issue #9).
+- In runtime/src/gfx/play/play_ui.cpp, the Display tab has a "Scenery draw distance" card for `[xc3] scenery_distance`
+  (GitHub issue #10). Regenerated runtime/docs/CONFIG.md.

@@ -1939,6 +1939,36 @@ int main(int argc, char **argv) {
             return 0;
         });
     }
+    // Scenery draw distance (xc3/sites/sites-main.txt): [xc3] scenery_distance = a multiplier on the distances at which
+    // the map's own objects (rocks, cliffs, trees, buildings) appear and change to a more detailed model, 1..2
+    // (default 1: nothing is changed). 0x71010e51c0 walks the map's visibility tree once per view: a node is skipped
+    // when the camera is past its range (0x71010e58c0), an object picks the first of its models whose range reaches
+    // the camera and fades out over the last eighth of the last one's (0x71010e5b60). Both compare squared distances,
+    // so dividing the camera's squared distance by the square of the setting stretches every range alike. The walk's
+    // own near range (s8, which decides between two draw lists) is divided too and so stays where the game has it.
+    // The setting is read once per walk: the other three run for every node and object.
+    {
+        static std::atomic<float> s_scenery{1.0f};
+        static std::atomic<int64_t> s_scenery_next{0};
+        static std::atomic<float> s_scenery_k{1.0f};   // 1 / setting squared
+        nxrt::hook_add_entry(g_main_base + 0x10e51c0, [](Ctx*, uint64_t, void*) -> int {
+            const float mul = live_mul("scenery_distance", "scenery", s_scenery, s_scenery_next, 2.0f);
+            s_scenery_k.store(1.0f / (mul * mul), std::memory_order_relaxed);
+            return 0;
+        });
+        nxrt::hook_add_mid(g_main_base + 0x10e58f8, [](Ctx* c, uint64_t, void*) -> int {   // s1 = squared distance to a node
+            c->v[1].f[0] *= s_scenery_k.load(std::memory_order_relaxed);
+            return 0;
+        });
+        nxrt::hook_add_mid(g_main_base + 0x10e5bd4, [](Ctx* c, uint64_t, void*) -> int {   // s0 = squared distance to an object
+            c->v[0].f[0] *= s_scenery_k.load(std::memory_order_relaxed);
+            return 0;
+        });
+        nxrt::hook_add_mid(g_main_base + 0x10e5d8c, [](Ctx* c, uint64_t, void*) -> int {   // s8 = squared near range
+            c->v[8].f[0] *= s_scenery_k.load(std::memory_order_relaxed);
+            return 0;
+        });
+    }
     // Pickup draw distance (xc3/sites/sites-main.txt): [xc3] pickup_distance = a multiplier on the distance at which
     // a collectable or dropped item on the field stops being a mote of light and shows its item model, 1..4
     // (default 1: the game's own 30 m, handed on untouched). The item's update routine (0x7100bfd5a0) loads the range

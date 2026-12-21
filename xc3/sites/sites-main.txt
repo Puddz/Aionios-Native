@@ -99,3 +99,11 @@ inline 7100220e30
 inline 710021f4fc
 inline 7100259188
 inline 710092c6d4
+
+# Scenery draw distance ([xc3] scenery_distance). The map's objects hang in a visibility tree: 0x71010e58c0 skips a node
+# when the camera is past the node's squared range, 0x71010e5b60 picks an object's model by squared camera distance and
+# fades it out at the end of its last range. xc3_boot.cpp divides those squared distances by the setting's square.
+entryhook 71010e51c0   # visibility walk over the map's objects, once per view (the setting is read here)
+midhook 71010e58f8     # tree node: s1 = squared distance to the camera, before the compare with the node's range
+midhook 71010e5bd4     # map object: s0 = squared distance to the camera, before it is kept on the stack
+midhook 71010e5d8c     # map object: s8 = the walk's squared near range (picks one of two draw lists), kept in real metres

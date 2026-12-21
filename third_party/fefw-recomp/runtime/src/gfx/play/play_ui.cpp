@@ -1013,6 +1013,10 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
                         "让原野上的部分模型（如伊扎纳平原的机甲）在更远处出现。数值越高越耗性能。不会改变所有敌人或地形的显示距离。修改后实时生效。",
                         "Shows field models such as the machines on Yzana Plains from farther away. Higher values can cost performance. Does not affect all enemies or terrain. Applies live.",
                         "xc3", "field_model_distance", "1", kDense, kDenseZh, kDenseEn, 4, false);
+        card_ini_choice(p, "scenery_distance", "场景显示距离", "Scenery draw distance",
+                        "让岩石、树木、悬崖和建筑在更远处出现，并更早换成精细模型，高速移动时眼前突然出现的景物会更少。测试中 2 倍最多降低约 9% 的帧率。数值较高时，远处洞穴内部可能比周围的雾气显得更暗。修改后实时生效。",
+                        "Shows rocks, trees, cliffs and buildings from further away and changes them to their detailed models sooner, so less of the scenery appears in front of you when travelling fast. In testing 2x cost up to about 9 percent of the frame rate. With higher values the inside of a distant cave can show darker than the haze around it. Applies live.",
+                        "xc3", "scenery_distance", "1", kDense, kDenseZh, kDenseEn, 4, false);
         card_ini_choice(p, "pickup", "拾取物显示距离", "Pickup draw distance",
                         "原野上的采集物和掉落物在远处只是一个光点，靠近后（游戏原本为 30 米内）才显示为物品。此项让物品在更远处就显示。修改后实时生效。",
                         "Collectables and dropped items on the field are a mote of light from afar and turn into the item itself up close (within 30 m in the game). This shows the item itself from further away. Applies live.",
