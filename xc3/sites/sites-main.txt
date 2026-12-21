@@ -107,3 +107,9 @@ entryhook 71010e51c0   # visibility walk over the map's objects, once per view (
 midhook 71010e58f8     # tree node: s1 = squared distance to the camera, before the compare with the node's range
 midhook 71010e5bd4     # map object: s0 = squared distance to the camera, before it is kept on the stack
 midhook 71010e5d8c     # map object: s8 = the walk's squared near range (picks one of two draw lists), kept in real metres
+
+# Shadow distance ([xc3] shadow_distance). 0x7101083740 sets up the sun's three shadow maps each frame: it keeps each one's
+# radius from the lighting object and sizes the maps by a scale of the renderer's.
+entryhook 7101083740   # shadow map setup (the setting is read here and the renderer's map scale written)
+midhook 7101083dcc     # s2 = radius of the nearest map, just loaded (x19 = the lighting object)
+midhook 7101083ecc     # s2 = radius of the middle map, just loaded

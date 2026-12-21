@@ -54,7 +54,7 @@ for more details.
 - Play at **16:9, 16:10, 21:9 or 32:9**. Keep the HUD and menus centred at their original proportions or stretch them. With a centred HUD, the battle Arts palette can sit in the screen's corner. Films keep their 16:9 shape on a wide display.
 - Choose the built-in temporal upscaler or NVIDIA DLSS/DLAA. On RTX 40-series and newer cards, enable frame
   generation full-time or only when needed. The launcher downloads NVIDIA's files on request.
-- Adjust texture filtering, low latency and how far away scenery, grass, field models and pickups appear.
+- Adjust texture filtering, low latency and how far away scenery, shadows, grass, field models and pickups appear.
 - Setup packs translated shaders for faster loading. New areas can still stutter as the game creates additional
   shaders. The port translates and caches them in the background.
 

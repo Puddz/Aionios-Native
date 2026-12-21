@@ -1969,6 +1969,41 @@ int main(int argc, char **argv) {
             return 0;
         });
     }
+    // Shadow distance (xc3/sites/sites-main.txt): [xc3] shadow_distance = a multiplier on how far from the camera the
+    // sun's shadows stay sharp, 1..2 (default 1: the game's own values, nothing is written). The game draws three square
+    // shadow maps of 1024 x 1024 around the camera, on a field typically 25, 150 and 762 m in radius; past the middle one
+    // a texel covers 1.5 m and a shadow is a soft smudge. The nearest two radii are multiplied as the setup routine
+    // (0x7101083740) loads them, and the renderer's own map scale (a float only that routine reads, 1 in the game) is
+    // set to the same value, so the near shadows keep their detail over the longer reach and the far map gets finer.
+    // The game makes its maps again by itself when their size changes. No radius goes past the far map's.
+    {
+        static std::atomic<float> s_shadow{1.0f};
+        static std::atomic<int64_t> s_shadow_next{0};
+        static float s_scale_own = 0.0f;      // the renderer's own scale while ours is in place (only the setup routine's thread)
+        nxrt::hook_add_entry(g_main_base + 0x1083740, [](Ctx*, uint64_t, void*) -> int {
+            const float mul = live_mul("shadow_distance", "shadow", s_shadow, s_shadow_next, 2.0f);
+            const uint64_t renderer = *reinterpret_cast<const uint64_t*>(g_main_base + 0x1b408c0);
+            if (!renderer) return 0;
+            float& scale = *reinterpret_cast<float*>(renderer + 0x1cc24);
+            if (mul > 1.0f) {
+                if (s_scale_own == 0.0f) s_scale_own = scale;
+                scale = s_scale_own * mul;
+            } else if (s_scale_own != 0.0f) {
+                scale = s_scale_own;
+                s_scale_own = 0.0f;
+            }
+            return 0;
+        });
+        for (const uint32_t off : {0x1083dccu, 0x1083eccu})
+            nxrt::hook_add_mid(g_main_base + off, [](Ctx* c, uint64_t, void*) -> int {
+                const float mul = s_shadow.load(std::memory_order_relaxed);
+                if (mul <= 1.0f) return 0;
+                const float own = c->v[2].f[0];
+                const float far_radius = *reinterpret_cast<const float*>(c->x[19] + 0x394);
+                c->v[2].f[0] = (std::max)(own, (std::min)(own * mul, far_radius));
+                return 0;
+            });
+    }
     // Pickup draw distance (xc3/sites/sites-main.txt): [xc3] pickup_distance = a multiplier on the distance at which
     // a collectable or dropped item on the field stops being a mote of light and shows its item model, 1..4
     // (default 1: the game's own 30 m, handed on untouched). The item's update routine (0x7100bfd5a0) loads the range
