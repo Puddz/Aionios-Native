@@ -701,3 +701,8 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   real size instead of the console size the game keeps in a uniform (`spirv_gather_weights_real_size`). At a render scale
   that is not a whole number the old weights picked one scaled texel a varying distance off the wanted point, and the
   occlusion drew dark bands across distant grass (GitHub issue #8). Regenerated runtime/docs/CONFIG.md.
+- In runtime/src/gfx/nvn/nvn_replay.cpp, new `[nvn] ui_squeeze_in_layer` (default `true`): a centred HUD on a wide display
+  is narrowed in the flat HUD's layer matrix (uniform block 1 of the vertex stage, bound from a copy with its first row
+  divided by the factor) instead of by the viewport, where the viewport covers the whole target. What the game places
+  beyond the HUD's own edge is drawn: the name over a place or a person near the side of a 21:9 picture lost its end at
+  the edge of the 16:9 area. The game's own scissors are narrowed as before. Regenerated runtime/docs/CONFIG.md.
