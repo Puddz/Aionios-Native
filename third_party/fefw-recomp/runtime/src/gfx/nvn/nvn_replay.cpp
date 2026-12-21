@@ -1602,14 +1602,29 @@ int ui_tilted_side() {
     return dx > 0.0f ? 1 : -1;
 }
 
+bool g_cur_film_fit = false;   // set by ui_squeeze_now: this draw is narrowed because a film plays (the bars beside it are cleared)
+
 float ui_squeeze_now() {
     g_cur_widen = 1.0f;
     g_cur_shift = 0.0f;
+    g_cur_film_fit = false;
     const float k = gfx::tuning().ui_squeeze.load(std::memory_order_relaxed);
     const float va = gfx::tuning().ui_view_aspect.load(std::memory_order_relaxed);
     const bool squeezing = k > 0.0f && std::abs(k - 1.0f) > 0.01f, view_wide = va > 0.0f && std::abs(va - 1.0f) > 0.01f;
-    if (k < 1.0f && nxrt::media::media_film_active()) return 1.0f;   // the present pass fits movie and subtitles together
+    const bool film = nxrt::media::media_film_active();
+    if (k < 1.0f && film) return 1.0f;   // the present pass fits movie and subtitles together
     if ((!squeezing && !view_wide) || P.ncolor != 1 || !hudless_is_window_texture(P.color[0].tex)) return 1.0f;
+    // A film on a wide display: its picture is a 16:9 frame drawn across the whole window texture, which the present then stretches
+    // to the display's ratio (XC3's "Prologue" and "A Brief Respite" at 21:9 came out a third too wide). While a film plays,
+    // everything drawn to the window texture is narrowed about the centre, the film's own picture and fades included: the film
+    // keeps its shape between black bars and its subtitles stay on it. (XC3 still runs its scene pass under a film; what that
+    // leaves beside the film is cleared in set_viewports_and_scissors.)
+    // With the HUD stretched there is no squeeze factor, so the 3D view's own ratio gives the film's.
+    const float film_k = (squeezing && k > 1.0f) ? k : ((view_wide && va > 1.0f) ? va : 0.0f);
+    if (film && film_k > 0.0f) {
+        g_cur_film_fit = true;
+        return film_k;
+    }
     if ((S.color.blend_enable_mask & 1u) != 0) hudless_mark_ui_started();
     if (!hudless_ui_started()) return 1.0f;
     // A perspective layer already carries the display's aspect. On a wide display with the HUD centred that narrowing is the centring
@@ -1735,6 +1750,23 @@ void set_viewports_and_scissors() {
             att.clearValue.color.float32[2] = 0.0f;
             att.clearValue.color.float32[3] = 1.0f;
             vkCmdClearAttachments(cb, 1, &att, nrects, rects);
+        }
+        hudless_mark_pillarbox_cleared();
+    }
+    // The bars beside a narrowed film: black, once a frame, before the film's picture is drawn. Nothing else clears them (the
+    // last scene's picture stayed there).
+    if (g_cur_film_fit && squeeze > 1.0f && !hudless_pillarbox_cleared()) {
+        const uint32_t ew = P.extent.width, eh = P.extent.height;
+        const uint32_t bar = static_cast<uint32_t>(std::lround(0.5f * static_cast<float>(ew) * (1.0f - 1.0f / squeeze)));
+        if (bar > 0 && bar * 2 < ew && eh > 0) {
+            VkClearRect rects[2] = {};
+            rects[0] = {{{0, 0}, {bar, eh}}, 0, 1};
+            rects[1] = {{{static_cast<int32_t>(ew - bar), 0}, {bar, eh}}, 0, 1};
+            VkClearAttachment att = {};
+            att.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            att.colorAttachment = 0;
+            att.clearValue.color.float32[3] = 1.0f;
+            vkCmdClearAttachments(cb, 1, &att, 2, rects);
         }
         hudless_mark_pillarbox_cleared();
     }

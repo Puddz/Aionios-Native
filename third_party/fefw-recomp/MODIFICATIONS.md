@@ -679,3 +679,9 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - In runtime/src/gfx/play/play_ui.cpp, a Cheats tab in the F1 menu: it asks before it opens (`[xc3] cheats`), holds XC3's battle
   reward rates and a switch for each cheat of the player's own mods. Regenerated runtime/docs/CONFIG.md for `[xc3] cheats` and
   `reward_exp`, `reward_class_exp`, `reward_gold`.
+
+## 2026-12-21
+
+- In runtime/src/gfx/nvn/nvn_replay.cpp, a film on a display wider than 16:9 keeps its shape (GitHub issue #7): while a film
+  plays, `ui_squeeze_now` narrows every draw to the window texture about the centre by the display's ratio, in both HUD
+  modes, and `set_viewports_and_scissors` clears the two bars beside it to black once a frame.
