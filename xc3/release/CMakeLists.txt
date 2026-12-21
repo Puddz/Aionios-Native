@@ -133,6 +133,7 @@ add_library(xc3_rt SHARED
     "${XC3_ROOT}/xc3/src/xc3_vault.cpp"
     "${XC3_ROOT}/xc3/src/xc3_grass.cpp"
     "${XC3_ROOT}/xc3/src/xc3_rewards.cpp"
+    "${XC3_ROOT}/xc3/src/xc3_theater.cpp"
     "${XC3_ROOT}/xc3/src/x2_opus301.cpp"
     "${XC3_ROOT}/xc3/src/x2_audio301.cpp"
     src/xc3_rt.def)
