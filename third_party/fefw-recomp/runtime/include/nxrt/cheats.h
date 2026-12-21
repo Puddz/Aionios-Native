@@ -16,6 +16,7 @@ struct RuntimeConfig {
     uint64_t heap_base = 0;      // 0 -> nxrt::mem::kHeapBase
     uint64_t alias_base = 0;     // 0 -> nxrt::mem::alias_base()
     uint64_t main_text_end = 0;  // offsets < main_text_end in Type 0 Main are handled statically by M3 (skipped at runtime)
+    uint64_t aslr_base = 0;      // 0 -> the address svcGetInfo answers for AslrRegionAddress
 };
 
 struct CheatProgram {
@@ -53,8 +54,15 @@ void tick_with_buttons(uint64_t held_buttons);
 // Convenience frame tick: polls nxrt::hid::input_source() for held NpadButton bits and runs all loaded cheats.
 void tick();
 
-// Executes a single decoded word stream directly (used by unit tests).
+// Executes a single decoded word stream directly (used by unit tests). The sixteen registers start at zero on every call;
+// the saved registers (types C1, C2) and the state of a once-per-press key block (type C4) are kept between calls for the
+// same mod name, title and words.
 void exec_program(const CheatProgram& prog, const RuntimeConfig& cfg, uint64_t held_buttons);
+
+// The static registers of type C3, shared by all cheats: a cheat reads 0x00 to 0x7F and writes 0x80 to 0xFF, the host
+// does the opposite through these two.
+uint64_t static_register(uint8_t index);
+void set_static_register(uint8_t index, uint64_t value);
 
 size_t loaded_count();
 void clear();
@@ -67,12 +75,14 @@ struct CheatEntry {
     std::string group;    // empty for a plain switch
     std::string choice;   // the part after " = ", or the whole title
     bool enabled = false;
+    bool code = false;    // rewrites the game's code: built in by the setup, so a switch applies at the next start
 };
 
 // "Group = choice" -> "Group", anything else -> "".
 std::string group_of(const std::string& title);
 // Every cheat this game build can run from the mods folder ([fs] mods), switched on or not, mods in name order, cheats in
-// file order. Disabled mods and pure .text patches (applied by the setup, not live) are left out. Empty without [fs] mods.
+// file order. Disabled mods are left out. A cheat that only rewrites the program is listed with `code` set: the setup builds it
+// into the game, so switching it applies the next time the game starts. Empty without [fs] mods.
 std::vector<CheatEntry> list_available();
 // Switches one cheat on or off: rewrites mods/.cheats_enabled.tsv and reloads the cheats before the next frame.
 bool set_enabled(const std::string& mod, const std::string& title, bool on, std::string* err = nullptr);

@@ -98,6 +98,20 @@ def read_nso_info(nso_path: Path) -> tuple[str, int]:
     return hdr[0x40:0x60].hex(), text_mem_off + text_size
 
 
+def read_nso_layout(nso_path: Path) -> dict:
+    """Memory layout of an NSO0: text_end, ro (start, end), data_start, image_end (after .bss); {} if not an NSO."""
+    with nso_path.open("rb") as f:
+        hdr = f.read(0x60)
+    if len(hdr) < 0x60 or hdr[:4] != NSO_MAGIC:
+        return {}
+    t_off, t_size = struct.unpack_from("<II", hdr, 0x14)
+    r_off, r_size = struct.unpack_from("<II", hdr, 0x24)
+    d_off, d_size = struct.unpack_from("<II", hdr, 0x34)
+    bss = struct.unpack_from("<I", hdr, 0x3C)[0]
+    return {"text_end": t_off + t_size, "ro": (r_off, r_off + r_size), "data_start": d_off,
+            "image_end": (d_off + d_size + bss + 0xFFF) & ~0xFFF}
+
+
 def read_nso_build_id(nso_path: Path) -> str:
     """Return lowercase 64-char hex build_id from an NSO0 header (offset 0x40..0x60), else ''."""
     return read_nso_info(nso_path)[0]
@@ -290,36 +304,52 @@ def read_cheats_enabled_tsv(mods_dir: Path) -> dict[str, set[str]]:
 
 
 def _mod_cheat_roots(mod_dir: Path, app_id: str) -> list[Path]:
+    # The runtime's cheat loader (cheats.cpp: cheat_roots_for_mod) looks in the same places: any title id, since
+    # the file name (the program's build id) says which game a list is for.
     roots: list[Path] = []
-    for cand in (
-        mod_dir / "cheats",
-        mod_dir / "atmosphere" / "contents" / app_id / "cheats",
-        mod_dir / "contents" / app_id / "cheats",
-        mod_dir / app_id / "cheats",
-    ):
-        if cand.is_dir():
-            roots.append(cand)
+    if (mod_dir / "cheats").is_dir():
+        roots.append(mod_dir / "cheats")
+    for base in (mod_dir / "atmosphere" / "contents", mod_dir / "contents", mod_dir):
+        if not base.is_dir():
+            continue
+        for sub in sorted(base.iterdir()):
+            if sub.is_dir() and len(sub.name) == 16 and _HEX_RE.match(sub.name) and (sub / "cheats").is_dir():
+                roots.append(sub / "cheats")
     return roots
 
 
-def _extract_pure_text_records(words: list[int], main_text_end: int) -> list[tuple[int, bytes]]:
-    if not words or main_text_end <= 0:
-        return []
+def _extract_code_records(words: list[int], layout: dict) -> tuple[list[tuple[int, bytes]], list[tuple[int, bytes]]]:
+    """A cheat section that only rewrites the program: (records, cave) or ([], []).
+
+    Such a section is nothing but "store static value" codes (type 0) into the main region, each one aimed at the
+    program's code, at its read-only data, or past the end of the program (a code cave: new code the patched
+    instructions branch to, put where an emulator has free memory), with at least one in the code. The offset
+    register is ignored: it is never set in such a section, so it is zero. Writes into the code and the read-only
+    data come back as NSO records; cave writes as (address, bytes), to be moved into the program by relocate_caves.
+    A section that writes to .data or .bss, or uses any other code type, is a run-time cheat and is left to the
+    runtime's interpreter."""
+    text_end = layout.get("text_end", 0)
+    if not words or text_end <= 0:
+        return [], []
+    ro_lo, ro_hi = layout.get("ro", (0, 0))
+    image_end = layout.get("image_end", 0)
     i = 0
     recs: list[tuple[int, bytes]] = []
+    cave: list[tuple[int, bytes]] = []
+    in_text = False
     while i < len(words):
         w0 = words[i]
         op = (w0 >> 28) & 0xF
         if op != 0:
-            return []
+            return [], []
         width = (w0 >> 24) & 0xF
         region = (w0 >> 20) & 0xF
         need = 4 if width == 8 else 3
         if width not in (1, 2, 4, 8) or i + need > len(words):
-            return []
+            return [], []
         addr = ((w0 & 0xFF) << 32) | words[i + 1]
-        if region != 0 or addr >= main_text_end:
-            return []
+        if region != 0:
+            return [], []
         if width == 1:
             payload = bytes([words[i + 2] & 0xFF])
         elif width == 2:
@@ -328,9 +358,155 @@ def _extract_pure_text_records(words: list[int], main_text_end: int) -> list[tup
             payload = struct.pack("<I", words[i + 2] & 0xFFFFFFFF)
         else:
             payload = struct.pack("<Q", ((words[i + 2] & 0xFFFFFFFF) << 32) | (words[i + 3] & 0xFFFFFFFF))
-        recs.append((NSO_HDR_SIZE + addr, payload))
+        if addr < text_end:
+            in_text = True
+            recs.append((NSO_HDR_SIZE + addr, payload))
+        elif ro_lo <= addr < ro_hi:
+            recs.append((NSO_HDR_SIZE + addr, payload))
+        elif image_end and addr >= image_end:
+            cave.append((addr, payload))
+        else:
+            return [], []
         i += need
-    return recs
+    if not in_text:
+        return [], []
+    return recs, cave
+
+
+def _extract_pure_text_records(words: list[int], main_text_end: int) -> list[tuple[int, bytes]]:
+    """Kept for callers of the older name: the records of a section that writes only into the code."""
+    recs, cave = _extract_code_records(words, {"text_end": main_text_end})
+    return [] if cave else recs
+
+
+def _sx(v: int, n: int) -> int:
+    return v - (1 << n) if v & (1 << (n - 1)) else v
+
+
+def _pcrel(w: int, pc: int):
+    """(kind, target) of a PC-relative AArch64 instruction, else None."""
+    if (w & 0x7C000000) == 0x14000000:
+        return "b26", pc + _sx(w & 0x3FFFFFF, 26) * 4
+    if (w & 0xFF000010) == 0x54000000 or (w & 0x7E000000) == 0x34000000 or (w & 0x3B000000) == 0x18000000:
+        return "i19", pc + _sx((w >> 5) & 0x7FFFF, 19) * 4
+    if (w & 0x7E000000) == 0x36000000:
+        return "i14", pc + _sx((w >> 5) & 0x3FFF, 14) * 4
+    if (w & 0x9F000000) == 0x10000000:
+        return "adr", pc + _sx((((w >> 5) & 0x7FFFF) << 2) | ((w >> 29) & 3), 21)
+    if (w & 0x9F000000) == 0x90000000:
+        return "adrp", (pc & ~0xFFF) + (_sx((((w >> 5) & 0x7FFFF) << 2) | ((w >> 29) & 3), 21) << 12)
+    return None
+
+
+def _retarget(w: int, kind: str, pc: int, target: int, what: str) -> int:
+    """The same instruction at `pc`, reaching `target`."""
+    def fit(d, n, scale):
+        if d % scale or not -(1 << (n - 1)) <= d // scale < (1 << (n - 1)):
+            raise ValueError(f"{what}: 0x{target:x} is out of reach of the instruction moved to 0x{pc:x}")
+        return (d // scale) & ((1 << n) - 1)
+    if kind == "b26":
+        return (w & 0xFC000000) | fit(target - pc, 26, 4)
+    if kind == "i19":
+        return (w & 0xFF00001F) | (fit(target - pc, 19, 4) << 5)
+    if kind == "i14":
+        return (w & 0xFFF8001F) | (fit(target - pc, 14, 4) << 5)
+    if kind == "adr":
+        v = fit(target - pc, 21, 1)
+    else:
+        if target & 0xFFF:
+            raise ValueError(f"{what}: an adrp cannot be moved to 0x{pc:x}")
+        v = fit((target >> 12) - (pc >> 12), 21, 1)
+    return (w & 0x9F00001F) | ((v & 3) << 29) | ((v >> 2) << 5)
+
+
+def relocate_caves(patches: list[dict], text_end: int, limit: int) -> None:
+    """Move the code caves of cheat patches into the unused rest of the code's last page.
+
+    A static recompilation can only run code that is inside the program when it is translated, so a cave an emulator
+    would write into free memory after the program is put at the end of .text instead ([text_end, limit), less what
+    other patches already use). Each cave moves as one block: branches between the patched code and the cave, and
+    from the cave to the game, are encoded again for the new distance; what the cave reads from itself (a literal
+    next to its code) keeps its distance. Words the cave's code cannot reach are data and are copied as they are.
+    The patches' "cave" lists become ordinary records. Raises ValueError when the caves do not fit."""
+    free = text_end
+    for p in patches:
+        for off, payload in p["records"]:
+            end = off - NSO_HDR_SIZE + len(payload)
+            if text_end <= off - NSO_HDR_SIZE < limit:
+                free = max(free, end)
+    free = (free + 15) & ~15
+    for p in patches:
+        cave = sorted(p.get("cave") or [])
+        if not cave:
+            continue
+        what = p["source"]
+        blocks: list[list] = []                 # [start, bytearray]
+        for addr, payload in cave:
+            if blocks and addr <= blocks[-1][0] + len(blocks[-1][1]) + 16 and addr >= blocks[-1][0] + len(blocks[-1][1]):
+                blocks[-1][1].extend(bytes(addr - blocks[-1][0] - len(blocks[-1][1])) + payload)
+            elif blocks and addr < blocks[-1][0] + len(blocks[-1][1]):
+                o = addr - blocks[-1][0]
+                blocks[-1][1][o:o + len(payload)] = payload
+            else:
+                blocks.append([addr, bytearray(payload)])
+        moved = []                              # (old start, old end, new start)
+        for start, buf in blocks:
+            if start % 4:
+                raise ValueError(f"{what}: a code cave at 0x{start:x} is not on an instruction boundary")
+            buf.extend(bytes(-len(buf) % 4))
+            if free + len(buf) > limit:
+                raise ValueError(f"{what}: its new code ({sum(len(b) for _, b in blocks)} bytes) does not fit in the "
+                                 f"{limit - text_end} bytes free at the end of the game's code")
+            moved.append((start, start + len(buf), free))
+            free = (free + len(buf) + 15) & ~15
+
+        def new_addr(a):
+            for lo, hi, new in moved:
+                if lo <= a < hi:
+                    return new + a - lo
+            return None
+
+        # the patched instructions in the game's code that branch into a cave
+        entries = set()
+        recs = []
+        for off, payload in p["records"]:
+            pc = off - NSO_HDR_SIZE
+            if pc < text_end and pc % 4 == 0 and len(payload) % 4 == 0:
+                out = bytearray(payload)
+                for k in range(0, len(payload), 4):
+                    w = struct.unpack_from("<I", payload, k)[0]
+                    r = _pcrel(w, pc + k)
+                    if r and new_addr(r[1]) is not None:
+                        entries.add(r[1])
+                        struct.pack_into("<I", out, k, _retarget(w, r[0], pc + k, new_addr(r[1]), what))
+                payload = bytes(out)
+            recs.append((off, payload))
+        for (lo, hi, new), (_, buf) in zip(moved, blocks):
+            # which words are instructions: walk from the entries
+            code, todo = set(), [e for e in entries if lo <= e < hi] or [lo]
+            while todo:
+                a = todo.pop()
+                while lo <= a < hi and a not in code:
+                    code.add(a)
+                    w = struct.unpack_from("<I", buf, a - lo)[0]
+                    r = _pcrel(w, a)
+                    if r and r[0] in ("b26", "i19", "i14") and (w & 0x3B000000) != 0x18000000 and lo <= r[1] < hi:
+                        todo.append(r[1])
+                    if (w & 0xFC000000) == 0x14000000 or (w & 0xFFFFFC1F) in (0xD65F0000, 0xD61F0000):
+                        break                   # b, ret, br: nothing falls through
+                    a += 4
+            out = bytearray(buf)
+            for a in sorted(code):
+                w = struct.unpack_from("<I", buf, a - lo)[0]
+                r = _pcrel(w, a)
+                if not r or lo <= r[1] < hi:
+                    continue                    # inside the block: the distance is kept
+                tgt = new_addr(r[1])
+                struct.pack_into("<I", out, a - lo, _retarget(w, r[0], new + a - lo, r[1] if tgt is None else tgt, what))
+            recs.append((NSO_HDR_SIZE + new, bytes(out)))
+        p["records"] = recs
+        p["cave"] = []
+        p["moved"] = [(lo, new, hi - lo) for lo, hi, new in moved]
 
 
 def parse_cheat_code_sections(
@@ -340,23 +516,28 @@ def parse_cheat_code_sections(
     main_bid: str,
     main_text_end: int,
     enabled_titles: set[str],
+    layout: dict | None = None,
 ) -> list[dict]:
-    """Return M3 patch dicts for enabled sections in one <bid>.txt that write purely to Main .text."""
+    """Return M3 patch dicts for enabled sections in one <bid>.txt that only rewrite the program (code cheats)."""
     if not enabled_titles or not main_bid or main_text_end <= 0:
         return []
+    layout = layout or {"text_end": main_text_end}
     out: list[dict] = []
     cur_title = ""
     cur_words: list[int] = []
 
+    cur_master = False
+
     def flush():
         nonlocal cur_title, cur_words
-        if cur_title and cur_title in enabled_titles and cur_words:
-            recs = _extract_pure_text_records(cur_words, main_text_end)
+        if cur_title and (cur_master or cur_title in enabled_titles) and cur_words:
+            recs, cave = _extract_code_records(cur_words, layout)
             if recs:
-                canon = "".join(f"{off:x}:{pl.hex()}\n" for off, pl in recs).encode("utf-8")
+                canon = "".join(f"{off:x}:{pl.hex()}\n" for off, pl in recs + cave).encode("utf-8")
                 out.append({
                     "build_id": main_bid,
                     "records": recs,
+                    "cave": cave,
                     "source": f"{mod_name}:{file_name}#{cur_title}",
                     "mod": mod_name,
                     "sha256": hashlib.sha256(canon).hexdigest(),
@@ -368,9 +549,10 @@ def parse_cheat_code_sections(
         line = raw.strip()
         if not line or line.startswith("#") or line.startswith("//"):
             continue
-        if line.startswith("[") and line.endswith("]") and len(line) >= 2:
+        if (line[0] + line[-1] in ("[]", "{}")) and len(line) >= 2:
             flush()
             cur_title = line[1:-1].strip()
+            cur_master = line[0] == "{"          # the console's master code: on whenever a cheat of the file is on
             continue
         if not cur_title:
             continue
@@ -388,6 +570,7 @@ def discover_mod_patches(
     app_id: str = APP_ID_DEFAULT,
     main_bid: str = "",
     main_text_end: int = 0,
+    layout: dict | None = None,
 ) -> list[dict]:
     """Return parsed patches ordered lowest -> highest priority so last writer wins."""
     if not mods_dir.is_dir():
@@ -447,6 +630,7 @@ def discover_mod_patches(
                             main_bid=mb_low,
                             main_text_end=main_text_end,
                             enabled_titles=enabled_titles,
+                            layout=layout,
                         )
                     )
     return patches
@@ -477,8 +661,15 @@ def patch_nso_bytes(nso_bytes: bytes, records: list[tuple[int, bytes]], mod_name
         mem_off = nso_off - NSO_HDR_SIZE
         end_off = mem_off + len(payload)
         placed = False
-        for moff, dsize, buf in segs:
-            if moff <= mem_off and end_off <= moff + dsize:
+        for si, seg in enumerate(segs):
+            moff, dsize, buf = seg
+            # A code cave: mods put new code in the unused rest of a segment's last page, past the segment's own
+            # size. The segment grows (zero filled) up to the next segment's start, or the page end for the last.
+            limit = segs[si + 1][0] if si + 1 < len(segs) else (moff + dsize + 0xFFF) & ~0xFFF
+            if moff <= mem_off and end_off <= max(moff + dsize, limit):
+                if end_off > moff + dsize:
+                    buf.extend(bytes(end_off - moff - dsize))
+                    seg[1] = dsize = end_off - moff
                 rel = mem_off - moff
                 buf[rel : rel + len(payload)] = payload
                 placed = True
@@ -509,21 +700,19 @@ def _mirror_vanilla(src: Path, dst: Path):
         shutil.copy2(src, dst)
 
 
-def apply_exefs_patches(
+def plan_exefs_patches(
     vanilla_exefs: Path,
-    out_exefs: Path,
     mods_dir: Path,
     ini_path: Path | None = None,
     app_id: str = APP_ID_DEFAULT,
-    dry_run: bool = False,
-) -> dict:
-    """Apply all active matching patches from `mods_dir` onto a copy at `out_exefs`.
+) -> tuple[dict[str, list[dict]], dict]:
+    """What the enabled mods patch: ({module: [patch, ...]}, state). Nothing is written.
 
-    If zero patches match any module in `vanilla_exefs`, cleans `out_exefs` (when not dry_run) so callers fall back
-    to `vanilla_exefs` without lifting or loading duplicate files. Returns a JSON-serializable state dict.
-    """
+    `state["modules"]` holds one hash per module over its patches' sources and contents, so a caller can tell
+    whether the patched copy it made earlier is still the right one."""
     mod_bids: dict[str, str] = {}
     main_text_end = 0
+    layout: dict = {}
     for m in MODULES:
         mp = vanilla_exefs / m
         if mp.is_file():
@@ -531,6 +720,7 @@ def apply_exefs_patches(
             mod_bids[m] = bid
             if m == "main":
                 main_text_end = text_end
+                layout = read_nso_layout(mp)
 
     patches = discover_mod_patches(
         mods_dir,
@@ -538,6 +728,7 @@ def apply_exefs_patches(
         app_id=app_id,
         main_bid=mod_bids.get("main", ""),
         main_text_end=main_text_end,
+        layout=layout,
     )
 
     by_mod: dict[str, list[dict]] = {m: [] for m in mod_bids}
@@ -550,6 +741,8 @@ def apply_exefs_patches(
         by_mod[matched_mod].append(pat)
 
     active_mods = {m: pats for m, pats in by_mod.items() if pats}
+    if layout and any(p.get("cave") for p in active_mods.get("main", [])):
+        relocate_caves(active_mods["main"], layout["text_end"], min((layout["text_end"] + 0xFFF) & ~0xFFF, layout["ro"][0]))
     state = {
         "active": bool(active_mods),
         "modules": {
@@ -567,6 +760,24 @@ def apply_exefs_patches(
         ],
         "unmatched": unmatched,
     }
+    return active_mods, state
+
+
+def apply_exefs_patches(
+    vanilla_exefs: Path,
+    out_exefs: Path,
+    mods_dir: Path,
+    ini_path: Path | None = None,
+    app_id: str = APP_ID_DEFAULT,
+    dry_run: bool = False,
+) -> dict:
+    """Apply all active matching patches from `mods_dir` onto a copy at `out_exefs`.
+
+    If zero patches match any module in `vanilla_exefs`, cleans `out_exefs` (when not dry_run) so callers fall back
+    to `vanilla_exefs` without lifting or loading duplicate files. Returns a JSON-serializable state dict.
+    A file whose bytes would not change is left alone, so its time stamp stays and nothing downstream rebuilds.
+    """
+    active_mods, state = plan_exefs_patches(vanilla_exefs, mods_dir, ini_path=ini_path, app_id=app_id)
 
     if dry_run:
         return state
@@ -587,10 +798,19 @@ def apply_exefs_patches(
             for p in pats:
                 flat_recs.extend(p["records"])
             patched = patch_nso_bytes(item.read_bytes(), flat_recs, mod_name=item.name)
-            dst.write_bytes(patched)
+            if not (dst.is_file() and dst.stat().st_size == len(patched) and dst.read_bytes() == patched):
+                dst.write_bytes(patched)
         else:
+            src_st = item.stat()
+            if dst.is_file():
+                dst_st = dst.stat()
+                if dst_st.st_size == src_st.st_size and dst_st.st_mtime_ns == src_st.st_mtime_ns:
+                    continue
             _mirror_vanilla(item, dst)
-    (out_exefs / "m3_state.json").write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+    text = json.dumps(state, indent=2) + "\n"
+    state_file = out_exefs / "m3_state.json"
+    if not (state_file.is_file() and state_file.read_text(encoding="utf-8") == text):
+        state_file.write_text(text, encoding="utf-8")
     return state
 
 

@@ -67,7 +67,7 @@ for more details.
 
 ### Launcher, saves and mods
 
-- Import Switch saves, keep automatic save backups and manage file replacement mods in `recompdata\mods`.
+- Import Switch saves, keep automatic save backups and manage mods in `recompdata\mods`: replaced files, code patches (built in when the game starts) and cheat lists.
 - Enable [Heroes' Vault](docs/HEROES_VAULT.md) in the launcher's advanced settings to start missions directly
   with a separate save.
 - Cheats, off until you agree in the F1 menu: EXP, class EXP and gold rates for battles, and switches for the

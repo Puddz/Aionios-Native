@@ -406,6 +406,46 @@ class ExefsPatchM3Tests(unittest.TestCase):
             patched = (out / "main").read_bytes()
             self.assertEqual(patched[0x110:0x114], bytes.fromhex("01000014"))
 
+    def test_code_cheat_with_a_cave_moves_into_the_code(self):
+        # code 0..0xF00 with a page of slack to 0x1000, read-only data 0x1000..0x2000, the program ends at 0x3000
+        layout = {"text_end": 0xF00, "ro": (0x1000, 0x2000), "data_start": 0x2000, "image_end": 0x3000}
+        H = exefs_patch.NSO_HDR_SIZE
+
+        def b(frm, to, link=False):
+            return (0x94000000 if link else 0x14000000) | (((to - frm) // 4) & 0x3FFFFFF)
+
+        # the offset-register field ("E") is not a region: such a section never sets the register
+        words = [
+            0x040E0000, 0x00000100, b(0x100, 0x4000, link=True),
+            0x040E0000, 0x00004000, 0x1C000048,          # ldr s8, <cave + 8>: reads the cave's own data
+            0x040E0000, 0x00004004, b(0x4004, 0x104),    # back to the game
+            0x040E0000, 0x00004008, 0x42426666,          # data, not an instruction
+        ]
+        recs, cave = exefs_patch._extract_code_records(words, layout)
+        self.assertEqual(recs, [(H + 0x100, struct.pack("<I", b(0x100, 0x4000, link=True)))])
+        self.assertEqual([a for a, _ in cave], [0x4000, 0x4004, 0x4008])
+
+        # a patch of another mod already uses the first 0x20 bytes of the slack
+        other = {"records": [(H + 0xF00, b"\x1f\x20\x03\xd5" * 8)], "source": "other"}
+        p = {"records": recs, "cave": cave, "source": "cheat"}
+        exefs_patch.relocate_caves([other, p], 0xF00, 0x1000)
+        self.assertEqual(p["cave"], [])
+        got = dict(p["records"])
+        self.assertEqual(got[H + 0x100], struct.pack("<I", b(0x100, 0xF20, link=True)))
+        self.assertEqual(got[H + 0xF20], struct.pack("<III", 0x1C000048, b(0xF24, 0x104), 0x42426666))
+
+        # no room: an error, not a silent partial patch
+        p2 = {"records": list(recs), "cave": [(0x4000, b"\x00" * 0x200)], "source": "big"}
+        with self.assertRaises(ValueError):
+            exefs_patch.relocate_caves([p2], 0xF00, 0x1000)
+
+        # a write to .data or .bss, another code type or another region makes it a run-time cheat
+        for bad in ([0x04000000, 0x00000100, 0xD503201F, 0x04000000, 0x00002100, 1],
+                    [0x04000000, 0x00000100, 0xD503201F, 0x04100000, 0x00000020, 1],
+                    [0x04000000, 0x00000100, 0xD503201F, 0x20000000],
+                    [0x04000000, 0x00001100, 1]):
+            self.assertEqual(exefs_patch._extract_code_records(bad, layout), ([], []))
+
 
 class ModCheckAndIndexTests(unittest.TestCase):
     def test_norm_and_mod_root(self):

@@ -83,6 +83,7 @@ Set-Content -Path (Join-Path $dst 'version.txt') -Value $version -Encoding ascii
 $eng = Join-Path $dst 'engine'
 New-Item -ItemType Directory -Force $eng, (Join-Path $eng 'shader'), (Join-Path $eng 'src'), (Join-Path $eng 'sites') | Out-Null
 foreach ($script in 'xc3_setup.py', 'ffmpeg_cache.py') { Copy-Item (Join-Path $repo "tools\setup\$script") $eng }
+Copy-Item (Join-Path $repo 'tools\mods\exefs_patch.py') $eng      # the mods' code patches (stage_patch)
 foreach ($f in 'ard_index.py', 'extract_embedded.py', 'xbc1_codec.py', 'build_cache.py', 'pack.py') {
     Copy-Item (Join-Path $repo "tools\shader\cache\$f") (Join-Path $eng 'shader')
 }

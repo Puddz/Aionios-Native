@@ -5,8 +5,10 @@
 > decodes every path of the 3.0.0 `bf3.arh`), but **the runtime's mod loader does not reach XC3's archive yet**:
 > `apply_mods` in `fs_romfs.cpp` overlays only the program's own romfs, which holds just `dummy.bin`, and knows the
 > archive only as `bf2.ard` / `bf2.arh`. XC3 reads `bf3.ard` from add-on content `010074F013263009`. So a file mod
-> that replaces game data has no effect in this port today; cheats (`mods/<name>/cheats/`) do work, and the F1 menu's Cheats tab switches them while the game runs
-> ([docs/SETTINGS.md](../../docs/SETTINGS.md#cheats-f1-menu)). The tools below
+> that replaces a file inside the archive has no effect in this port today. What does work: loose files the game opens by
+> path (a mod's `romfs/bdat/...`), code patches (`exefs_patch.py`, run by the setup when the game starts) and cheats
+> (`mods/<name>/cheats/`), which the F1 menu's Cheats tab switches
+> ([docs/SETTINGS.md](../../docs/SETTINGS.md#what-a-mod-folder-can-hold)). The tools below
 > have not been re-tested on XC3.
 
 Everything the mod work needs lives here, so a future round finds it in one place instead of across
@@ -18,7 +20,7 @@ Everything the mod work needs lives here, so a future round finds it in one plac
 | `mod_check.py` | **M0.5**: for each file of a mod — `same` / `differs` / `only-archive` / `absent`, and where the game reads it from | works |
 | `ard_pack.py` | **M2**: turns a mod file into the archive record the game expects (`<mod>/.ard/<name>.rec`) | works |
 | `arh_index.py` | **M2b**: decodes full untruncated `bf2.arh` paths (`arh1` trie) for `ard_pack.py` & append deltas | works |
-| `exefs_patch.py` | **M3 / M4c**: applies `.pchtxt`, `.ips`, and enabled `.text` DMNT cheats onto `build/exefs-patched` | works |
+| `exefs_patch.py` | **M3 / M4c**: applies `.pchtxt`, `.ips` and enabled code cheats (code caves moved into the end of `.text`) onto `build/exefs-patched`; the setup lifts from there | works (XC3: Unburger 0.6.0, one code cheat) |
 | `mod_pack.py` | validates and packs a mod folder (manifest, path escapes, no game data) | not started |
 
 ## What it reads

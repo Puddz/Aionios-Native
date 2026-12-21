@@ -23,7 +23,13 @@ namespace {
 
 constexpr char kTag[] = "cheats";
 constexpr char kAppIdDefault[] = "0100e95004038000";
-constexpr uint32_t kMaxLoopIters = 10000;
+
+// Where the main program's parts lie, as offsets from its base. Zero where unknown.
+struct MainLayout {
+    uint64_t text_end = 0;
+    uint64_t ro_start = 0, ro_end = 0;
+    uint64_t image_end = 0;                     // after .bss, rounded up to a page
+};
 
 struct State {
     std::mutex mu;
@@ -31,6 +37,7 @@ struct State {
     std::vector<CheatProgram> programs;
     std::string nso_bid;
     uint64_t nso_text_end = 0;
+    MainLayout layout{};                        // of the main program in [fs] exefs (the game's own, unpatched)
     uint64_t pending_main_base = 0;
     bool pending_config_load = false;
     bool initialized = false;
@@ -95,12 +102,23 @@ uint64_t effective_alias_base(const RuntimeConfig& cfg) {
     return cfg.alias_base ? cfg.alias_base : nxrt::mem::alias_base();
 }
 
+// The address this runtime answers for svcGetInfo AslrRegionAddress (kAslrRegionAddress in kernel/svc_info.cpp).
+constexpr uint64_t kAslrRegionBase = 0x0008000000ull;
+uint64_t effective_aslr_base(const RuntimeConfig& cfg) {
+    return cfg.aslr_base ? cfg.aslr_base : kAslrRegionBase;
+}
+
+// Memory regions of the cheat format: 0 main, 1 heap, 2 alias, 3 aslr, 4 non-relative (the offset is the address).
+bool valid_region(uint32_t region) {
+    return region <= 4;
+}
+
 uint64_t region_base(const RuntimeConfig& cfg, uint8_t region) {
     switch (region) {
         case 0: return effective_main_base(cfg);
         case 1: return effective_heap_base(cfg);
         case 2: return effective_alias_base(cfg);
-        case 3: return effective_main_base(cfg);
+        case 3: return effective_aslr_base(cfg);
         default: return 0;
     }
 }
@@ -168,15 +186,24 @@ bool safe_write(uint64_t addr, uint32_t width, uint64_t val, bool& warned) {
     return true;
 }
 
+// How many words the instruction at `pc` takes, after the format description in Atmosphere's docs/features/cheats.md.
+// 0 for an instruction that is unknown, reserved or whose length cannot be told: the caller stops there.
 size_t instr_words(const std::vector<uint32_t>& words, size_t pc) {
     const uint32_t w0 = words[pc];
     const uint32_t op = (w0 >> 28) & 0xF;
     switch (op) {
-        case 0: return ((w0 >> 24) & 0xF) == 8 ? 4 : 3;
-        case 1: return ((w0 >> 24) & 0xF) == 8 ? 4 : 3;
+        case 0:
+        case 1: {
+            const uint32_t width = (w0 >> 24) & 0xF;
+            if (!valid_width(width)) return 0;
+            return width == 8 ? 4 : 3;
+        }
         case 2:
         case 8: return 1;
-        case 3: return ((w0 >> 24) & 0xF) == 0 ? 2 : 1;
+        case 3: {
+            const uint32_t sub = (w0 >> 24) & 0xF;
+            return sub == 0 ? 2 : (sub == 1 ? 1 : 0);
+        }
         case 4:
         case 6: return 3;
         case 5:
@@ -184,18 +211,65 @@ size_t instr_words(const std::vector<uint32_t>& words, size_t pc) {
         case 9: {
             const uint32_t has_imm = (w0 >> 8) & 0xF;
             const uint32_t width = (w0 >> 24) & 0xF;
+            if (has_imm > 1) return 0;
             return has_imm ? (width == 8 ? 3 : 2) : 1;
         }
         case 0xA: {
-            const uint32_t off_type = (w0 >> 12) & 0xF;
-            return (off_type == 2 || off_type == 4 || off_type == 5) ? 3 : 2;
+            const uint32_t off_type = (w0 >> 8) & 0xF;
+            if (off_type > 5) return 0;
+            return (off_type == 2 || off_type == 4 || off_type == 5) ? 2 : 1;
         }
-        default: return 1;
+        case 0xB: return 0;   // reserved
+        default: break;
+    }
+    // 0xC to 0xF: the top two nybbles are the type, for 0xF0 the top three.
+    const uint32_t op2 = (w0 >> 24) & 0xFF;
+    switch (op2) {
+        case 0xC0: {
+            const uint32_t operand = (w0 >> 8) & 0xF;
+            const uint32_t width = (w0 >> 20) & 0xF;
+            switch (operand) {
+                case 0:
+                case 2: return 2;
+                case 1:
+                case 3:
+                case 5: return 1;
+                case 4: return width == 8 ? 3 : 2;
+                default: return 0;
+            }
+        }
+        case 0xC1:
+        case 0xC2:
+        case 0xC3: return 1;
+        case 0xC4: return 3;
+        default: break;
+    }
+    switch ((w0 >> 20) & 0xFFF) {
+        case 0xFF0:
+        case 0xFF1: return 1;
+        case 0xFFF: {
+            const uint32_t operand = (w0 >> 8) & 0xF;
+            if (operand > 4) return 0;
+            return (operand == 0 || operand == 2) ? 2 : 1;
+        }
+        default: return 0;
     }
 }
 
-bool is_pure_static_text_code(const std::vector<uint32_t>& words, uint64_t main_text_end) {
-    if (words.empty() || main_text_end == 0) return false;
+// The instructions that open a conditional block (closed by type 2).
+bool opens_conditional(uint32_t w0) {
+    const uint32_t op = (w0 >> 28) & 0xF;
+    const uint32_t op2 = (w0 >> 24) & 0xFF;
+    return op == 1 || op == 8 || op2 == 0xC0 || op2 == 0xC4;
+}
+
+// A cheat that only rewrites the program: nothing but "store static value" codes into the main region, each aimed at
+// the program's code, its read-only data, or past the end of the program (a code cave: new code for the patched
+// instructions to branch to), with at least one in the code. Recompiled code cannot be changed while the game runs, so
+// the setup builds such a cheat into the game (tools/mods/exefs_patch.py, which must agree with this test) and the
+// interpreter leaves it alone. A section that writes to .data or .bss or uses another code type runs here.
+bool is_code_cheat(const std::vector<uint32_t>& words, const MainLayout& lay) {
+    if (words.empty() || lay.text_end == 0) return false;
     size_t pc = 0;
     bool has_text_write = false;
     while (pc < words.size()) {
@@ -207,8 +281,11 @@ bool is_pure_static_text_code(const std::vector<uint32_t>& words, uint64_t main_
         const size_t len = (width == 8) ? 4 : 3;
         if (!valid_width(width) || pc + len > words.size()) return false;
         const uint64_t off = (static_cast<uint64_t>(w0 & 0xFF) << 32) | words[pc + 1];
-        if (region != 0 || off >= main_text_end) return false;
-        has_text_write = true;
+        if (region != 0) return false;
+        if (off < lay.text_end) has_text_write = true;
+        else if (off >= lay.ro_start && off < lay.ro_end) {}
+        else if (lay.image_end && off >= lay.image_end) {}
+        else return false;
         pc += len;
     }
     return has_text_write;
@@ -226,8 +303,29 @@ bool eval_cond(uint32_t cond, uint64_t mem_val, uint64_t cmp_val) {
     }
 }
 
-uint64_t apply_arith(uint32_t op, uint32_t width, uint64_t lhs, uint64_t rhs) {
+// Float operations of type 9 (10 add, 11 subtract, 12 multiply, 13 divide) on the bit patterns of two values.
+template <typename F, typename U>
+uint64_t float_arith(uint32_t op, uint64_t lhs, uint64_t rhs) {
+    const U lb = static_cast<U>(lhs), rb = static_cast<U>(rhs);
+    F a, b;
+    std::memcpy(&a, &lb, sizeof a);
+    std::memcpy(&b, &rb, sizeof b);
+    F r = a;
+    switch (op) {
+        case 10: r = a + b; break;
+        case 11: r = a - b; break;
+        case 12: r = a * b; break;
+        default: r = a / b; break;
+    }
+    U out;
+    std::memcpy(&out, &r, sizeof out);
+    return out;
+}
+
+// False for an operation the format does not have (or a float operation at a width other than 4 or 8).
+bool apply_arith(uint32_t op, uint32_t width, uint64_t lhs, uint64_t rhs, uint64_t& result) {
     const uint64_t mask = width_mask(width);
+    if (!mask) return false;
     lhs &= mask;
     rhs &= mask;
     uint64_t out = lhs;
@@ -235,19 +333,28 @@ uint64_t apply_arith(uint32_t op, uint32_t width, uint64_t lhs, uint64_t rhs) {
         case 0: out = lhs + rhs; break;
         case 1: out = lhs - rhs; break;
         case 2: out = lhs * rhs; break;
-        case 3: out = lhs << (rhs & 63); break;
-        case 4: out = lhs >> (rhs & 63); break;
+        case 3: out = rhs < 64 ? lhs << rhs : 0; break;
+        case 4: out = rhs < 64 ? lhs >> rhs : 0; break;
         case 5: out = lhs & rhs; break;
         case 6: out = lhs | rhs; break;
         case 7: out = (~lhs); break;
         case 8: out = lhs ^ rhs; break;
         case 9: out = lhs; break;
-        default: break;
+        case 10:
+        case 11:
+        case 12:
+        case 13:
+            if (width == 4) out = float_arith<float, uint32_t>(op, lhs, rhs);
+            else if (width == 8) out = float_arith<double, uint64_t>(op, lhs, rhs);
+            else return false;
+            break;
+        default: return false;
     }
-    return out & mask;
+    result = out & mask;
+    return true;
 }
 
-std::pair<std::string, uint64_t> read_main_exefs_info(const std::filesystem::path& exefs_dir) {
+std::pair<std::string, uint64_t> read_main_exefs_info(const std::filesystem::path& exefs_dir, MainLayout* lay = nullptr) {
     std::error_code ec;
     const std::filesystem::path main_p = exefs_dir / "main";
     if (!std::filesystem::is_regular_file(main_p, ec)) return {"", 0};
@@ -257,14 +364,19 @@ std::pair<std::string, uint64_t> read_main_exefs_info(const std::filesystem::pat
     in.read(reinterpret_cast<char*>(h.data()), static_cast<std::streamsize>(h.size()));
     if (in.gcount() != static_cast<std::streamsize>(h.size())) return {"", 0};
     if (std::memcmp(h.data(), "NSO0", 4) != 0) return {"", 0};
-    uint32_t text_mem_off = 0, text_size = 0;
-    std::memcpy(&text_mem_off, h.data() + 0x14, 4);
-    std::memcpy(&text_size, h.data() + 0x18, 4);
+    auto u32 = [&](size_t at) { uint32_t v = 0; std::memcpy(&v, h.data() + at, 4); return static_cast<uint64_t>(v); };
+    const uint64_t text_end = u32(0x14) + u32(0x18);
+    if (lay) {
+        lay->text_end = text_end;
+        lay->ro_start = u32(0x24);
+        lay->ro_end = u32(0x24) + u32(0x28);
+        lay->image_end = (u32(0x34) + u32(0x38) + u32(0x3C) + 0xFFF) & ~0xFFFull;
+    }
     char hex[65]{};
     for (size_t i = 0; i < 32; ++i) {
         std::snprintf(hex + i * 2, 3, "%02x", h[0x40 + i]);
     }
-    return {std::string(hex), static_cast<uint64_t>(text_mem_off) + text_size};
+    return {std::string(hex), text_end};
 }
 
 bool cheat_bid_matches(const std::string& file_stem, const std::string& main_bid) {
@@ -278,13 +390,18 @@ bool cheat_bid_matches(const std::string& file_stem, const std::string& main_bid
 std::vector<std::filesystem::path> cheat_roots_for_mod(const std::filesystem::path& mod_dir) {
     std::vector<std::filesystem::path> out;
     std::error_code ec;
-    for (const auto& cand : {
-             mod_dir / "cheats",
-             mod_dir / "atmosphere" / "contents" / kAppIdDefault / "cheats",
-             mod_dir / "contents" / kAppIdDefault / "cheats",
-             mod_dir / kAppIdDefault / "cheats",
-         }) {
-        if (std::filesystem::is_directory(cand, ec)) out.push_back(cand);
+    if (std::filesystem::is_directory(mod_dir / "cheats", ec)) out.push_back(mod_dir / "cheats");
+    // The console's layouts, under any title id: the file name (the program's build id) says which game a list is for.
+    for (const auto& base : {mod_dir / "atmosphere" / "contents", mod_dir / "contents", mod_dir}) {
+        if (!std::filesystem::is_directory(base, ec)) continue;
+        std::vector<std::filesystem::path> ids;
+        for (const auto& e : std::filesystem::directory_iterator(base, ec)) {
+            const std::string name = e.path().filename().string();
+            if (e.is_directory(ec) && name.size() == 16 && is_hex(name) && std::filesystem::is_directory(e.path() / "cheats", ec))
+                ids.push_back(e.path() / "cheats");
+        }
+        std::sort(ids.begin(), ids.end());
+        out.insert(out.end(), ids.begin(), ids.end());
     }
     return out;
 }
@@ -311,24 +428,31 @@ std::map<std::string, std::vector<std::string>> read_cheats_enabled_tsv(const st
 
 }  // namespace
 
-std::vector<CheatProgram> parse_txt_filtered(
-    const std::string& mod_name,
-    const std::string& text,
-    uint64_t main_text_end,
-    const std::vector<std::string>& enabled_titles) {
-    std::vector<CheatProgram> out;
+namespace {
+
+// Every section of one cheat file that `enabled_titles` names: those the interpreter runs go to `run`, those that only
+// rewrite the program (is_code_cheat) to `code` when given. A section in braces, {title}, is the console's master code: it
+// is on whenever any cheat of the file is on, and is not listed.
+void parse_sections(const std::string& mod_name, const std::string& text, const MainLayout& lay,
+                    const std::vector<std::string>& enabled_titles, std::vector<CheatProgram>& run,
+                    std::vector<CheatProgram>* code, std::vector<std::string>* masters = nullptr) {
     std::set<std::string> wanted(enabled_titles.begin(), enabled_titles.end());
     std::string cur_title;
+    bool cur_master = false;
     std::vector<uint32_t> cur_words;
 
     auto flush = [&]() {
-        if (!cur_title.empty() && !cur_words.empty() && wanted.count(cur_title)) {
-            if (!is_pure_static_text_code(cur_words, main_text_end)) {
-                out.push_back(CheatProgram{mod_name, cur_title, cur_words});
+        if (!cur_title.empty() && !cur_words.empty() && (cur_master ? !wanted.empty() : wanted.count(cur_title) != 0)) {
+            if (cur_master && masters) masters->push_back(cur_title);
+            if (!is_code_cheat(cur_words, lay)) {
+                run.push_back(CheatProgram{mod_name, cur_title, cur_words});
+            } else if (code) {
+                code->push_back(CheatProgram{mod_name, cur_title, cur_words});
             }
         }
         cur_title.clear();
         cur_words.clear();
+        cur_master = false;
     };
 
     size_t pos = 0;
@@ -338,9 +462,12 @@ std::vector<CheatProgram> parse_txt_filtered(
         std::string line = trim(text.substr(pos, end - pos));
         pos = (nl == std::string::npos) ? text.size() + 1 : nl + 1;
         if (line.empty() || line[0] == '#' || line.rfind("//", 0) == 0) continue;
-        if (line.front() == '[' && line.back() == ']' && line.size() >= 2) {
+        const bool square = line.front() == '[' && line.back() == ']';
+        const bool brace = line.front() == '{' && line.back() == '}';
+        if ((square || brace) && line.size() >= 2) {
             flush();
             cur_title = trim(line.substr(1, line.size() - 2));
+            cur_master = brace;
             continue;
         }
         if (cur_title.empty()) continue;
@@ -360,134 +487,251 @@ std::vector<CheatProgram> parse_txt_filtered(
         }
     }
     flush();
+}
+
+MainLayout layout_for(uint64_t main_text_end) {
+    State& st = state();
+    MainLayout lay = st.layout.text_end == main_text_end ? st.layout : MainLayout{};
+    lay.text_end = main_text_end;
+    return lay;
+}
+
+}  // namespace
+
+std::vector<CheatProgram> parse_txt_filtered(
+    const std::string& mod_name,
+    const std::string& text,
+    uint64_t main_text_end,
+    const std::vector<std::string>& enabled_titles) {
+    std::vector<CheatProgram> out;
+    parse_sections(mod_name, text, layout_for(main_text_end), enabled_titles, out, nullptr);
     return out;
+}
+
+namespace {
+
+constexpr size_t kMaxSteps = 65536;     // instructions one cheat may run in a frame
+constexpr uint32_t kMaxDebugLogs = 8;   // type FFF lines one cheat may write in a session
+
+// What a cheat keeps from one frame to the next.
+struct VmKeep {
+    std::vector<uint32_t> words;          // the program this belongs to: other words under the same name start afresh
+    std::array<uint64_t, 16> saved{};     // saved registers (types C1, C2)
+    std::vector<uint8_t> key_latched;     // per word: a type C4 block without auto-repeat has run for the keys still held
+    uint32_t debug_logs = 0;
+    bool warned = false;
+};
+
+struct VmShared {
+    std::mutex mu;
+    std::map<std::string, VmKeep> keep;          // by mod name and title
+    std::array<uint64_t, 256> statics{};         // static registers (type C3)
+};
+
+VmShared& vm_shared() {
+    static VmShared s;
+    return s;
+}
+
+}  // namespace
+
+uint64_t static_register(uint8_t index) {
+    VmShared& vm = vm_shared();
+    std::lock_guard<std::mutex> lk(vm.mu);
+    return vm.statics[index];
+}
+
+void set_static_register(uint8_t index, uint64_t value) {
+    VmShared& vm = vm_shared();
+    std::lock_guard<std::mutex> lk(vm.mu);
+    vm.statics[index] = value;
 }
 
 void exec_program(const CheatProgram& prog, const RuntimeConfig& cfg, uint64_t held_buttons) {
     State& st = state();
-    std::array<uint64_t, 16> regs{};
-    std::array<uint32_t, 16> loop_rem{};
-    std::array<size_t, 16> loop_pc{};
-    std::array<bool, 16> loop_active{};
+    VmShared& vm = vm_shared();
+    std::lock_guard<std::mutex> vlk(vm.mu);
 
     const auto& words = prog.words;
     const size_t n = words.size();
+
+    VmKeep& keep = vm.keep[prog.mod_name + '\n' + prog.title];
+    if (keep.words != words) {
+        keep = VmKeep{};
+        keep.words = words;
+        keep.key_latched.assign(n, 0);
+    }
+
+    std::array<uint64_t, 16> regs{};
+    std::array<size_t, 16> loop_pc{};
+    std::array<bool, 16> loop_open{};
+
     size_t pc = 0;
     size_t steps = 0;
-    uint32_t skip_depth = 0;
 
-    auto skip_to_matching_end = [&](size_t start_pc) -> size_t {
-        size_t p = start_pc;
+    // Stops the cheat for this frame; says why once.
+    auto fault = [&](const char* what) {
+        if (keep.warned) return;
+        keep.warned = true;
+        NXLOG_W(kTag, "%s / %s: stopped at word %zu (%08X): %s", prog.mod_name.c_str(), prog.title.c_str(), pc,
+                pc < n ? words[pc] : 0u, what);
+    };
+
+    // From `start` (inside a block that is not to run) to the word after the block's End, or, with `stop_at_else`,
+    // after its Else if that comes first. `n` when the block is never closed or holds an instruction that cannot be read.
+    auto skip_block = [&](size_t start, bool stop_at_else) -> size_t {
+        size_t p = start;
         uint32_t depth = 1;
         while (p < n) {
-            const uint32_t w0 = words[p];
-            const uint32_t op = (w0 >> 28) & 0xF;
+            const uint32_t w = words[p];
             const size_t adv = instr_words(words, p);
-            if (op == 1 || op == 8) {
+            if (adv == 0 || p + adv > n) return n;
+            if (opens_conditional(w)) {
                 ++depth;
-            } else if (op == 2) {
-                const uint32_t sub = (w0 >> 24) & 0xF;
-                if (sub == 1 && depth == 1) {
-                    return p + adv; // Else branch matches outer skipped block
+            } else if (((w >> 28) & 0xF) == 2) {
+                const uint32_t end_type = (w >> 24) & 0xF;
+                if (end_type == 1) {
+                    if (depth == 1 && stop_at_else) return p + adv;
+                } else if (--depth == 0) {
+                    return p + adv;
                 }
-                if (--depth == 0) return p + adv;
             }
             p += adv;
         }
         return n;
     };
 
-    while (pc < n && steps < 65536) {
-        ++steps;
+    while (pc < n) {
+        if (++steps > kMaxSteps) {
+            fault("step limit reached");
+            return;
+        }
         const size_t len = instr_words(words, pc);
-        if (pc + len > n) break;
+        if (len == 0) {
+            fault("unknown instruction");
+            return;
+        }
+        if (pc + len > n) {
+            fault("instruction cut off");
+            return;
+        }
         const uint32_t w0 = words[pc];
         const uint32_t op = (w0 >> 28) & 0xF;
+        const uint32_t n6 = (w0 >> 24) & 0xF, n5 = (w0 >> 20) & 0xF, n4 = (w0 >> 16) & 0xF, n3 = (w0 >> 12) & 0xF;
+        const uint32_t n2 = (w0 >> 8) & 0xF, n1 = (w0 >> 4) & 0xF, n0 = w0 & 0xF;
+        // A value of one word, or of two (high word first) at width 8, starting at word `at` of the instruction.
+        auto value_at = [&](size_t at, uint32_t width) -> uint64_t {
+            return width == 8 ? ((static_cast<uint64_t>(words[pc + at]) << 32) | words[pc + at + 1]) : words[pc + at];
+        };
+        // The address operand shared by types C0 and FFF (operand types 0 to 3; n1 and n0 are the last two nybbles).
+        auto operand_addr = [&](uint32_t type, uint64_t& addr) -> bool {
+            switch (type) {
+                case 0:
+                    if (!valid_region(n1)) return false;
+                    addr = region_base(cfg, static_cast<uint8_t>(n1)) + ((static_cast<uint64_t>(n0) << 32) | words[pc + 1]);
+                    return true;
+                case 1:
+                    if (!valid_region(n1)) return false;
+                    addr = region_base(cfg, static_cast<uint8_t>(n1)) + regs[n0];
+                    return true;
+                case 2:
+                    addr = regs[n1] + ((static_cast<uint64_t>(n0) << 32) | words[pc + 1]);
+                    return true;
+                case 3:
+                    addr = regs[n1] + regs[n0];
+                    return true;
+                default: return false;
+            }
+        };
 
         switch (op) {
-            case 0: {
-                const uint32_t width = (w0 >> 24) & 0xF;
-                const uint32_t region = (w0 >> 20) & 0xF;
-                const uint32_t r = (w0 >> 16) & 0xF;
+            case 0: {   // 0TMR00AA AAAAAAAA VVVVVVVV (VVVVVVVV): store a static value to memory
+                const uint32_t width = n6;
+                if (!valid_region(n5)) { fault("unknown memory region"); return; }
                 const uint64_t off = (static_cast<uint64_t>(w0 & 0xFF) << 32) | words[pc + 1];
-                const uint64_t val = (width == 8) ? ((static_cast<uint64_t>(words[pc + 2]) << 32) | words[pc + 3]) : words[pc + 2];
-                const uint64_t base = region_base(cfg, static_cast<uint8_t>(region));
-                if (base) (void)safe_write(base + off + regs[r], width, val, st.warned_unsafe);
+                const uint64_t addr = region_base(cfg, static_cast<uint8_t>(n5)) + regs[n4] + off;
+                (void)safe_write(addr, width, value_at(2, width), st.warned_unsafe);
                 pc += len;
                 break;
             }
-            case 1: {
-                const uint32_t width = (w0 >> 24) & 0xF;
-                const uint32_t region = (w0 >> 20) & 0xF;
-                const uint32_t cond = (w0 >> 16) & 0xF;
+            case 1: {   // 1TMCXrAA AAAAAAAA VVVVVVVV (VVVVVVVV): begin conditional block
+                const uint32_t width = n6;
+                if (!valid_region(n5)) { fault("unknown memory region"); return; }
+                if (n4 < 1 || n4 > 6) { fault("unknown condition"); return; }
+                if (n3 > 1) { fault("unknown operand type"); return; }
                 const uint64_t off = (static_cast<uint64_t>(w0 & 0xFF) << 32) | words[pc + 1];
-                const uint64_t cmp = (width == 8) ? ((static_cast<uint64_t>(words[pc + 2]) << 32) | words[pc + 3]) : words[pc + 2];
-                const uint64_t base = region_base(cfg, static_cast<uint8_t>(region));
+                const uint64_t addr = region_base(cfg, static_cast<uint8_t>(n5)) + (n3 == 1 ? regs[n2] : 0ull) + off;
                 uint64_t mem_v = 0;
-                const bool ok = base && safe_read(base + off, width, mem_v) && eval_cond(cond, mem_v, cmp & width_mask(width));
-                pc = ok ? (pc + len) : skip_to_matching_end(pc + len);
+                const bool ok = safe_read(addr, width, mem_v) && eval_cond(n4, mem_v, value_at(2, width) & width_mask(width));
+                pc = ok ? (pc + len) : skip_block(pc + len, true);
                 break;
             }
-            case 2: {
-                const uint32_t sub = (w0 >> 24) & 0xF;
-                if (sub == 1) {
-                    // Entered `Else` at end of a true `If` branch -> skip until matching `EndIf`
-                    pc = skip_to_matching_end(pc + len);
-                } else {
-                    if (skip_depth > 0) --skip_depth;
+            case 2: {   // 2X000000: end of a conditional block, or else
+                if (n6 == 0) {
                     pc += len;
+                } else if (n6 == 1) {
+                    // An Else reached by running the true branch: the rest of the block is not for this frame.
+                    pc = skip_block(pc + len, false);
+                } else {
+                    fault("unknown end type");
+                    return;
                 }
                 break;
             }
-            case 3: {
-                const uint32_t sub = (w0 >> 24) & 0xF;
-                const uint32_t r = (w0 >> 16) & 0xF;
-                if (sub == 0) {
-                    uint32_t count = words[pc + 1];
-                    if (count > kMaxLoopIters) count = kMaxLoopIters;
-                    if (count == 0) {
-                        loop_active[r] = false;
-                        // Advance to matching loop-end `310R0000`
+            case 3: {   // 300R0000 VVVVVVVV: start loop, 310R0000: end loop. Register R counts down.
+                const uint32_t r = n4;
+                if (n6 == 0) {
+                    regs[r] = words[pc + 1];
+                    if (regs[r] == 0) {
+                        // No iterations: on to after this register's end loop.
                         size_t p = pc + len;
                         while (p < n) {
                             const size_t a = instr_words(words, p);
-                            if (((words[p] >> 28) & 0xF) == 3 && ((words[p] >> 24) & 0xF) == 1 && ((words[p] >> 16) & 0xF) == r) {
-                                p += a;
-                                break;
-                            }
+                            if (a == 0 || p + a > n) { p = n; break; }
+                            const bool is_end = ((words[p] >> 28) & 0xF) == 3 && ((words[p] >> 24) & 0xF) == 1 && ((words[p] >> 16) & 0xF) == r;
                             p += a;
+                            if (is_end) break;
                         }
+                        loop_open[r] = false;
                         pc = p;
                     } else {
-                        loop_rem[r] = count;
                         loop_pc[r] = pc + len;
-                        loop_active[r] = true;
+                        loop_open[r] = true;
                         pc += len;
                     }
                 } else {
-                    if (loop_active[r] && loop_rem[r] > 1) {
-                        --loop_rem[r];
+                    if (!loop_open[r]) { fault("end loop without a start"); return; }
+                    if (regs[r] != 0) --regs[r];
+                    if (regs[r] != 0) {
                         pc = loop_pc[r];
                     } else {
-                        loop_active[r] = false;
+                        loop_open[r] = false;
                         pc += len;
                     }
                 }
                 break;
             }
-            case 4: {
-                const uint32_t r = (w0 >> 16) & 0xF;
-                regs[r] = (static_cast<uint64_t>(words[pc + 1]) << 32) | words[pc + 2];
+            case 4: {   // 400R0000 VVVVVVVV VVVVVVVV: load a register with a static value
+                regs[n4] = (static_cast<uint64_t>(words[pc + 1]) << 32) | words[pc + 2];
                 pc += len;
                 break;
             }
-            case 5: {
-                const uint32_t width = (w0 >> 24) & 0xF;
-                const uint32_t region = (w0 >> 20) & 0xF;
-                const uint32_t r = (w0 >> 16) & 0xF;
-                const uint32_t load_reg_rel = (w0 >> 12) & 0xF;
+            case 5: {   // 5TMRfSAA AAAAAAAA: load a register from memory; f picks where the address comes from
+                const uint32_t width = n6;
+                const uint32_t r = n4;
                 const uint64_t off = (static_cast<uint64_t>(w0 & 0xFF) << 32) | words[pc + 1];
-                const uint64_t addr = load_reg_rel ? (regs[r] + off) : (region_base(cfg, static_cast<uint8_t>(region)) + off);
+                if (!valid_width(width)) { fault("unknown width"); return; }
+                uint64_t addr = 0;
+                switch (n3) {
+                    case 0:   // memory region + offset
+                    case 3:   // memory region + register S + offset
+                        if (!valid_region(n5)) { fault("unknown memory region"); return; }
+                        addr = region_base(cfg, static_cast<uint8_t>(n5)) + (n3 == 3 ? regs[n2] : 0ull) + off;
+                        break;
+                    case 1: addr = regs[r] + off; break;    // register R + offset
+                    case 2: addr = regs[n2] + off; break;   // register S + offset
+                    default: fault("unknown load form"); return;
+                }
                 uint64_t val = 0;
                 if (!safe_read(addr, width, val)) {
                     return; // broken pointer chain -> abort this cheat safely for this frame
@@ -496,53 +740,147 @@ void exec_program(const CheatProgram& prog, const RuntimeConfig& cfg, uint64_t h
                 pc += len;
                 break;
             }
-            case 6: {
-                const uint32_t width = (w0 >> 24) & 0xF;
-                const uint32_t r = (w0 >> 16) & 0xF;
-                const uint32_t inc = (w0 >> 12) & 0xF;
-                const uint32_t off_en = (w0 >> 8) & 0xF;
-                const uint32_t r_off = (w0 >> 4) & 0xF;
+            case 6: {   // 6T0RIor0 VVVVVVVV VVVVVVVV: store a static value to the address in a register
+                const uint32_t width = n6;
+                const uint32_t r = n4;
+                if (!valid_width(width)) { fault("unknown width"); return; }
                 const uint64_t val = (static_cast<uint64_t>(words[pc + 1]) << 32) | words[pc + 2];
-                const uint64_t addr = regs[r] + (off_en ? regs[r_off] : 0ull);
-                if (valid_width(width)) {
-                    (void)safe_write(addr, width, val, st.warned_unsafe);
-                    if (inc) regs[r] += width;
-                }
+                const uint64_t addr = regs[r] + (n2 ? regs[n1] : 0ull);
+                (void)safe_write(addr, width, val, st.warned_unsafe);
+                if (n3) regs[r] += width;
                 pc += len;
                 break;
             }
-            case 7: {
-                const uint32_t width = (w0 >> 24) & 0xF;
-                const uint32_t r = (w0 >> 16) & 0xF;
-                const uint32_t arith_op = (w0 >> 12) & 0xF;
-                if (valid_width(width)) regs[r] = apply_arith(arith_op, width, regs[r], words[pc + 1]);
+            case 7: {   // 7T0RC000 VVVVVVVV: legacy arithmetic (add, subtract, multiply, shift left, shift right)
+                if (n3 > 4 || !apply_arith(n3, n6, regs[n4], words[pc + 1], regs[n4])) { fault("unknown arithmetic"); return; }
                 pc += len;
                 break;
             }
-            case 8: {
+            case 8: {   // 8kkkkkkk: begin keypress conditional block
                 const uint64_t mask = static_cast<uint64_t>(w0 & 0x0FFFFFFFull);
                 const bool ok = (held_buttons & mask) == mask;
-                pc = ok ? (pc + len) : skip_to_matching_end(pc + len);
+                pc = ok ? (pc + len) : skip_block(pc + len, true);
                 break;
             }
-            case 9: {
-                const uint32_t width = (w0 >> 24) & 0xF;
-                const uint32_t arith_op = (w0 >> 20) & 0xF;
-                const uint32_t r_dst = (w0 >> 16) & 0xF;
-                const uint32_t r_lhs = (w0 >> 12) & 0xF;
-                const uint32_t use_imm = (w0 >> 8) & 0xF;
-                const uint32_t r_rhs = (w0 >> 4) & 0xF;
-                uint64_t rhs = regs[r_rhs];
-                if (use_imm) {
-                    rhs = (width == 8) ? ((static_cast<uint64_t>(words[pc + 1]) << 32) | words[pc + 2]) : words[pc + 1];
+            case 9: {   // 9TCRS0s0, or 9TCRS100 VVVVVVVV (VVVVVVVV): arithmetic
+                const uint32_t width = n6;
+                const uint64_t rhs = n2 ? value_at(1, width) : regs[n1];
+                if (!apply_arith(n5, width, regs[n3], rhs, regs[n4])) { fault("unknown arithmetic"); return; }
+                pc += len;
+                break;
+            }
+            case 0xA: {   // ATSRIOxa (aaaaaaaa): store a register to memory
+                const uint32_t width = n6;
+                const uint32_t r = n4;
+                if (!valid_width(width)) { fault("unknown width"); return; }
+                const bool has_rel = n2 == 2 || n2 == 4 || n2 == 5;
+                const uint64_t rel = has_rel ? ((static_cast<uint64_t>(n0) << 32) | words[pc + 1]) : 0ull;
+                if (n2 >= 3 && !valid_region(n1)) { fault("unknown memory region"); return; }
+                const uint64_t base = n2 >= 3 ? region_base(cfg, static_cast<uint8_t>(n1)) : 0ull;
+                uint64_t addr = 0;
+                switch (n2) {
+                    case 0: addr = regs[r]; break;
+                    case 1: addr = regs[r] + regs[n1]; break;
+                    case 2: addr = regs[r] + rel; break;
+                    case 3: addr = base + regs[r]; break;
+                    case 4: addr = base + rel; break;
+                    default: addr = base + rel + regs[r]; break;   // 5
                 }
-                if (valid_width(width)) regs[r_dst] = apply_arith(arith_op, width, regs[r_lhs], rhs);
+                (void)safe_write(addr, width, regs[n5] & width_mask(width), st.warned_unsafe);
+                if (n3) regs[r] += width;
                 pc += len;
                 break;
             }
-            default:
-                pc += len;
+            default: {
+                const uint32_t op2 = (w0 >> 24) & 0xFF;
+                const uint32_t op3 = (w0 >> 20) & 0xFFF;
+                if (op2 == 0xC0) {   // C0TcSX##: begin register conditional block
+                    const uint32_t width = n5;
+                    if (!valid_width(width)) { fault("unknown width"); return; }
+                    if (n4 < 1 || n4 > 6) { fault("unknown condition"); return; }
+                    const uint64_t mask = width_mask(width);
+                    uint64_t other = 0;
+                    bool have = true;
+                    if (n2 <= 3) {
+                        uint64_t addr = 0;
+                        if (!operand_addr(n2, addr)) { fault("unknown memory region"); return; }
+                        have = safe_read(addr, width, other);
+                    } else if (n2 == 4) {
+                        other = value_at(1, width) & mask;
+                    } else {
+                        other = regs[n1] & mask;
+                    }
+                    const bool ok = have && eval_cond(n4, regs[n3] & mask, other);
+                    pc = ok ? (pc + len) : skip_block(pc + len, true);
+                } else if (op2 == 0xC1) {   // C10D0Sx0: save or restore one register
+                    switch (n1) {
+                        case 0: regs[n4] = keep.saved[n2]; break;
+                        case 1: keep.saved[n4] = regs[n2]; break;
+                        case 2: keep.saved[n4] = 0; break;
+                        case 3: regs[n4] = 0; break;
+                        default: fault("unknown operand type"); return;
+                    }
+                    pc += len;
+                } else if (op2 == 0xC2) {   // C2x0XXXX: the same for every register in a mask
+                    if (n5 > 3) { fault("unknown operand type"); return; }
+                    for (uint32_t i = 0; i < 16; ++i) {
+                        if (!((w0 >> i) & 1)) continue;
+                        switch (n5) {
+                            case 0: regs[i] = keep.saved[i]; break;
+                            case 1: keep.saved[i] = regs[i]; break;
+                            case 2: keep.saved[i] = 0; break;
+                            default: regs[i] = 0; break;
+                        }
+                    }
+                    pc += len;
+                } else if (op2 == 0xC3) {   // C3000XXx: read (00 to 7F) or write (80 to FF) a static register
+                    const uint32_t index = (w0 >> 4) & 0xFF;
+                    if (index < 0x80) regs[n0] = vm.statics[index];
+                    else vm.statics[index] = regs[n0];
+                    pc += len;
+                } else if (op2 == 0xC4) {   // C4r00000 kkkkkkkk kkkkkkkk: begin extended keypress conditional block
+                    if (n5 > 1) { fault("unknown auto-repeat value"); return; }
+                    const uint64_t mask = (static_cast<uint64_t>(words[pc + 1]) << 32) | words[pc + 2];
+                    const bool match = (held_buttons & mask) == mask;
+                    bool ok = match;
+                    if (n5 == 0) {
+                        // Once per press: the keys must stop matching before the block runs again.
+                        ok = match && !keep.key_latched[pc];
+                        keep.key_latched[pc] = match ? 1 : 0;
+                    }
+                    pc = ok ? (pc + len) : skip_block(pc + len, true);
+                } else if (op3 == 0xFF0 || op3 == 0xFF1) {
+                    // Pause / resume process: the cheats run inside the game's own frame here, there is nothing to pause.
+                    pc += len;
+                } else if (op3 == 0xFFF) {   // FFFTIX##: debug log
+                    const uint32_t width = n4;
+                    if (!valid_width(width)) { fault("unknown width"); return; }
+                    uint64_t val = 0;
+                    bool have = true;
+                    if (n2 <= 3) {
+                        uint64_t addr = 0;
+                        if (!operand_addr(n2, addr)) { fault("unknown memory region"); return; }
+                        have = safe_read(addr, width, val);
+                    } else {
+                        val = regs[n1] & width_mask(width);
+                    }
+                    if (keep.debug_logs < kMaxDebugLogs) {
+                        ++keep.debug_logs;
+                        if (have) {
+                            NXLOG_I(kTag, "%s / %s: debug log %X = 0x%llx%s", prog.mod_name.c_str(), prog.title.c_str(), n3,
+                                    static_cast<unsigned long long>(val), keep.debug_logs == kMaxDebugLogs ? " (last one shown)" : "");
+                        } else {
+                            NXLOG_I(kTag, "%s / %s: debug log %X: address not readable%s", prog.mod_name.c_str(), prog.title.c_str(), n3,
+                                    keep.debug_logs == kMaxDebugLogs ? " (last one shown)" : "");
+                        }
+                    }
+                    pc += len;
+                } else {
+                    fault("unknown instruction");
+                    return;
+                }
                 break;
+            }
         }
     }
 }
@@ -607,12 +945,13 @@ void register_main_nso(const std::string& build_id, uint64_t text_end) {
 }
 
 static void load_from_config_locked(uint64_t main_base) {
-    const std::string mods_str = config_get_str("fs", "mods", "");
+    const std::string mods_str = config_get_str("fs", "mods", "mods");
     if (mods_str.empty()) return;
     const std::string exefs_str = config_get_str("fs", "exefs", "");
-    auto [bid, text_end] = exefs_str.empty() ? std::pair<std::string, uint64_t>{"", 0} : read_main_exefs_info(exefs_str);
-
     State& st = state();
+    MainLayout lay{};
+    auto [bid, text_end] = exefs_str.empty() ? std::pair<std::string, uint64_t>{"", 0} : read_main_exefs_info(exefs_str, &lay);
+    if (lay.text_end) st.layout = lay;
     if (bid.empty()) bid = st.nso_bid;
     if (text_end == 0) text_end = st.nso_text_end;
 
@@ -671,8 +1010,12 @@ static void load_from_config_locked(uint64_t main_base) {
                 std::ifstream in(fp, std::ios::binary);
                 if (!in) continue;
                 const std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-                auto progs = parse_txt_filtered(mod_name, content, cfg.main_text_end, titles);
+                std::vector<CheatProgram> progs, code;
+                parse_sections(mod_name, content, layout_for(cfg.main_text_end), titles, progs, &code);
                 st.programs.insert(st.programs.end(), std::make_move_iterator(progs.begin()), std::make_move_iterator(progs.end()));
+                for (const auto& c : code)
+                    NXLOG_I(kTag, "%s: %s rewrites the game's code: the setup builds it in when the game starts, it is not run here",
+                            c.mod_name.c_str(), c.title.c_str());
             }
         }
     }
@@ -696,7 +1039,7 @@ static void watch_tsv_locked(State& st) {
     const uint64_t now = GetTickCount64();
     if (now < st.next_check_ms) return;
     st.next_check_ms = now + 1000;
-    const std::string mods_str = config_get_str("fs", "mods", "");
+    const std::string mods_str = config_get_str("fs", "mods", "mods");
     if (mods_str.empty()) return;
     std::error_code ec;
     const auto t = std::filesystem::last_write_time(std::filesystem::path(mods_str) / ".cheats_enabled.tsv", ec);
@@ -797,10 +1140,11 @@ std::string rewrite_enabled_tsv(const std::string& text, const std::string& mod,
 
 std::vector<CheatEntry> list_available() {
     std::vector<CheatEntry> out;
-    const std::string mods_str = config_get_str("fs", "mods", "");
+    const std::string mods_str = config_get_str("fs", "mods", "mods");
     if (mods_str.empty()) return out;
     const std::string exefs_str = config_get_str("fs", "exefs", "");
-    auto [bid, text_end] = exefs_str.empty() ? std::pair<std::string, uint64_t>{"", 0} : read_main_exefs_info(exefs_str);
+    MainLayout lay{};
+    auto [bid, text_end] = exefs_str.empty() ? std::pair<std::string, uint64_t>{"", 0} : read_main_exefs_info(exefs_str, &lay);
     {
         State& st = state();
         std::lock_guard<std::mutex> lk(st.mu);
@@ -845,15 +1189,24 @@ std::vector<CheatEntry> list_available() {
                     pos = nl == std::string::npos ? content.size() : nl + 1;
                     if (line.size() >= 2 && line.front() == '[' && line.back() == ']') titles.push_back(trim(line.substr(1, line.size() - 2)));
                 }
-                const auto runnable = parse_txt_filtered(mod_name, content, text_end, titles);
-                for (const auto& prog : runnable) {
-                    if (!listed.insert(prog.title).second) continue;
+                if (lay.text_end != text_end) lay = layout_for(text_end);
+                std::vector<CheatProgram> runnable, code;
+                std::vector<std::string> masters;
+                parse_sections(mod_name, content, lay, titles, runnable, &code, &masters);
+                // file order: a title is listed once, as a code cheat when the setup has to build it in
+                for (const auto& t : titles) {
+                    if (std::find(masters.begin(), masters.end(), t) != masters.end()) continue;
+                    const auto same = [&](const CheatProgram& pr) { return pr.title == t; };
+                    const bool is_code = std::any_of(code.begin(), code.end(), same);
+                    if (!is_code && !std::any_of(runnable.begin(), runnable.end(), same)) continue;
+                    if (!listed.insert(t).second) continue;
                     CheatEntry c;
                     c.mod = mod_name;
-                    c.title = prog.title;
-                    c.group = group_of(prog.title);
-                    c.choice = c.group.empty() ? prog.title : trim(prog.title.substr(prog.title.find(" = ") + 3));
-                    c.enabled = list_has(on, prog.title);
+                    c.title = t;
+                    c.group = group_of(t);
+                    c.choice = c.group.empty() ? t : trim(t.substr(t.find(" = ") + 3));
+                    c.enabled = list_has(on, t);
+                    c.code = is_code;
                     out.push_back(std::move(c));
                 }
             }
@@ -863,7 +1216,7 @@ std::vector<CheatEntry> list_available() {
 }
 
 bool set_enabled(const std::string& mod, const std::string& title, bool on, std::string* err) {
-    const std::string mods_str = config_get_str("fs", "mods", "");
+    const std::string mods_str = config_get_str("fs", "mods", "mods");
     if (mods_str.empty()) {
         if (err) *err = "[fs] mods is not set";
         return false;

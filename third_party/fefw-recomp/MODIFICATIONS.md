@@ -682,6 +682,17 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 
 ## 2026-12-21
 
+- In runtime/src/core/cheats.cpp and runtime/include/nxrt/cheats.h, the cheat interpreter covers the whole cheat virtual
+  machine of Atmosphere's docs/features/cheats.md (written from that document, not from its source): code types 0 to 9, A,
+  C0 to C4, FF0, FF1 and FFF, the regions main, heap, alias, aslr (`RuntimeConfig::aslr_base`) and non-relative, saved
+  registers and the C4 key latch kept per cheat between frames, 256 static registers. A section in braces is the master
+  code. Cheat folders are found under any title id (`atmosphere/contents/<id>/cheats`, `contents/<id>/cheats`,
+  `<id>/cheats`), since the file name is the build id. `is_code_cheat` replaces the text-only test: a section of type-0
+  writes into main's code or read-only data, or past the end of the program (a code cave), is built into the game by the
+  setup (tools/mods/exefs_patch.py holds the same test) and is listed with `CheatEntry::code`. `[fs] mods` defaults to
+  `mods` here as it does in the file system. Tests in runtime/tests/test_cheats.cpp.
+- In runtime/src/gfx/play/play_ui.cpp, the Cheats tab marks a cheat that rewrites the game's code: it applies at the next
+  start, and the tab says so.
 - In runtime/src/gfx/nvn/nvn_replay.cpp, a film on a display wider than 16:9 keeps its shape (GitHub issue #7): while a film
   plays, `ui_squeeze_now` narrows every draw to the window texture about the centre by the display's ratio, in both HUD
   modes, and `set_viewports_and_scissors` clears the two bars beside it to black once a frame.

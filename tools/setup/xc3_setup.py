@@ -189,6 +189,8 @@ class Layout:
         self.dlc = self.game / "dlc"
         self.build = d / "cache" / "build"
         self.lift = self.build / "lift"
+        self.exefs_patched = self.build / "exefs-patched"  # a copy of exefs with the mods' code patches (stage_patch)
+        self.mods = d / "mods"
         self.obj = self.build / "obj"
         self.shaders = d / "cache" / "shaders"
         self.spirv = self.shaders / "spirv"
@@ -201,6 +203,10 @@ class Layout:
         self.logs = d / "logs"
         self.ini = d / "nxrt.ini"
         self.state_file = d / "build.json"
+
+    def code_exefs(self):
+        """The folder the game's code is read from: the patched copy while a mod's code patch is in the build."""
+        return self.exefs_patched if (self.exefs_patched / "main").is_file() else self.exefs
 
     def rtlib(self):
         return self.runtime / "xc3_rt.lib"
@@ -613,6 +619,64 @@ def seed_obj_manifest(L, r, state):
     r.log("compile: the objects of the earlier build are kept (%s written)" % OBJ_MANIFEST)
 
 
+def exefs_patch_tool(L):
+    """tools/mods/exefs_patch.py: beside this file in a release (engine/), in tools/mods of a checkout."""
+    import importlib.util
+    here = Path(__file__).resolve().parent
+    for p in (here / "exefs_patch.py", here.parent / "mods" / "exefs_patch.py"):
+        if p.is_file():
+            spec = importlib.util.spec_from_file_location("exefs_patch", p)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
+    return None
+
+
+def patch_plan(L):
+    """What the mods folder asks to change in the game's code, without writing anything: {"modules": {name: hash},
+    "applied": [...]}. Empty hashes everywhere when no enabled mod carries a code patch (.ips, .pchtxt) or a code
+    cheat. A broken patch file raises ValueError."""
+    tool = exefs_patch_tool(L)
+    if tool is None or not L.mods.is_dir() or not (L.exefs / "main").is_file():
+        return {"modules": {}, "applied": [], "unmatched": []}
+    _, plan = tool.plan_exefs_patches(L.exefs, L.mods, ini_path=L.ini if L.ini.is_file() else None, app_id=PROGRAM_ID)
+    return {"modules": {m: h for m, h in plan["modules"].items() if h}, "applied": plan["applied"],
+            "unmatched": plan["unmatched"]}
+
+
+def patches_changed(L, state):
+    """True when the code patches of the mods folder are not the ones this build was made with."""
+    try:
+        return patch_plan(L)["modules"] != ((state.get("patches") or {}).get("modules") or {})
+    except (ValueError, OSError):
+        return True         # a broken patch file: the build stage says which one
+
+
+def stage_patch(L, r, state):
+    """Code patches of the mods folder. Recompiled code cannot be changed while the game runs, so a mod's .ips or
+    .pchtxt (and a cheat that only rewrites code) is laid over a copy of the game's program here, and that copy is
+    what gets translated, compiled and loaded. The dump in cache/game/exefs is never changed. Without such a mod the
+    copy is removed and the game's own program is used."""
+    tool = exefs_patch_tool(L)
+    if tool is None:
+        return
+    if not L.mods.is_dir():
+        shutil.rmtree(L.exefs_patched, ignore_errors=True)
+        state["patches"] = {"modules": {}}
+        return
+    try:
+        plan = tool.apply_exefs_patches(L.exefs, L.exefs_patched, L.mods, ini_path=L.ini if L.ini.is_file() else None,
+                                        app_id=PROGRAM_ID)
+    except ValueError as e:
+        raise RuntimeError("a mod's code patch cannot be applied: %s. Remove or disable that mod and start again" % e)
+    for p in plan["applied"]:
+        r.log("mods: code patch %s: %d change(s) to %s" % (p["source"], p["records"], p["module"]))
+    for p in plan["unmatched"]:
+        r.log("mods: code patch %s is for another version of the game (build id %s): not used"
+              % (p["source"], p["build_id"][:16]))
+    state["patches"] = {"modules": {m: h for m, h in plan["modules"].items() if h}}
+
+
 def stage_lift(L, r, state, jobs):
     """Each module is translated again when the lifter, its own hook site list or its own code changed. The objects
     stay: stage_compile recompiles only the sources whose bytes changed."""
@@ -624,11 +688,15 @@ def stage_lift(L, r, state, jobs):
     for i, m in enumerate(MODULES):
         out = L.lift / m
         s = L.sites / ("sites-%s.txt" % m)
-        now[m] = {"tool": tool, "sites": content_hash([s]) if s.is_file() else "", "exefs": file_sig(L.exefs / m)}
+        nso = L.code_exefs() / m
+        now[m] = {"tool": tool, "sites": content_hash([s]) if s.is_file() else "", "exefs": file_sig(nso)}
+        patch = (state.get("patches") or {}).get("modules", {}).get(m)
+        if patch:                               # only a patched module carries the key: the others stay translated
+            now[m]["patch"] = patch
         if had.get(m) == now[m] and (out / ("module_%s.cpp" % m)).is_file():
             continue
         r.progress(i / len(MODULES), "Translating the game code (%s)" % m)
-        cmd = [L.python, "-m", "nxrecomp", "lift", L.exefs / m, out, "--game", "xc3ns2", "--name", m,
+        cmd = [L.python, "-m", "nxrecomp", "lift", nso, out, "--game", "xc3ns2", "--name", m,
                "--base", BASES[m], "--jobs", str(jobs)]
         if s.is_file():
             cmd += ["--sites", s]
@@ -640,7 +708,7 @@ def stage_lift(L, r, state, jobs):
             raise RuntimeError("translating %s failed (see logs/setup.log)" % m)
         had[m] = now[m]
     state["lift_mods"] = now
-    state["lift"] = {"tool": tool, "exefs": tree_hash(L.exefs / m for m in MODULES)}
+    state["lift"] = {"tool": tool, "exefs": tree_hash(L.code_exefs() / m for m in MODULES)}
 
 
 def zig_cpu(L):
@@ -1084,6 +1152,9 @@ def cmd_prepare(a):
     if not game and state.get("game", {}).get("path"):
         game = Path(state["game"]["path"])
     built = state.get("complete") == recipe_key(L) and L.exe.is_file()
+    if built and not a.force and patches_changed(L, state):
+        # Only the mods' code patches differ from the build: no need for the .nup, the program is already unpacked.
+        return rebuild_code(L, a)
 
     r.begin("check")
     if game is None or not game.is_file():
@@ -1113,6 +1184,8 @@ def cmd_prepare(a):
         r.begin("extract")
         stage_extract(L, r, nup, program, addons)
         nup.close()
+        stage_patch(L, r, state)
+        L.save_state(state)
         r.begin("lift")
         stage_lift(L, r, state, jobs)
         L.save_state(state)
@@ -1435,6 +1508,38 @@ def configure_ffmpeg(L, env, log):
         log("Optional FFmpeg unavailable (%s). Using CPU video decoding." % exc)
 
 
+def rebuild_code(L, a):
+    """Patch, translate, compile and link again from the program already unpacked in the data folder: what a changed
+    code patch needs. The .nup is not read and nothing is downloaded."""
+    r = Reporter(L.logs / "setup.log")
+    r.log("Aionios Native: building the game's code again for the mods' code patches")
+    if not L.zig.is_file():
+        return r.fail("the compiler is not in %s: run the setup again" % L.zig_dir, EXIT_MISSING)
+    jobs = a.jobs if getattr(a, "jobs", 0) > 0 else max(2, (os.cpu_count() or 4) - 1)
+    state = L.load_state()
+    complete = state.pop("complete", None)
+    L.save_state(state)
+    try:
+        stage_patch(L, r, state)
+        L.save_state(state)
+        r.begin("lift")
+        stage_lift(L, r, state, jobs)
+        L.save_state(state)
+        r.begin("compile")
+        stage_compile(L, r, state, jobs)
+        L.save_state(state)
+        r.begin("link")
+        stage_link(L, r, state)
+    except (RuntimeError, IOError, OSError) as e:
+        L.save_state(state)
+        return r.fail(str(e))
+    if complete is not None:
+        state["complete"] = complete
+    L.save_state(state)
+    r.progress(1.0, "Ready to play", force=True)
+    return EXIT_OK
+
+
 def cmd_play(a):
     L = Layout(a)
     if not L.exe.is_file() or not L.ini.is_file():
@@ -1454,12 +1559,20 @@ def cmd_play(a):
     # A data folder whose nxrt.ini a launcher made before the setup ran (ensure_ini): mended here too, since a finished
     # build does not run the setup's stages again.
     ensure_ini(L, Reporter(L.logs / "setup.log").log)
+    # A mod with a code patch was added, removed, switched or changed since the build: the game's code is translated
+    # and compiled again with it before the game starts (the changed parts only; about a minute).
+    state = L.load_state()
+    if patches_changed(L, state):
+        print("the mods' code patches changed: building the game's code again before it starts", flush=True)
+        if rebuild_code(L, a) != EXIT_OK:
+            print("error: the game could not be built with the mods' code patches (see logs/setup.log)", flush=True)
+            return EXIT_FAIL
     # DLSS chosen (in the launcher, or in the F1 page last time) but NVIDIA's DLLs not here yet: fetch them first. On failure
     # the runtime says so in its log and upscales with the built-in temporal upscaler instead.
     if (wants_dlss(L) or wants_framegen(L)) and not dlss_ready(L):
         ensure_dlss(L, Reporter(L.logs / "setup.log"))
     log = L.logs / ("play-%s.log" % time.strftime("%Y%m%d-%H%M%S"))
-    argv = [str(L.exe), "--exefs", str(L.exefs), "--link", "host", "--gfx", "headless" if a.headless else "window",
+    argv = [str(L.exe), "--exefs", str(L.code_exefs()), "--link", "host", "--gfx", "headless" if a.headless else "window",
             "--log", str(log)]
     env = game_env(L, a.headless)
     if not a.vault:

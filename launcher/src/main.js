@@ -323,8 +323,7 @@ async function loadMods() {
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.checked = m.enabled;
-    cb.disabled = m.code && !m.romfs && !m.cheats;
-    cb.addEventListener('change', async () => {
+        cb.addEventListener('change', async () => {
       try {
         await invoke('set_mod_enabled', { name: m.name, enabled: cb.checked });
         if (m.iris) await loadSettings();
@@ -334,7 +333,7 @@ async function loadMods() {
         cb.checked = !cb.checked;
       }
     });
-    const kinds = [m.iris && 'native combat meter · restart required', m.romfs && 'game files', m.cheats && 'cheats', m.code && 'code patches (not supported yet)'].filter(Boolean);
+    const kinds = [m.iris && 'native combat meter · restart required', m.romfs && 'game files', m.cheats && 'cheats', m.code && 'code patches · built in when the game starts'].filter(Boolean);
     const name = document.createElement('span');
     name.textContent = m.name;
     const what = document.createElement('small');

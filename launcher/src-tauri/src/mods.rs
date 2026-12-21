@@ -4,8 +4,8 @@
 //! The runtime does the loading (third_party/fefw-recomp/runtime/src/services/fs_romfs.cpp and core/cheats.cpp): every
 //! folder in `mods` whose romfs it finds is laid over the game's files, and `[mods] disabled` in nxrt.ini names the
 //! folders it skips. The optional Iris.zip uses the same [xc3] iris switch as Display and F1.
-//! Code patches (`.pchtxt`, `.ips`, `exefs`) need the setup to rebuild the game, which
-//! it does not do yet; they are reported so the page can say so.
+//! Code patches (`.pchtxt`, `.ips`, `exefs`) are built into the game by the setup when the game starts
+//! (tools/mods/exefs_patch.py, `rebuild_code` in xc3_setup.py); they are reported so the page can say so.
 
 use std::path::{Path, PathBuf};
 
@@ -20,7 +20,7 @@ pub struct Mod {
     pub enabled: bool,
     pub romfs: bool,       // has a romfs tree (or an `.ard` record folder) the runtime lays over the game's files
     pub cheats: bool,      // has cheat lists (`cheats/*.txt`)
-    pub code: bool,        // has code patches, which this build cannot apply yet
+    pub code: bool,        // has code patches, which the setup builds into the game at the next start
 }
 
 pub fn mods_dir(data: &Path) -> PathBuf {

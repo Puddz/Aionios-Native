@@ -2067,7 +2067,8 @@ void tab_cheats(const LiveStatus& live, Page& p, float bottom_h) {
         ImGui::Dummy(ImVec2(0.0f, px(6.0f)));
         ImGui::PushStyleColor(ImGuiCol_Text, kDimText);
         ImGui::TextWrapped("%s", tr("以下金手指来自你自己放入 mods 文件夹的模组，更改立即生效。关闭会停止它，但它已经改变的内容会保留到游戏重启，除非它有恢复原值的选项。",
-                                    "The cheats below come from mods you put in the mods folder yourself. A change applies at once. "
+                                    "The cheats below come from mods you put in the mods folder yourself. A change applies at once, "
+                                    "except where a cheat says it applies at the next start. "
                                     "Switching one off stops it, but what it already changed stays until the game restarts, unless it "
                                     "has a choice that puts the game's own values back."));
         ImGui::PopStyleColor();
@@ -2085,9 +2086,14 @@ void tab_cheats(const LiveStatus& live, Page& p, float bottom_h) {
         std::string err;
         if (c.group.empty()) {
             bool on = c.enabled;
-            if (card_toggle(id.c_str(), c.title.c_str(), c.title.c_str(), "", "", &on, false, true)) {
+            // a cheat that rewrites the game's code is built into the game by the setup: the switch is kept for the next start
+            if (card_toggle(id.c_str(), c.title.c_str(), c.title.c_str(), c.code ? "会修改游戏代码：下次启动游戏时生效（启动前会重新构建，约一分钟）。" : "",
+                            c.code ? "Changes the game's code: applies the next time the game starts (it is built in first, about a minute)." : "",
+                            &on, false, true)) {
                 if (nxrt::cheats::set_enabled(c.mod, c.title, on, &err)) {
-                    set_notice(p, c.title + (on ? tr("：已开启", ": on") : tr("：已关闭", ": off")), false);
+                    set_notice(p, c.title + (c.code ? (on ? tr("：下次启动游戏时开启", ": on from the next start of the game")
+                                                         : tr("：下次启动游戏时关闭", ": off from the next start of the game"))
+                                                    : (on ? tr("：已开启", ": on") : tr("：已关闭", ": off"))), false);
                 } else {
                     set_notice(p, std::string(tr("无法保存：", "Could not save: ")) + err, true);
                 }
@@ -2100,8 +2106,10 @@ void tab_cheats(const LiveStatus& live, Page& p, float bottom_h) {
         done.push_back(key);
         std::vector<std::string> items, titles;
         int idx = -1;
+        bool code = false;
         for (const auto& o : g_cheats) {
             if (o.mod != c.mod || o.group != c.group) continue;
+            code = code || o.code;
             if (o.enabled && idx < 0) idx = static_cast<int>(items.size());
             items.push_back(o.choice);
             titles.push_back(o.title);
@@ -2110,11 +2118,14 @@ void tab_cheats(const LiveStatus& live, Page& p, float bottom_h) {
         const int off = static_cast<int>(items.size()) - 1;
         if (idx < 0) idx = off;
         const int was = idx;
-        if (card_choice_vec(id.c_str(), c.group.c_str(), c.group.c_str(), "一次只能选一个，立即生效。", "One choice at a time. Applies at once.",
+        if (card_choice_vec(id.c_str(), c.group.c_str(), c.group.c_str(),
+                            code ? "一次只能选一个。会修改游戏代码：下次启动游戏时生效（启动前会重新构建，约一分钟）。" : "一次只能选一个，立即生效。",
+                            code ? "One choice at a time. Changes the game's code: applies the next time the game starts (it is built in first, about a minute)."
+                                 : "One choice at a time. Applies at once.",
                             &idx, items) && idx != was) {
             const bool ok = idx == off ? nxrt::cheats::set_enabled(c.mod, titles[static_cast<std::size_t>(was)], false, &err)
                                        : nxrt::cheats::set_enabled(c.mod, titles[static_cast<std::size_t>(idx)], true, &err);
-            if (ok) set_notice(p, c.group + ": " + items[static_cast<std::size_t>(idx)], false);
+            if (ok) set_notice(p, c.group + ": " + items[static_cast<std::size_t>(idx)] + (code ? tr("（下次启动游戏时生效）", " (from the next start of the game)") : ""), false);
             else set_notice(p, std::string(tr("无法保存：", "Could not save: ")) + err, true);
             changed = true;
         }

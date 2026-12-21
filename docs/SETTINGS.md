@@ -97,6 +97,22 @@ The launcher also has a command line for scripts and tests: `Aionios.exe --data 
 
 The Mods card writes `[mods] disabled` in `nxrt.ini`; the runtime's mod loader reads it and logs what each mod replaced.
 
+### What a mod folder can hold
+
+A mod is a folder in `recompdata/mods`, laid out as it would be for a console (`romfs/`, `exefs/`, `cheats/`, also under
+`atmosphere/contents/<title id>/` or `contents/<title id>/`).
+
+| part | what happens |
+|---|---|
+| `romfs/` | loose files the game opens by path are read from the mod instead. Files inside the game's `bf3.ard` archive are not replaced. |
+| `exefs/*.ips`, `*.pchtxt` (code patches) | a recompiled game cannot be patched while it runs, so the setup builds the patch in: the next start of the game lifts and compiles the changed parts again (under a minute on the PC it was tried on) and says so. Taking the mod out or switching it off builds the plain game again the same way. New code a patch adds after the game's own (a code cave) must fit in the unused rest of the code's last page (about 2 KiB in 3.0.0); otherwise the start stops with a message naming the mod. |
+| `cheats/<build id>.txt` | see [Cheats](#cheats-f1-menu). |
+
+Tried with [Xenoblade 3 Unburger](https://github.com/rsc-pl/Xenoblade-3-Unburger) (Switch 2 edition, 0.6.0): unpack
+it into `recompdata/mods/Unburger` so that `romfs` and `exefs` sit directly in that folder, and **set the game language to
+Japanese** (Settings, Language): the mod replaces the Japanese text, and with another language the screen stays black, as
+it does on the console. Checked in an automated run only (title screen and field text); not played through.
+
 ## Who maintains what
 
 The settings page came in from a community pull request (PR #27). It is ours to maintain now; the author stays a
@@ -165,6 +181,17 @@ The rates apply to enemies defeated in battle, from the next one on, while the g
 id>.txt`, Atmosphere format) with a switch each; a change applies at once. A cheat titled `Group = choice` is one choice
 of a group, and only one choice of a group is on at a time. A mod's own cheat that rewrites the reward table should not
 be used together with the rates above.
+
+The cheat lists are Atmosphere's: every code type of its cheat virtual machine (0 to 9, A, C0 to C4, FF0, FF1, FFF) and
+the memory regions main, heap, alias and aslr, run once a frame. A section in braces (`{...}`, the master code) is on
+whenever a cheat of its file is on. The folder can be `cheats/` directly in the mod or under
+`atmosphere/contents/<title id>/` or `contents/<title id>/`; the file's name is the build id of the game's `main`, so a
+list written for another version of the game is not loaded.
+
+A cheat that only rewrites the game's code (writes into `main`'s code, optionally with new code placed after the end of
+the program) cannot run that way in a recompiled game. The tab marks it; switching it applies **the next time the game
+starts**, when the setup builds it into the game like a mod's code patch (see [What a mod folder can
+hold](#what-a-mod-folder-can-hold)). Pause and break codes (FF0, FF1) do nothing here.
 
 ## Optional Iris combat meter
 

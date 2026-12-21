@@ -1,0 +1,19 @@
+diff --git a/recomp/nxrecomp/lift/a64.py b/recomp/nxrecomp/lift/a64.py
+index 9619efb..3181d76 100644
+--- a/recomp/nxrecomp/lift/a64.py
++++ b/recomp/nxrecomp/lift/a64.py
+@@ -194,6 +194,14 @@ class Fn:
+             target = pc + sext(bits(w, 25, 0), 26) * 4
+             if bits(w, 31, 31):
+                 return 'c->x[30] = 0x%xULL; %s' % (pc + 4, self.env.call(target))
++            # `adr x30, <the instruction after this branch>; b target` is a call written by hand: the target returns
++            # with `ret` to the address after the branch. Compilers emit `bl`; code caves of mods and cheats use this
++            # form (a `bl` there would lose the link register they are saving). Read as a tail call it never came
++            # back, and the rest of the patched function was skipped with the stack pointer left moved.
++            if pc - 4 >= self.env.text_lo and not (self.entry <= target < self.end):
++                p = self.env.word(pc - 4)
++                if (p & 0x9f00001f) == 0x1000001e and pc - 4 + sext((bits(p, 23, 5) << 2) | bits(p, 30, 29), 21) == pc + 4:
++                    return self.env.call(target)
+             return self.jump(target)
+         if bits(w, 31, 24) == 0x54:
+             target = pc + sext(bits(w, 23, 5), 19) * 4
