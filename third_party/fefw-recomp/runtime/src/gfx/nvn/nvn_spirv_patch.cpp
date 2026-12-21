@@ -920,12 +920,19 @@ bool spirv_int_attributes(const std::vector<uint32_t>& in, const std::vector<Spv
     v4 = vec4_of[f32];
     // One piece of work per input variable that changes. A plain variable is one vec4 at its Location; the translator also declares an Input
     // array of vec4 (a shader that indexes its attributes with a computed index), which covers Locations base .. base + length - 1.
-    struct Elem { uint32_t location; int kind; uint32_t new_var; };   // kind 0 float, 1 uint, 2 sint
+    // kind 0 float, 1 uint, 2 sint, 3 split into 16-bit halves (comps 32-bit components; high_var: the input of components 2 and 3)
+    struct Elem { uint32_t location; int kind; uint32_t new_var; uint32_t comps = 0; bool int_fill = false; uint32_t high_var = 0; };
     struct Work { uint32_t old_var, old_ptr, array_type; size_t var_at; std::vector<Elem> elems; };
     std::vector<Work> work;
     size_t first_var_at = SIZE_MAX;
     std::map<uint32_t, int> slot_kind;                            // Location -> 1 uint / 2 sint
-    for (const SpvIntSlot& sl : slots) slot_kind[sl.location] = sl.is_signed ? 2 : 1;
+    std::map<uint32_t, const SpvIntSlot*> split_of;               // Location -> its slot, when it is fed as 16-bit halves
+    for (const SpvIntSlot& sl : slots) {
+        slot_kind[sl.location] = sl.split ? 3 : sl.is_signed ? 2 : 1;
+        if (!sl.split) continue;
+        if (sl.split > 4 || sl.location >= kSplitLocation) return false;
+        split_of[sl.location] = &sl;
+    }
     std::map<uint32_t, size_t> work_of_var;
     for (const SpvIntSlot& sl : slots) {
         uint32_t var = 0;
@@ -948,8 +955,10 @@ bool spirv_int_attributes(const std::vector<uint32_t>& in, const std::vector<Spv
         if (array_type) {
             for (uint32_t e = 0; e < len; ++e) wk.elems.push_back({base + e, slot_kind.count(base + e) ? slot_kind[base + e] : 0, 0});
         } else {
-            wk.elems.push_back({sl.location, sl.is_signed ? 2 : 1, 0});
+            wk.elems.push_back({sl.location, slot_kind[sl.location], 0});
         }
+        for (Elem& el : wk.elems)
+            if (el.kind == 3) { el.comps = split_of[el.location]->split; el.int_fill = split_of[el.location]->int_fill; }
         work_of_var[var] = work.size();
         work.push_back(std::move(wk));
         first_var_at = std::min(first_var_at, at);
@@ -991,6 +1000,7 @@ bool spirv_int_attributes(const std::vector<uint32_t>& in, const std::vector<Spv
     for (size_t i = 0; i < work.size(); ++i) {
         Work& wk = work[i];
         for (Elem& el : wk.elems) {
+            if (el.kind == 3) continue;                            // below, once every type the first variable needs is settled
             uint32_t vec = v4;
             if (el.kind) {
                 const uint32_t sc = need_scalar(el.kind == 2);
@@ -1017,6 +1027,34 @@ bool spirv_int_attributes(const std::vector<uint32_t>& in, const std::vector<Spv
         }
     }
 
+    // Split attributes. Their types go behind all global declarations, so any type the module has already can be used.
+    std::vector<uint32_t> late;
+    uint32_t split_v4u = 0, split_ptr = 0, c16 = 0, c0 = 0, c_one_f = 0, c_one_i = 0;
+    if (!split_of.empty()) {
+        if (!u32) { u32 = bound++; late.insert(late.end(), {(4u << 16) | OpTypeIntOp, u32, 32u, 0u}); }
+        if (auto it = vec4_of.find(u32); it != vec4_of.end()) split_v4u = it->second;
+        else { split_v4u = bound++; late.insert(late.end(), {(4u << 16) | OpTypeVectorOp, split_v4u, u32, 4u}); }
+        if (auto it = ptrs.find({StorageInputC, split_v4u}); it != ptrs.end()) split_ptr = it->second;
+        else { split_ptr = bound++; late.insert(late.end(), {(4u << 16) | OpTypePointerOp, split_ptr, StorageInputC, split_v4u}); }
+        auto constant = [&](uint32_t v) { const uint32_t id = bound++; late.insert(late.end(), {(4u << 16) | OpConstantOp, u32, id, v}); return id; };
+        c16 = constant(16);
+        c0 = constant(0);
+        c_one_f = constant(0x3f800000u);
+        c_one_i = constant(1);
+        for (Work& wk : work)
+            for (Elem& el : wk.elems) {
+                if (el.kind != 3) continue;
+                auto input = [&](uint32_t loc) {
+                    const uint32_t id = bound++;
+                    decls_after_types.insert(decls_after_types.end(), {(4u << 16) | OpVariableOp, split_ptr, id, StorageInputC});
+                    decos.insert(decos.end(), {(4u << 16) | OpDecorateOp, id, DecorationLocation, loc});
+                    return id;
+                };
+                el.new_var = input(el.location);
+                if (el.comps > 2) el.high_var = input(el.location + kSplitLocation);
+            }
+    }
+
     // the entry function: the new instructions go behind its leading OpVariable run
     uint32_t entry_func = 0;
     for (const Inst& n : insts)
@@ -1040,6 +1078,26 @@ bool spirv_int_attributes(const std::vector<uint32_t>& in, const std::vector<Spv
                 const uint32_t loaded = bound++;
                 init.insert(init.end(), {(4u << 16) | OpLoadOp, v4, loaded, el.new_var});
                 values.push_back(loaded);
+                continue;
+            }
+            if (el.kind == 3) {                                    // join the halves: low | high << 16
+                enum : uint32_t { OpCompositeExtractOp = 81, OpShiftLeftLogicalOp = 196, OpBitwiseOrOp = 197 };
+                const uint32_t lo = bound++, hi = el.high_var ? bound++ : 0;
+                init.insert(init.end(), {(4u << 16) | OpLoadOp, split_v4u, lo, el.new_var});
+                if (hi) init.insert(init.end(), {(4u << 16) | OpLoadOp, split_v4u, hi, el.high_var});
+                uint32_t c[4] = {c0, c0, c0, el.int_fill ? c_one_i : c_one_f};
+                for (uint32_t k = 0; k < el.comps; ++k) {
+                    const uint32_t src = k < 2 ? lo : hi, at = (k & 1) * 2, a = bound++, b = bound++, sh = bound++, r = bound++;
+                    init.insert(init.end(), {(5u << 16) | OpCompositeExtractOp, u32, a, src, at});
+                    init.insert(init.end(), {(5u << 16) | OpCompositeExtractOp, u32, b, src, at + 1});
+                    init.insert(init.end(), {(5u << 16) | OpShiftLeftLogicalOp, u32, sh, b, c16});
+                    init.insert(init.end(), {(5u << 16) | OpBitwiseOrOp, u32, r, a, sh});
+                    c[k] = r;
+                }
+                const uint32_t whole = bound++, cast = bound++;
+                init.insert(init.end(), {(7u << 16) | OpCompositeConstructOp, split_v4u, whole, c[0], c[1], c[2], c[3]});
+                init.insert(init.end(), {(4u << 16) | OpBitcastOp, v4, cast, whole});
+                values.push_back(cast);
                 continue;
             }
             const uint32_t vec = el.kind == 2 ? v4i : v4u;
@@ -1071,7 +1129,10 @@ bool spirv_int_attributes(const std::vector<uint32_t>& in, const std::vector<Spv
         const uint32_t* w = &in[n.at];
         if (!deco_done && is_type_or_constant(n.op)) { out.insert(out.end(), decos.begin(), decos.end()); deco_done = true; }
         if (n.at == first_var_at) out.insert(out.end(), types.begin(), types.end());
-        if (n.at == first_function) out.insert(out.end(), decls_after_types.begin(), decls_after_types.end());
+        if (n.at == first_function) {
+            out.insert(out.end(), late.begin(), late.end());
+            out.insert(out.end(), decls_after_types.begin(), decls_after_types.end());
+        }
         if (n.at == insert_at) out.insert(out.end(), init.begin(), init.end());
         std::vector<uint32_t> c(in.begin() + static_cast<std::ptrdiff_t>(n.at), in.begin() + static_cast<std::ptrdiff_t>(n.at + n.len));
         if (n.op == OpVariableOp && n.len >= 4 && old_to_work.count(w[2])) {            // the old input becomes a private variable
@@ -1091,7 +1152,10 @@ bool spirv_int_attributes(const std::vector<uint32_t>& in, const std::vector<Spv
             std::vector<uint32_t> nc(c.begin(), c.begin() + static_cast<std::ptrdiff_t>(iface));
             for (size_t k = iface; k < c.size(); ++k) {
                 if (old_to_work.count(c[k])) {
-                    for (const Elem& el : work[old_to_work[c[k]]].elems) nc.push_back(el.new_var);
+                    for (const Elem& el : work[old_to_work[c[k]]].elems) {
+                        nc.push_back(el.new_var);
+                        if (el.high_var) nc.push_back(el.high_var);
+                    }
                 } else {
                     nc.push_back(c[k]);
                 }

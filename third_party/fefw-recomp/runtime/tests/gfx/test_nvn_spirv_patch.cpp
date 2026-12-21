@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "nvn_pipeline.h"
 #include "nvn_shaders.h"
 #include "nvn_spirv_patch.h"
 #include "test_framework.h"
@@ -479,6 +480,72 @@ NXTEST(int_attributes_give_the_shader_raw_bits) {
     std::vector<uint32_t> out2 = keep;
     CHECK(!gpu::spirv_int_attributes(in, {{9, false}}, out2));
     CHECK(out2 == keep);
+}
+
+// Vertex data on 2-byte boundaries ([nvn] split_unaligned_attributes): a 32-bit attribute arrives as 16-bit halves in one or two uvec4 inputs. The
+// module is written out by hand here, so the test needs no shader of the game: a vertex shader with one vec4 input, and no integer type at all.
+NXTEST(split_attributes_join_the_halves) {
+    const std::vector<uint32_t> in = {
+        0x07230203u, 0x00010300u, 0u, 20u, 0u,
+        (2u << 16) | 17, 1u,                                                      // OpCapability Shader
+        (3u << 16) | 14, 0u, 1u,                                                  // OpMemoryModel Logical GLSL450
+        (7u << 16) | 15, 0u, 1u, 0x6e69616du, 0u, 2u, 3u,                         // OpEntryPoint Vertex %1 "main" %2 %3
+        (4u << 16) | 71, 2u, 30u, 0u,                                             // %2 Location 0
+        (4u << 16) | 71, 3u, 11u, 0u,                                             // %3 BuiltIn Position
+        (2u << 16) | 19, 4u, (3u << 16) | 33, 5u, 4u,                             // void, void()
+        (3u << 16) | 22, 6u, 32u, (4u << 16) | 23, 7u, 6u, 4u,                    // float, vec4
+        (4u << 16) | 32, 8u, 1u, 7u, (4u << 16) | 32, 9u, 3u, 7u,                 // Input / Output pointers
+        (4u << 16) | 59, 8u, 2u, 1u, (4u << 16) | 59, 9u, 3u, 3u,                 // the two variables
+        (5u << 16) | 54, 4u, 1u, 0u, 5u, (2u << 16) | 248, 10u,                   // the function
+        (4u << 16) | 61, 7u, 11u, 2u, (3u << 16) | 62, 3u, 11u, (1u << 16) | 253, (1u << 16) | 56};
+    std::string log;
+    REQUIRE(run_spirv_val(in, "spirv_patch_split_in", log) == 0);
+    for (uint32_t comps = 1; comps <= 4; ++comps)
+        for (const bool fill : {false, true}) {
+            std::vector<uint32_t> out;
+            gpu::SpvIntSlot sl;
+            sl.location = 0;
+            sl.split = comps;
+            sl.int_fill = fill;
+            REQUIRE(gpu::spirv_int_attributes(in, {sl}, out));
+            const int rc = run_spirv_val(out, "spirv_patch_split", log);
+            CHECK_MSG(rc == 0, "spirv-val exit " + std::to_string(rc) + ": " + log);
+            ShaderReflection r;
+            std::string err;
+            CHECK_MSG(reflect(out, r, err), err);
+            const ShaderIo* lo = find_io(r.inputs, 0);
+            const ShaderIo* hi = find_io(r.inputs, gpu::kSplitLocation);
+            CHECK(lo && lo->type == ScalarType::Uint);
+            CHECK_EQ(hi != nullptr, comps > 2);
+        }
+    std::vector<uint32_t> out;
+    gpu::SpvIntSlot far_slot;
+    far_slot.location = gpu::kSplitLocation;      // its second half would have no Location
+    far_slot.split = 3;
+    CHECK(!gpu::spirv_int_attributes(in, {far_slot}, out));
+}
+
+// The Vulkan vertex input of a split attribute: 16-bit formats that cover exactly the attribute's bytes, no more.
+NXTEST(split_attributes_cover_their_own_bytes) {
+    CHECK_EQ(gpu::components32(VK_FORMAT_R32_SFLOAT), 1u);
+    CHECK_EQ(gpu::components32(VK_FORMAT_R32G32_SFLOAT), 2u);
+    CHECK_EQ(gpu::components32(VK_FORMAT_R32G32B32_UINT), 3u);
+    CHECK_EQ(gpu::components32(VK_FORMAT_R32G32B32A32_SFLOAT), 4u);
+    CHECK_EQ(gpu::components32(VK_FORMAT_R16G16B16A16_SFLOAT), 0u);
+    CHECK_EQ(gpu::components32(VK_FORMAT_R8G8B8A8_UNORM), 0u);
+    CHECK_EQ(gpu::components32(VK_FORMAT_R64_SFLOAT), 0u);
+    gpu::GraphicsKey key;
+    key.attr_count = 3;
+    key.attr[0] = {static_cast<uint8_t>(0 | gpu::kAttrSplit), 2, 0, VK_FORMAT_R32G32B32_SFLOAT};
+    key.attr[1] = {static_cast<uint8_t>(1 | gpu::kAttrSplit), 2, 12, VK_FORMAT_R32G32_SFLOAT};
+    key.attr[2] = {2, 2, 20, VK_FORMAT_R8G8B8A8_UNORM};
+    gpu::VertexInputDesc d;
+    gpu::key_vertex_input(key, d);
+    REQUIRE(d.nva == 4 && d.nvb == 1);
+    CHECK(d.va[0].location == 0 && d.va[0].offset == 0 && d.va[0].format == VK_FORMAT_R16G16B16A16_UINT);
+    CHECK(d.va[1].location == gpu::kSplitLocation && d.va[1].offset == 8 && d.va[1].format == VK_FORMAT_R16G16_UINT);
+    CHECK(d.va[2].location == 1 && d.va[2].offset == 12 && d.va[2].format == VK_FORMAT_R16G16B16A16_UINT);
+    CHECK(d.va[3].location == 2 && d.va[3].offset == 20 && d.va[3].format == VK_FORMAT_R8G8B8A8_UNORM);
 }
 
 // A shader that indexes its attributes by a computed value gets one Input array of vec4 (Locations 0..15) from the translator. Its draws used to

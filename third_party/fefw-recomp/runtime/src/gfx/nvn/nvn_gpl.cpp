@@ -279,23 +279,13 @@ VkPipeline build_fs(VkShaderModule fs, const ProgLayout& pl) {
 }
 
 VkPipeline build_vi(const GraphicsKey& key) {
-    VkVertexInputBindingDescription vb[16];
-    VkVertexInputAttributeDescription va[16];
-    uint32_t nvb = 0, nva = 0;
-    bool seen[16] = {};
-    for (uint32_t i = 0; i < key.attr_count && i < 16; ++i) {
-        const KeyAttr& a = key.attr[i];
-        va[nva++] = {a.location, a.binding, static_cast<VkFormat>(a.format), a.offset};
-        if (!seen[a.binding]) {
-            seen[a.binding] = true;
-            vb[nvb++] = {a.binding, 0, key.binding_instance[a.binding] ? VK_VERTEX_INPUT_RATE_INSTANCE : VK_VERTEX_INPUT_RATE_VERTEX};
-        }
-    }
+    VertexInputDesc in;
+    key_vertex_input(key, in);
     VkPipelineVertexInputStateCreateInfo vi = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-    vi.vertexBindingDescriptionCount = nvb;
-    vi.pVertexBindingDescriptions = vb;
-    vi.vertexAttributeDescriptionCount = nva;
-    vi.pVertexAttributeDescriptions = va;
+    vi.vertexBindingDescriptionCount = in.nvb;
+    vi.pVertexBindingDescriptions = in.vb;
+    vi.vertexAttributeDescriptionCount = in.nva;
+    vi.pVertexAttributeDescriptions = in.va;
     VkPipelineInputAssemblyStateCreateInfo ia = {VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     ia.topology = static_cast<VkPrimitiveTopology>(key.topology);
     VkGraphicsPipelineLibraryCreateInfoEXT li = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT, nullptr,
@@ -784,7 +774,8 @@ VkPipeline gpl_link(const GraphicsKey& key, const ProgLayout& layout, std::share
     r.clamp = key.depth_clamp;
     r.neg = key.depth_neg_one;
     learn_raster(r);
-    if (const std::vector<SpvIntSlot> ints = key_int_slots(key); !ints.empty()) g_pred_signed.store(ints[0].is_signed, std::memory_order_relaxed);
+    for (const SpvIntSlot& sl : key_int_slots(key))
+        if (!sl.split) { g_pred_signed.store(sl.is_signed, std::memory_order_relaxed); break; }
     StageModules sm;
     static const bool async = config_get_bool("nvn", "gpl_async", true);
     if (async && pending && frames_flowing()) {

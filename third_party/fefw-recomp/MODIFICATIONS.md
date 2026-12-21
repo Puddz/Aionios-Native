@@ -714,3 +714,7 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   (GitHub issue #10). Regenerated runtime/docs/CONFIG.md.
 - In runtime/src/gfx/play/play_ui.cpp, the Display tab has a "Shadow distance" card for `[xc3] shadow_distance`.
   Regenerated runtime/docs/CONFIG.md.
+- In runtime/src/gfx/nvn/{nvn_replay.cpp,nvn_pipeline.cpp,nvn_pipeline.h,nvn_gpl.cpp,nvn_spirv_patch.cpp,nvn_spirv_patch.h}, new
+  `[nvn] split_unaligned_attributes` (`auto`: every card but NVIDIA's): a vertex attribute of 32-bit components on a 2-byte boundary
+  is fetched as 16-bit halves and joined in the vertex shader, because Vulkan needs aligned fetches and AMD cards read such data two
+  bytes off (GitHub issue #11, Future Redeemed). Two tests in runtime/tests/gfx/test_nvn_spirv_patch.cpp. Regenerated runtime/docs/CONFIG.md.

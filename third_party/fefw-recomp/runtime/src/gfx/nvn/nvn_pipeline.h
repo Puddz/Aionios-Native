@@ -79,6 +79,7 @@ const ProgLayout* prog_layout(const ShaderInfo* const stages[6]);
 uint64_t prog_layout_gen();
 
 // Vertex input for the key.
+constexpr uint8_t kAttrSplit = 0x80;           // in KeyAttr::location: fetched as 16-bit halves (SpvIntSlot::split)
 struct KeyAttr {
     uint8_t location = 0, binding = 0;
     uint16_t offset = 0;
@@ -135,6 +136,15 @@ struct StageModules { VkShaderModule m[5] = {}; };
 bool resolve_stage_modules(const GraphicsKey& key, StageModules* out);
 // The vertex inputs the vertex shader declares as floats that this key feeds with integer attributes (the shader module is then a patched variant).
 std::vector<SpvIntSlot> key_int_slots(const GraphicsKey& key);
+// The Vulkan vertex input of a key: up to 16 bindings, and up to 32 attributes (a split attribute of three or four components takes two).
+struct VertexInputDesc {
+    VkVertexInputBindingDescription vb[16];
+    VkVertexInputAttributeDescription va[32];
+    uint32_t nvb = 0, nva = 0;
+};
+void key_vertex_input(const GraphicsKey& key, VertexInputDesc& d);
+// Components of a format made of 32-bit components, 0 for every other format.
+uint32_t components32(VkFormat f);
 // The dynamic state list every graphics pipeline and pipeline library uses.
 const VkPipelineDynamicStateCreateInfo* pipeline_dynamic_state();
 // The pNext of every translated shader stage: robust uniform buffer access ([nvn] robust_ubo), or null when off or not supported.

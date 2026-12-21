@@ -472,6 +472,9 @@ VkShaderModule shader_module(const ShaderInfo* s) {
     return m;
 }
 
+// What a split attribute adds to the identity of a patched module (0 for an ordinary integer attribute).
+static uint32_t split_bits(const SpvIntSlot& n) { return (n.split << 8) | (n.split && n.int_fill ? 1u << 11 : 0u); }
+
 // The transform feedback variant for the last pre-rasterization stage (GS if bound, else VS).
 // For geometry shaders, patches input topology first so Vulkan matches the draw's primitive topology (e.g. POINT_LIST).
 // For vertex shaders, patches integer vertex attributes on top when the draw feeds any (VUID-VkGraphicsPipelineCreateInfo-Input-08733).
@@ -480,7 +483,7 @@ static const std::pair<VkShaderModule, uint32_t>& xfb_variant(const ShaderInfo* 
     XfbModKey key;
     key.shader = stage;
     key.gs_topo = (stage->stage == ShaderStage::Geometry) ? gs_topo : 0xffu;
-    for (const SpvIntSlot& n : ints) key.ints.push_back((n.location << 1) | (n.is_signed ? 1u : 0u));
+    for (const SpvIntSlot& n : ints) key.ints.push_back((n.location << 1) | (n.is_signed ? 1u : 0u) | split_bits(n));
     auto it = g_xfb_mod.find(key);
     if (it != g_xfb_mod.end()) return it->second;
     const std::vector<uint32_t>* src = &stage->spirv;
@@ -642,7 +645,7 @@ static VkShaderModule producer_module(const ShaderInfo* producer, const ShaderIn
     if (missing.empty() && ints.empty() && !check_gs) return shader_module(producer);
     std::vector<uint32_t> id;
     for (const SpvOutputSlot& m : missing) id.push_back(m.location * 4 + static_cast<uint32_t>(m.type));
-    for (const SpvIntSlot& n : ints) id.push_back(0x80000000u | (n.location * 2 + (n.is_signed ? 1u : 0u)));
+    for (const SpvIntSlot& n : ints) id.push_back(0x80000000u | (n.location * 2 + (n.is_signed ? 1u : 0u)) | split_bits(n));
     if (check_gs) id.push_back(0x40000000u | gs_topo);
     std::lock_guard<std::recursive_mutex> lk(g_module_mu);
     auto it = g_variants.find({producer, id});
@@ -972,6 +975,27 @@ const ProgLayout* prog_layout(const ShaderInfo* const stages[6]) {
     return &g_layouts.emplace(key, std::move(pl)).first->second;
 }
 
+uint32_t components32(VkFormat f) {
+    return f >= VK_FORMAT_R32_UINT && f <= VK_FORMAT_R32G32B32A32_SFLOAT ? (static_cast<uint32_t>(f) - VK_FORMAT_R32_UINT) / 3 + 1 : 0;
+}
+
+void key_vertex_input(const GraphicsKey& key, VertexInputDesc& d) {
+    d.nvb = d.nva = 0;
+    bool seen[16] = {};
+    for (uint32_t i = 0; i < key.attr_count && i < 16; ++i) {
+        const KeyAttr& a = key.attr[i];
+        const VkFormat f = static_cast<VkFormat>(a.format);
+        const uint32_t loc = a.location & ~kAttrSplit, comps = (a.location & kAttrSplit) ? components32(f) : 0;
+        auto halves = [](uint32_t n) { return n > 1 ? VK_FORMAT_R16G16B16A16_UINT : VK_FORMAT_R16G16_UINT; };
+        d.va[d.nva++] = {loc, a.binding, comps ? halves(comps) : f, a.offset};
+        if (comps > 2) d.va[d.nva++] = {loc + kSplitLocation, a.binding, halves(comps - 2), a.offset + 8u};
+        if (!seen[a.binding]) {
+            seen[a.binding] = true;
+            d.vb[d.nvb++] = {a.binding, 0, key.binding_instance[a.binding] ? VK_VERTEX_INPUT_RATE_INSTANCE : VK_VERTEX_INPUT_RATE_VERTEX};
+        }
+    }
+}
+
 std::vector<SpvIntSlot> key_int_slots(const GraphicsKey& key) {
     // vertex inputs the shader declares as floats but the game feeds with integer attributes (key formats UINT / SINT)
     std::vector<SpvIntSlot> int_slots;
@@ -981,12 +1005,16 @@ std::vector<SpvIntSlot> key_int_slots(const GraphicsKey& key) {
     if (key.stage[0])
         for (uint32_t k = 0; k < key.attr_count && k < 16; ++k) {
             const VkFormat f = static_cast<VkFormat>(key.attr[k].format);
-            if (!vk_format_is_integer(f)) continue;
+            const bool split = (key.attr[k].location & kAttrSplit) != 0;
+            const uint32_t loc = key.attr[k].location & ~kAttrSplit;
+            if (!split && !vk_format_is_integer(f)) continue;
             for (const ShaderIo& in : key.stage[0]->refl.inputs)
-                if (in.type == ScalarType::Float && key.attr[k].location >= in.location && key.attr[k].location < in.location + (in.array ? in.array : 1)) {
+                if (in.type == ScalarType::Float && loc >= in.location && loc < in.location + (in.array ? in.array : 1)) {
                     SpvIntSlot sl;
-                    sl.location = key.attr[k].location;
-                    sl.is_signed = vk_format_is_signed_int(f);
+                    sl.location = loc;
+                    sl.is_signed = !split && vk_format_is_signed_int(f);
+                    sl.split = split ? components32(f) : 0;
+                    sl.int_fill = split && vk_format_is_integer(f);
                     int_slots.push_back(sl);
                     break;
                 }
@@ -1238,23 +1266,13 @@ VkPipeline build_graphics_pipeline(const GraphicsKey& key, const ProgLayout& lay
     }
 
     // vertex input
-    VkVertexInputBindingDescription vb[16];
-    VkVertexInputAttributeDescription va[16];
-    uint32_t nvb = 0, nva = 0;
-    bool binding_seen[16] = {};
-    for (uint32_t i = 0; i < key.attr_count && i < 16; ++i) {
-        const KeyAttr& a = key.attr[i];
-        va[nva++] = {a.location, a.binding, static_cast<VkFormat>(a.format), a.offset};
-        if (!binding_seen[a.binding]) {
-            binding_seen[a.binding] = true;
-            vb[nvb++] = {a.binding, 0, key.binding_instance[a.binding] ? VK_VERTEX_INPUT_RATE_INSTANCE : VK_VERTEX_INPUT_RATE_VERTEX};
-        }
-    }
+    VertexInputDesc in;
+    key_vertex_input(key, in);
     VkPipelineVertexInputStateCreateInfo vi = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-    vi.vertexBindingDescriptionCount = nvb;
-    vi.pVertexBindingDescriptions = vb;
-    vi.vertexAttributeDescriptionCount = nva;
-    vi.pVertexAttributeDescriptions = va;
+    vi.vertexBindingDescriptionCount = in.nvb;
+    vi.pVertexBindingDescriptions = in.vb;
+    vi.vertexAttributeDescriptionCount = in.nva;
+    vi.pVertexAttributeDescriptions = in.va;
 
     VkPipelineInputAssemblyStateCreateInfo ia = {VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
     ia.topology = static_cast<VkPrimitiveTopology>(key.topology);

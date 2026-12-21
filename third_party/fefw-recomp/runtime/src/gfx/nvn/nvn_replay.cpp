@@ -4371,6 +4371,38 @@ void bind_sets(const ProgLayout& pl, VkPipelineBindPoint bp) {
 // ---- draws -------------------------------------------------------------------------------------------------------------------
 const ShaderInfo* tcs_now();   // the program's control shader, or the generated pass-through one (below)
 bool fs_list_matches(const char* key);   // defined with the dynamic state below
+// Vertex attributes of 32-bit components that lie on 2-byte boundaries. The console reads them; Vulkan wants every fetch aligned to the
+// component, and only NVIDIA's driver reads them anyway: an AMD card reads from the address rounded down, two bytes off. Future Redeemed has
+// meshes whose buffer starts at an address of 4n + 2 and meshes with a stride of 34. A set bit: the attribute is fetched as 16-bit halves,
+// which are aligned, and the vertex shader joins them (KeyAttr's kAttrSplit).
+uint32_t g_split_attrs = 0;            // bit per attribute, for the current vertex buffers and strides
+bool split_attrs_on() {
+    // [nvn] split_unaligned_attributes = auto (every card but NVIDIA's) | true | false
+    static const bool on = [] {
+        const bool a = nxrt::config_get_str("nvn", "split_unaligned_attributes", "auto") == "auto";
+        return a ? device().gpu().vendor_id != 0x10DE : nxrt::config_get_bool("nvn", "split_unaligned_attributes", true);
+    }();
+    return on;
+}
+uint32_t unaligned_attrs() {
+    uint32_t mask = 0;
+    for (uint32_t i = 0; i < S.attr_count && i < 16; ++i) {
+        const VertexAttribInfo& at = S.attr[i];
+        const uint32_t b = static_cast<uint32_t>(at.stream) & 15;
+        const uint64_t first = S.vtx[b].addr + static_cast<uint64_t>(at.relative_offset);
+        const uint64_t low = (first | static_cast<uint64_t>(S.stream[b].stride)) & 3;
+        if (!low || !S.vtx[b].addr) continue;
+        const VkFormat f = vertex_format(at.format);
+        if (low == 2 && components32(f)) {
+            mask |= 1u << i;
+            continue;
+        }
+        const bool packed = (f >= VK_FORMAT_A8B8G8R8_UNORM_PACK32 && f <= VK_FORMAT_A2B10G10R10_SINT_PACK32) || f == VK_FORMAT_B10G11R11_UFLOAT_PACK32;
+        const bool half = f >= VK_FORMAT_R16_UNORM && f <= VK_FORMAT_R16G16B16A16_SFLOAT;
+        if (packed || components32(f) || (half && (low & 1))) log_once("attr-unaligned-other", "a vertex attribute lies on a boundary its format cannot be split for");
+    }
+    return mask;
+}
 bool build_key(GraphicsKey& key, VkPrimitiveTopology topo) {
     std::memset(&key, 0, sizeof key);
     key.stage[0] = S.stage[kVertex];
@@ -4409,7 +4441,7 @@ bool build_key(GraphicsKey& key, VkPrimitiveTopology topo) {
                 log_once("attr-type-mismatch", "a vertex attribute with a float format feeds an integer shader input (needs a SPIR-V variant)");
             if (key.attr_count >= 16) break;
             KeyAttr& k = key.attr[key.attr_count++];
-            k.location = static_cast<uint8_t>(loc);
+            k.location = static_cast<uint8_t>(loc | (((g_split_attrs >> loc) & 1u) && in.type == ScalarType::Float && components32(f) ? kAttrSplit : 0u));
             k.binding = static_cast<uint8_t>(a->stream & 15);
             k.offset = static_cast<uint16_t>(a->relative_offset);
             k.format = f;
@@ -5542,6 +5574,14 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
     if (g_dirty & kDescUbo) {
         ubo_fast = !(g_dirty & kDesc) && pl->ubo_only && pl == g_sets_pl && F->cb == g_sets_cb && !g_fb_seen && ubo_only_rebind_on();
         if (!ubo_fast) g_dirty |= kDesc;
+    }
+    if ((g_dirty & (kVb | kPipe)) && split_attrs_on()) {      // the vertex buffers decide it, the pipeline carries it
+        const uint32_t m = unaligned_attrs();
+        if (m != g_split_attrs) {
+            g_split_attrs = m;
+            g_dirty |= kPipe;
+            if (first_time_key("split-unaligned")) NXLOG_I(kTag, "split_unaligned_attributes: vertex data on 2-byte boundaries, read as 16-bit halves (first with vs %s)", vs->hash.c_str());
+        }
     }
     if (extras::temporal_wanted()) temporal_gbuffer_note();
     if (S.ncolor >= 4 && S.depth_tex && S.depth_tex->b.width >= 320 && S.ds.depth_test && S.ds.depth_write) {
