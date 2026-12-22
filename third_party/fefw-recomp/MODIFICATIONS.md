@@ -769,3 +769,6 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   runtime/tests/gfx/hdr_tonemap_spirv.inc and tests in test_hdr_tonemap_scene.cpp and test_extras_output.cpp. Comment in extras_state.cpp.
   Regenerated runtime/docs/CONFIG.md.
 - 2026-12-22: in runtime/src/gfx/nvn/nvn_replay.cpp, a draw picked by `[nvn] trace_snap_fs` is traced in full detail, also with `trace_compact`.
+- 2026-12-22: `[nvn] dither_per_pixel`: Xenoblade Chronicles 3's model dither follows the render scale (new runtime/src/gfx/nvn/nvn_spirv_dither.h,
+  called in nvn_shaders.cpp `move_pool_arrays`, which also marks the support buffer as used). New runtime/tests/gfx/test_dither_per_pixel.cpp and
+  dither_per_pixel_spirv.inc. Regenerated runtime/docs/CONFIG.md.

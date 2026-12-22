@@ -1572,6 +1572,10 @@ int main(int argc, char **argv) {
     // lies a varying part of a texel off the wanted point, and on distant ground seen at a flat angle the shader took the difference for
     // occlusion along whole rows: dark bands across the grass (GitHub issue #8). The weights now come from the texture's real size.
     if (!nxrt::config_has("nvn", "gather_weights_real_size")) nxrt::config_set("nvn", "gather_weights_real_size", "c43c06613749c77f");
+    // [nvn] dither_per_pixel: scenery changes its detail model by discarding pixels through a 4 x 8 dot pattern laid out for the console's
+    // 1280x720 picture. At a higher render scale each dot covered several pixels: clumps of holes in a rock or a bush while it changed, and
+    // the ambient occlusion and the shadows after it turned dark for that time (GitHub issue #18). One dot is one pixel again.
+    if (!nxrt::config_has("nvn", "dither_per_pixel")) nxrt::config_set("nvn", "dither_per_pixel", "true");
     // [nvn] console_size_targets: the motion blur marks which 20 by 20 pixel tiles of the screen move (tile maximum 48f3873e, tile mask
     // 941e7a50, 64x36), then two draws make one rectangle per tile whose size is the mask read at the tile's centre. In a scaled mask that
     // point lies between texels, the two draws covered different areas and the half-size picture showed through as pale bars and corners
