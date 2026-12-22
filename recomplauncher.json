@@ -1145,6 +1145,57 @@
           }
         }
       ],
+    {
+      "id": "combat_ui_scale",
+      "label": "Combat UI size",
+      "help": "The size of the battle display: the Arts on the right, the panel on the left, the party's HP bars and the enemy's HP bar. Each shrinks towards its own corner or edge of the HUD. 100% is the game's own size. Applies live in the F1 menu.",
+      "in": "main",
+      "slider": {
+        "key": "xc3/combat_ui_scale",
+        "min": 0.1,
+        "max": 1,
+        "step": 0.05,
+        "format": "%g"
+      },
+      "defaults": {
+        "xc3/combat_ui_scale": "1"
+      },
+      "group": "Display"
+    },
+    {
+      "id": "combat_ui_left",
+      "label": "Combat UI, left side",
+      "help": "Moves the left part of the combat UI, in percent of the HUD's width: above 0 towards the middle, below 0 towards the edge of the screen and never past it. 0% is its normal place. Applies live in the F1 menu.",
+      "in": "main",
+      "slider": {
+        "key": "xc3/combat_ui_left",
+        "min": -0.5,
+        "max": 0.5,
+        "step": 0.01,
+        "format": "%g"
+      },
+      "defaults": {
+        "xc3/combat_ui_left": "0"
+      },
+      "group": "Display"
+    },
+    {
+      "id": "combat_ui_right",
+      "label": "Combat UI, right side",
+      "help": "Moves the right part of the combat UI, in percent of the HUD's width: above 0 towards the middle, below 0 towards the edge of the screen and never past it. 0% is its normal place. Applies live in the F1 menu.",
+      "in": "main",
+      "slider": {
+        "key": "xc3/combat_ui_right",
+        "min": -0.5,
+        "max": 0.5,
+        "step": 0.01,
+        "format": "%g"
+      },
+      "defaults": {
+        "xc3/combat_ui_right": "0"
+      },
+      "group": "Display"
+    },
       "defaults": {
         "gfx/present_mode": "fifo"
       },

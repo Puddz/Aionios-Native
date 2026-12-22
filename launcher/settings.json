@@ -491,6 +491,21 @@
       "id": "present_mode", "label": "V-sync", "group": "Display", "in": "main", "key": "gfx/present_mode", "default": "fifo",
       "choices": [
         { "value": "fifo", "label": "On" },
+    {
+      "id": "combat_ui_scale", "label": "Combat UI size", "group": "Display", "in": "main", "key": "xc3/combat_ui_scale", "default": "1",
+      "help": "The size of the battle display: the Arts on the right, the panel on the left, the party's HP bars and the enemy's HP bar. Each shrinks towards its own corner or edge of the HUD. 100% is the game's own size. Applies live in the F1 menu.",
+      "slider": { "min": 0.1, "max": 1, "step": 0.05, "format": "%g", "percent": true }
+    },
+    {
+      "id": "combat_ui_left", "label": "Combat UI, left side", "group": "Display", "in": "main", "key": "xc3/combat_ui_left", "default": "0",
+      "help": "Moves the left part of the combat UI, in percent of the HUD's width: above 0 towards the middle, below 0 towards the edge of the screen and never past it. 0% is its normal place. Applies live in the F1 menu.",
+      "slider": { "min": -0.5, "max": 0.5, "step": 0.01, "format": "%g", "percent": true }
+    },
+    {
+      "id": "combat_ui_right", "label": "Combat UI, right side", "group": "Display", "in": "main", "key": "xc3/combat_ui_right", "default": "0",
+      "help": "Moves the right part of the combat UI, in percent of the HUD's width: above 0 towards the middle, below 0 towards the edge of the screen and never past it. 0% is its normal place. Applies live in the F1 menu.",
+      "slider": { "min": -0.5, "max": 0.5, "step": 0.01, "format": "%g", "percent": true }
+    },
         { "value": "mailbox", "label": "Fast (mailbox)" },
         { "value": "immediate", "label": "Off" }
       ]

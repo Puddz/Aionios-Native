@@ -1631,6 +1631,34 @@ int ui_tilted_side() {
     return side;
 }
 
+// gfx::tuning().ui_tilted_*: the draw is a piece of the battle palette and gets a size or a place of its own. Its viewport and its clips are
+// scaled by `scale` about (ax, ay) and moved right by g_cur_shift; all in shares of the picture. Set by ui_squeeze_now.
+struct UiPiece {
+    float scale = 1.0f, ax = 0.0f, ay = 0.0f;
+    bool operator==(const UiPiece&) const = default;
+};
+UiPiece g_cur_piece;
+UiPiece g_vp_piece;             // what the viewports were last set with
+
+// The palette's side of the current draw (ui_perspective_layer_at has said yes), its size and its place. k as in ui_squeeze_now, 1 when the
+// HUD fills the picture.
+void ui_place_piece(float k) {
+    const float scale = gfx::tuning().ui_tilted_scale.load(std::memory_order_relaxed);
+    const float left = gfx::tuning().ui_tilted_left.load(std::memory_order_relaxed), right = gfx::tuning().ui_tilted_right.load(std::memory_order_relaxed);
+    const bool to_edge = k > 1.0f && gfx::tuning().ui_tilted_to_edge.load(std::memory_order_relaxed);
+    if (!to_edge && scale == 1.0f && left == 0.0f && right == 0.0f) return;
+    const int side = ui_tilted_side();
+    if (!side) return;
+    const float hud = k > 1.0f ? 1.0f / k : 1.0f, free = 0.5f * (1.0f - hud);   // the HUD's width, the empty side beside it
+    // Outwards at most to the screen's edge: the empty side, and what the game itself leaves free (Xenoblade 3: a tenth of the HUD's width).
+    const float out = std::min((to_edge ? free : 0.0f) - (side > 0 ? right : left) * hud, free + 0.1f * hud * scale);
+    g_cur_shift = out * static_cast<float>(side);
+    if (scale == 1.0f) return;
+    g_cur_piece.scale = scale;
+    g_cur_piece.ax = side > 0 ? 1.0f - free : free;
+    g_cur_piece.ay = k < 1.0f ? 0.5f * (1.0f + k) : 1.0f;
+}
+
 bool g_cur_film_fit = false;   // set by ui_squeeze_now: this draw is narrowed because a film plays (the bars beside it are cleared)
 
 // A centred HUD on a wide display is narrowed about the centre. Done with the viewport, everything the game places beyond the HUD's own
@@ -1657,6 +1685,7 @@ bool ui_layer_is_identity() {
 float ui_squeeze_now() {
     g_cur_widen = 1.0f;
     g_cur_shift = 0.0f;
+    g_cur_piece = UiPiece{};
     g_cur_film_fit = false;
     g_cur_layer_x = 1.0f;
     g_cur_sc_squeeze = 1.0f;
@@ -1665,7 +1694,15 @@ float ui_squeeze_now() {
     const bool squeezing = k > 0.0f && std::abs(k - 1.0f) > 0.01f, view_wide = va > 0.0f && std::abs(va - 1.0f) > 0.01f;
     const bool film = nxrt::media::media_film_active();
     if (k < 1.0f && film) return 1.0f;   // the present pass fits movie and subtitles together
-    if ((!squeezing && !view_wide) || P.ncolor != 1 || !hudless_is_window_texture(P.color[0].tex)) return 1.0f;
+    if (!squeezing && !view_wide) {   // the HUD is the game's own; only the battle palette may have a size and a place of its own
+        const auto& u = gfx::tuning();
+        if ((u.ui_tilted_scale.load(std::memory_order_relaxed) != 1.0f || u.ui_tilted_left.load(std::memory_order_relaxed) != 0.0f ||
+             u.ui_tilted_right.load(std::memory_order_relaxed) != 0.0f) &&
+            !film && P.ncolor == 1 && hudless_is_window_texture(P.color[0].tex) && ui_perspective_layer_at(1.0f))
+            ui_place_piece(1.0f);
+        return 1.0f;
+    }
+    if (P.ncolor != 1 || !hudless_is_window_texture(P.color[0].tex)) return 1.0f;
     // A film on a wide display: its picture is a 16:9 frame drawn across the whole window texture, which the present then stretches
     // to the display's ratio (XC3's "Prologue" and "A Brief Respite" at 21:9 came out a third too wide). While a film plays,
     // everything drawn to the window texture is narrowed about the centre, the film's own picture and fades included: the film
@@ -1685,10 +1722,11 @@ float ui_squeeze_now() {
     if (view_wide && ui_perspective_layer_at(va)) {
         if (squeezing && k > 1.0f) {
             g_cur_widen = va / k;
-            if (gfx::tuning().ui_tilted_to_edge.load(std::memory_order_relaxed)) g_cur_shift = 0.5f * (1.0f - 1.0f / k) * static_cast<float>(ui_tilted_side());
+            ui_place_piece(k);
             return 1.0f;
         }
         g_cur_widen = va;
+        ui_place_piece(squeezing ? k : 1.0f);
         if (!squeezing) return 1.0f;
     }
     if (!squeezing) return 1.0f;
@@ -1751,6 +1789,9 @@ void set_viewports_and_scissors() {
     const float widen = g_cur_widen;
     const float shift = g_cur_shift * static_cast<float>(P.extent.width);
     g_vp_shift = g_cur_shift;
+    const UiPiece piece = g_cur_piece;
+    g_vp_piece = piece;
+    const float piece_x = piece.ax * static_cast<float>(P.extent.width), piece_y = piece.ay * static_cast<float>(P.extent.height);
     g_vp_squeeze = squeeze;
     g_vp_widen = widen;
     const float uw_base_w = static_cast<float>(gvi.base_w);
@@ -1875,6 +1916,12 @@ void set_viewports_and_scissors() {
             x = static_cast<float>(P.extent.width) * (1.0f - widen) * 0.5f + x * widen;
             w *= widen;
         }
+        if (piece.scale != 1.0f) {   // the battle palette at a size of its own (ui_place_piece)
+            x = piece_x + (x - piece_x) * piece.scale;
+            y = piece_y + (y - piece_y) * piece.scale;
+            w *= piece.scale;
+            h *= piece.scale;
+        }
         x += shift;
         // Upper-left origin: window y is the image row from the top and NDC +y is the top edge of the rectangle (negative height).
         // Lower-left origin (the GL convention): window y 0 is memory row 0 and NDC -y is the first row, so no flip.
@@ -1907,6 +1954,17 @@ void set_viewports_and_scissors() {
                 sc[i].offset.y = std::max(0, static_cast<int32_t>(std::floor(top)));
                 const auto end = std::min(static_cast<int32_t>(P.extent.height), static_cast<int32_t>(std::ceil(bottom)));
                 sc[i].extent.height = static_cast<uint32_t>(std::max(0, end - sc[i].offset.y));
+            }
+            if (piece.scale != 1.0f && !(sc[i].offset.x == 0 && sc[i].offset.y == 0 && sc[i].extent.width >= P.extent.width && sc[i].extent.height >= P.extent.height)) {
+                auto fit = [&](int32_t at, uint32_t len, float about, uint32_t ext, int32_t* o, uint32_t* n) {
+                    const float a = about + (static_cast<float>(at) - about) * piece.scale, b = a + static_cast<float>(len) * piece.scale;
+                    const int32_t lo = std::clamp<int32_t>(static_cast<int32_t>(std::floor(a)), 0, static_cast<int32_t>(ext));
+                    const int32_t hi = std::clamp<int32_t>(static_cast<int32_t>(std::ceil(b)), lo, static_cast<int32_t>(ext));
+                    *o = lo;
+                    *n = static_cast<uint32_t>(hi - lo);
+                };
+                fit(sc[i].offset.x, sc[i].extent.width, piece_x, P.extent.width, &sc[i].offset.x, &sc[i].extent.width);
+                fit(sc[i].offset.y, sc[i].extent.height, piece_y, P.extent.height, &sc[i].offset.y, &sc[i].extent.height);
             }
             if (shift != 0.0f && !(sc[i].offset.x == 0 && sc[i].extent.width >= P.extent.width)) {   // a clipped piece takes its clip along
                 const int32_t ext = static_cast<int32_t>(P.extent.width), dx = static_cast<int32_t>(std::lround(shift));
@@ -5994,7 +6052,7 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
     }
     rs_mark(kRsPipe);
     if (want_ultrawide_center_ui() != g_vp_centered) g_dirty |= kDynVp;
-    if (ui_squeeze_now() != g_vp_squeeze || g_cur_widen != g_vp_widen || g_cur_shift != g_vp_shift) g_dirty |= kDynVp;
+    if (ui_squeeze_now() != g_vp_squeeze || g_cur_widen != g_vp_widen || g_cur_shift != g_vp_shift || !(g_cur_piece == g_vp_piece)) g_dirty |= kDynVp;
     if (g_cur_layer_x != g_set_layer_x) {   // the layer matrix is bound from a narrowed copy, or no longer (build_set)
         g_set_layer_x = g_cur_layer_x;
         g_dirty |= kDesc | kDynVp;

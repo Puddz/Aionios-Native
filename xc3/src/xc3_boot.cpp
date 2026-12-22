@@ -65,6 +65,7 @@ void xc3_grass_install(uint64_t main_base);   // xc3_grass.cpp
 void xc3_rewards_init(uint64_t main_base);    // xc3_rewards.cpp
 void xc3_rewards_tick();
 void xc3_theater_install(uint64_t main_base);   // xc3_theater.cpp
+void xc3_combat_ui_install(uint64_t main_base);   // xc3_combat_ui.cpp
 #include <vector>
 
 #include "xc3ns2/xc3ns2_game.h"
@@ -324,6 +325,25 @@ constexpr uint64_t kMainBase = 0x7100000000ull;
 // function pointers and cannot capture anything.
 static uint64_t g_main_base = 0, g_sdk_base = 0, g_rtld_base = 0;
 static bool g_fast_frames = false;   // [nvn] present_interval_hz above 60 or 0: the frame-gate hook lifts the game's 60 fps lock
+
+// [xc3] combat_ui_scale, combat_ui_left, combat_ui_right (GitHub issue #12): the size of the battle Arts palette and the Tactics side, and where
+// each stands; the replay applies them to those draws (gfx_tuning.h, ui_tilted_*), and xc3_combat_ui.cpp gives the HP bars the same size. Read
+// again four times a second, so the F1 menu's sliders show in the running game.
+static void combat_ui_tick() {
+    static int64_t next = 0;
+    const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (now < next) return;
+    next = now + 250;
+    const auto read = [](const char* key, double def, double lo, double hi) {
+        const double v = nxrt::config_get_double("xc3", key, def);
+        return static_cast<float>(v >= lo && v <= hi ? v : v > hi ? hi : v < lo ? lo : def);   // def for a value that is not a number
+    };
+    auto& t = nxrt::gfx::tuning();
+    const float s = read("combat_ui_scale", 1.0, 0.1, 1.0), l = read("combat_ui_left", 0.0, -0.5, 0.5), r = read("combat_ui_right", 0.0, -0.5, 0.5);
+    const float s0 = t.ui_tilted_scale.exchange(s), l0 = t.ui_tilted_left.exchange(l), r0 = t.ui_tilted_right.exchange(r);
+    if (s != s0 || l != l0 || r != r0) NXLOG_I("xc3", "combat UI: size %.2f, left side moved in by %.2f, right side by %.2f of the HUD's width", s, l, r);
+}
+
 
 // The module table: the exe owns it (it links the lifted libraries) and the DLL is handed it, so a small range
 // wrapper lets the loop below read the same in both builds.
@@ -1679,6 +1699,7 @@ int main(int argc, char **argv) {
 
     // The frame-rate gate (xc3/sites/sites-main.txt). XC3 ends each frame in 0x7101443300, spinning on a stopwatch until
     // period * vsyncs * 0.997 seconds have passed (period 1/60, vsyncs 1 on Switch 2): its own 60 fps lock, below the
+    xc3_combat_ui_install(main_base); // [xc3] combat_ui_scale: the HP bars, the palettes are done by the replay (xc3_combat_ui.cpp)
     // runtime's frame limiter. The midhook at 0x71014433a0 sees v0 = period * vsyncs and lowers it to the limiter's rate
     // when that is above 60 (fps_limit 120, 144), at most to 144 fps (fps_limit 0, unlocked, and anything above 144 keep the
     // game at 144 and leave the display unpaced). At 60 and below the game's own value is left alone. The world moves by the clock, not per frame: the HUD clock
@@ -1699,6 +1720,7 @@ int main(int argc, char **argv) {
         if (!lim) return 0;
         const double fps = lim->effective_fps();
         const float own = c->v[0].f[0];
+            combat_ui_tick();
         // Never shorter than 1/144 s on average (the catch-up below takes at most a tenth off single frames): with the gate at
         // 1/240 s or off, the field load crashed every time (3 of 3 runs, a spatial query in 0x710100b7e0 reading a node that was
         // not there yet, 43 s into the scripted route); 120 and 144 ran clean.

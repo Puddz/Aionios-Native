@@ -730,3 +730,7 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   start takes longer than the 2 s it used to wait, and it fixed the model before the title's defaults were set, so the render thread
   got no core of its own in real play. The starvation guard moves a starved thread off the core it waits for, and its log line says
   what that core's processors did meanwhile (idle, programs, kernel, DPC, interrupts). Regenerated runtime/docs/CONFIG.md.
+- In runtime/include/nxrt/gfx_tuning.h and runtime/src/gfx/nvn/nvn_replay.cpp: `ui_tilted_scale`, `ui_tilted_left` and
+  `ui_tilted_right`, the size and the place of the pieces of a perspective UI layer that are turned about the vertical axis (Xenoblade
+  3's battle Arts palette; GitHub issue #12). Three F1 cards for them in runtime/src/gfx/play/play_ui.cpp ("Combat UI size", "left side",
+  "right side"), with `card_ini_percent`, a slider kept in nxrt.ini.

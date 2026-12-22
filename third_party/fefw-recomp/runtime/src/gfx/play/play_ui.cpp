@@ -931,6 +931,21 @@ bool card_ini_choice(Page& p, const char* id, const char* lzh, const char* len, 
     return true;
 }
 
+// A share kept in nxrt.ini as a number (0.85) and shown in percent, read and written like card_ini_choice; it applies in the running game.
+bool card_ini_percent(Page& p, const char* id, const char* lzh, const char* len, const char* dzh, const char* den,
+                      const char* section, const char* key, double def, int lo, int hi, int step) {
+    int pct = static_cast<int>(std::lround(std::clamp(config_get_double(section, key, def), lo / 100.0, hi / 100.0) * 100.0));
+    if (!card_slider_i(id, lzh, len, dzh, den, &pct, lo, hi, step, "%d%%", false, true)) return false;
+    char value[16];
+    std::snprintf(value, sizeof value, "%g", pct / 100.0);
+    std::string err;
+    if (!config_write(section, key, value, &err)) {
+        set_notice(p, std::string(tr("无法写入 ", "Could not save ")) + key + ": " + err, true);
+        return false;
+    }
+    return true;
+}
+
 // ---- Tab 0: Display -----------------------------------------------------------------------------------------------------------------
 void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
     DisplaySettings& d = p.edit.display;
@@ -988,6 +1003,18 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
                         "适用于 21:9 与 32:9 且 HUD 居中时。「屏幕两角」将战斗中的战技移到右侧、战术移到左侧，其余 HUD 仍居中。重启后生效。",
                         "For 21:9 and 32:9 displays with a centred HUD. Screen corners moves the Arts in battle out to the right and Tactics out to the left; the rest of the HUD stays in the middle. Takes effect after a restart.",
                         "xc3", "arts_palette", "hud", kPal, kPalZh, kPalEn, 2);
+        card_ini_percent(p, "combat_ui_scale", "战斗界面大小", "Combat UI size",
+                         "战斗界面的大小：右侧的战技面板、左侧面板、队伍的 HP 条与敌人的 HP 条，各自向 HUD 的边角缩小。100% 为游戏原本的大小。立即生效。",
+                         "The size of the battle display: the Arts on the right, the panel on the left, the party's HP bars and the enemy's HP bar. Each shrinks towards its own corner or edge of the HUD. 100% is the game's own size. Applies at once.",
+                         "xc3", "combat_ui_scale", 1.0, 10, 100, 5);
+        card_ini_percent(p, "combat_ui_left", "战斗界面左侧位置", "Combat UI, left side",
+                         "将战斗界面左侧部分左右移动，以 HUD 宽度的百分比计：大于 0 靠近中间，小于 0 靠近屏幕边缘（不会超出屏幕）。0% 为原本位置。立即生效。",
+                         "Moves the left part of the combat UI, in percent of the HUD's width: above 0 towards the middle, below 0 towards the edge of the screen and never past it. 0% is its normal place. Applies at once.",
+                         "xc3", "combat_ui_left", 0.0, -50, 50, 1);
+        card_ini_percent(p, "combat_ui_right", "战斗界面右侧位置", "Combat UI, right side",
+                         "将战斗界面右侧部分左右移动，以 HUD 宽度的百分比计：大于 0 靠近中间，小于 0 靠近屏幕边缘（不会超出屏幕）。0% 为原本位置。立即生效。",
+                         "Moves the right part of the combat UI, in percent of the HUD's width: above 0 towards the middle, below 0 towards the edge of the screen and never past it. 0% is its normal place. Applies at once.",
+                         "xc3", "combat_ui_right", 0.0, -50, 50, 1);
         static constexpr const char* kFov[] = {"0", "5", "10", "15", "20"};
         static constexpr const char* kFovZh[] = {"默认", "+5 度", "+10 度", "+15 度", "+20 度"};
         static constexpr const char* kFovEn[] = {"Default", "+5 degrees", "+10 degrees", "+15 degrees", "+20 degrees"};

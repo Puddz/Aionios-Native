@@ -33,6 +33,11 @@ struct Tuning {
     // With ui_squeeze > 1 (the UI centred at 16:9): the pieces of that perspective layer that are turned about the vertical axis move out by
     // the width of the empty side, right or left by their turn, so they keep the distance to the screen's edge they have at 16:9.
     std::atomic<bool> ui_tilted_to_edge{false};
+    // The size of those turned pieces, about the bottom outer corner of their side (1 = the game's), and how far each side stands from where
+    // the game puts it, in widths of the 16:9 HUD: above 0 towards the middle, below 0 towards the screen's edge and never past it.
+    std::atomic<float> ui_tilted_scale{1.0f};
+    std::atomic<float> ui_tilted_left{0.0f};
+    std::atomic<float> ui_tilted_right{0.0f};
     std::atomic<float> upscale_lod_bias{0.0f};   // automatic negative mip bias from temporal upscaler (material samplers only, issue #79)
     std::atomic<float> render_scale{0.0f};  // the NVN back end's resolution scale from the game's play settings ([display] render_scale); 0 = not set
     std::atomic<bool> game_handles_render_quality{false};   // true when the game module implements [upscale] render_quality in-engine; NVN stays 1.0x

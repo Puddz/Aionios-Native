@@ -66,6 +66,8 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Display aspect | `nxrt.ini` | `[xc3] aspect` | `16:9` (off), `16:10`, `21:9`, `32:9` |
 | HUD aspect | `nxrt.ini` | `[xc3] hud` | `fit` (16:9 shape, centred); `stretch` |
 | Arts palette position | `nxrt.ini` | `[xc3] arts_palette` | `hud` (with the HUD); `corner` (screen corners; 21:9 and 32:9 with a centred HUD) |
+| Combat UI size | `nxrt.ini` | `[xc3] combat_ui_scale` | `1` (the game's own size); down to `0.1`. The Arts, the panel on the left, the party's HP bars and the enemy's HP bar, each towards its own corner or edge of the HUD |
+| Combat UI, left side and right side | `nxrt.ini` | `[xc3] combat_ui_left`, `combat_ui_right` | `0` (the normal place); `-0.5` to `0.5` of the HUD's width, above 0 towards the middle, below 0 towards the edge of the screen and never past it |
 | V-sync | `nxrt.ini` | `[gfx] present_mode` | `fifo` |
 | Render quality, upscaler | `nxrt.ini` | `[upscale] render_quality`, `[dlss] upscaler` | `native`, `taau` |
 | Hardware video decoding (optional 78 MiB download on next launch) | `nxrt.ini` | `[media] hwdec` | `off` |
