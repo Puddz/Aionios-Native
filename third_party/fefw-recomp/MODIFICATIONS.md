@@ -761,3 +761,10 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   and not cut. In runtime/src/gfx/nvn/nvn_present.cpp, the picture's rectangle in the
   window goes to hud_parts. New runtime/tests/gfx/test_hud_parts.cpp and a test in runtime/tests/gfx/test_gfx_overlay.cpp. Regenerated
   runtime/docs/CONFIG.md.
+- 2026-12-22: HDR showed Xenoblade Chronicles 3 far too bright, faces first. In runtime/src/gfx/extras/hdr_tonemap_scene.cpp (and
+  hdr_tonemap_patch.h, hdr_nvn.*), the clipping tone map patch also matches XC3's shaders and the NaN-safe clamps the shader cache makes of
+  every clamp; in XC3 the picture stays the game's up to its white and only what lies above gets brighter. In nvn_present.cpp, the style
+  `accurate` no longer stretches an 8-bit picture. In a float window the UI is held at white (scripts/gen_extras_shaders.py,
+  extras_shaders.inc, output_pass.cpp, nvn_hdr_ui.*). New
+  runtime/tests/gfx/hdr_tonemap_spirv.inc and tests in test_hdr_tonemap_scene.cpp and test_extras_output.cpp. Comment in extras_state.cpp.
+  Regenerated runtime/docs/CONFIG.md.

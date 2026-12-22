@@ -16,7 +16,7 @@
 namespace nxrt::extras {
 namespace {
 constexpr int kFlagDisplay = 0x1, kFlagCompressible = 0x8;   // NVN_TEXTURE_FLAGS_DISPLAY, NVN_TEXTURE_FLAGS_COMPRESSIBLE
-std::atomic<bool> g_kept{false};   // the XC2 tone map was patched (hdr_highlights_kept)
+std::atomic<bool> g_kept{false};   // the XC2 or XC3 tone map was patched (hdr_highlights_kept)
 std::mutex g_patched_mu;
 std::set<std::string> g_patched;   // hashes of the patched tone-map shaders
 bool keep_highlights_on() {
@@ -36,7 +36,7 @@ bool hdr_tonemap_variant(const std::vector<uint32_t>& words, const std::string& 
     if (!hdr_scene_active()) return false;
     static std::mutex mu;
     static std::set<std::string> tried;
-    // the curve tone map (Metroid Prime Remastered; small shaders), else the LUT tone map (Pokopia's composite pass), else the LUT that clips at white (XC2)
+    // the curve tone map (Metroid Prime Remastered; small shaders), else the LUT tone map (Pokopia's composite pass), else the LUT that clips at white (XC2, XC3)
     bool lut = false, scene = false;
     bool ok = words.size() <= 16384 && spirv_hdr_tonemap(words, out);
     if (!ok) ok = lut = spirv_hdr_tonemap_lut(words, hdr_state().peak_ratio, out);

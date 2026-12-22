@@ -1674,6 +1674,7 @@
     {
       "id": "hdr_style",
       "label": "HDR style",
+      "help": "Accurate is the game's own picture with only its real highlights (sun, lamps, sparks) brighter. Vivid makes everything bright brighter, faces included.",
       "in": "controls",
       "choices": [
         {

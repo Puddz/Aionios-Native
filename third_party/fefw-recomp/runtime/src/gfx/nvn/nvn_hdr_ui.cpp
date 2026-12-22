@@ -22,11 +22,12 @@ void note_frame(bool had_copy) {
 
 }  // namespace
 
-HdrUiFrame hdr_ui_frame(Texture* presented, Frame& f, bool again, const extras::HdrState& hs, bool decoded) {
+HdrUiFrame hdr_ui_frame(Texture* presented, Frame& f, bool again, const extras::HdrState& hs, bool decoded, bool encoded) {
     static const bool on = config_get_bool("hdr", "ui_split", true);
     const bool hdr_output = decoded && hs.scene_hdr && hs.output != extras::OutputKind::Sdr8;
-    const extras::HdrUiSplit split = extras::hdr_ui_split(hdr_output, hs.peak_ratio, hs.paper_white_nits, extras::settings().hdr.ui_white_nits);
-    const bool wanted = on && split.wanted;
+    const float stretch = extras::settings().hdr.style == extras::HdrStyle::Vivid ? hs.peak_ratio : 1.0f;   // Accurate does not stretch
+    const extras::HdrUiSplit split = extras::hdr_ui_split(hdr_output, stretch, hs.paper_white_nits, extras::settings().hdr.ui_white_nits);
+    const bool wanted = on && (split.wanted || (hdr_output && encoded));   // a float window: the UI's glow is held at white (output_pass)
     hudless_want_every_frame(wanted);   // also with frame generation on: its copy is only made on frames with a DLSS evaluation
     HdrUiFrame r;
     r.ui_scale = split.ui_scale;

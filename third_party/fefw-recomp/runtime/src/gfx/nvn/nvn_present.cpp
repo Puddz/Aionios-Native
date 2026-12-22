@@ -233,6 +233,7 @@ void present_on_render_thread(Window* w, int index, bool again) {
     f.cb = fi.cmd;
     f.serial = current_serial();
     const extras::HdrState hs = extras::hdr_state();
+    const bool vivid = extras::settings().hdr.style == extras::HdrStyle::Vivid;   // only this style stretches the picture
     VkImageView src = VK_NULL_HANDLE;
     bool decoded = false, encoded = false;   // sRGB view of 8-bit bytes / float16 window with display-encoded highlights above 1
     {
@@ -248,7 +249,7 @@ void present_on_render_thread(Window* w, int index, bool again) {
             told_encoded = encoded;
             NXLOG_I("nvn", "present: window texture %s is %s on the HDR output path", t->fmt ? t->fmt->name : "?",
                     encoded ? "display-referred float16 with the game's highlights (decoded and fitted in the output pass)"
-                    : decoded ? (hs.peak_ratio > 1.001f ? "display-referred (sRGB view + highlight expansion)" : "display-referred (sampled through its sRGB view)")
+                    : decoded ? (vivid && hs.peak_ratio > 1.001f ? "display-referred (sRGB view + highlight expansion)" : "display-referred (sampled through its sRGB view)")
                               : "scene-linear (sampled as is)");
         }
     }
@@ -274,7 +275,7 @@ void present_on_render_thread(Window* w, int index, bool again) {
     // HDR scene / HDR swapchain / FSR 1 or NIS / picture controls go through the output pass (S14); everything else is the plain present pass of the SDR path
     const extras::PictureLive pic = extras::picture_live();
     extras::OutputPass* op = output_pass();
-    const HdrUiFrame hdr_ui = hdr_ui_frame(t, f, again, hs, decoded || encoded);
+    const HdrUiFrame hdr_ui = hdr_ui_frame(t, f, again, hs, decoded || encoded, encoded);
     // XC3 normally expands the adjusted 3D camera to the tall display. Its decoded
     // 16:9 video has no camera correction and must be fitted once at presentation.
     static const bool tall = nxrt::config_get_str("xc3", "aspect", "16:9") == "16:10";
@@ -302,8 +303,9 @@ void present_on_render_thread(Window* w, int index, bool again) {
             prm.out = hs.output;
             prm.paper_white_nits = hs.paper_white_nits;
             prm.peak_nits = hs.peak_nits;
-            const bool vivid = extras::settings().hdr.style == extras::HdrStyle::Vivid;
-            const bool stretch = decoded || (encoded && vivid);   // the 8-bit picture stretched (also from the float window)
+            // Vivid: the 8-bit picture stretched (also from the float window). Accurate never is: a picture without the game's highlights (a frame
+            // before the first tone map, a tone map that was not recognised) stays as it is in SDR, at paper white. Stretching it lit up faces.
+            const bool stretch = vivid && (decoded || encoded);
             prm.expand_ratio = (stretch && hs.scene_hdr && hs.output != extras::OutputKind::Sdr8) ? hs.peak_ratio : 1.0f;
             prm.src_encoded = encoded;
             prm.clip_encoded = encoded && vivid;

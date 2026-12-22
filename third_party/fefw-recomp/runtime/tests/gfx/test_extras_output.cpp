@@ -1052,6 +1052,53 @@ NXTEST(hdr10_kept_highlights) {
     }
 }
 
+// With the game's highlights kept, the window is a float target: the glow the UI adds to itself no longer stops at white there. The output pass holds
+// a pixel the UI changed at white, or at the scene under it when that is brighter; the scene's own highlights stay.
+NXTEST(hdr10_ui_held_at_white) {
+    Rig r;
+    Teardown td{r};
+    if (!make_device(r)) {
+        nxtest::skip("no headless Vulkan device");
+        return;
+    }
+    if (!formats_supported(*r.dev, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_A2B10G10R10_UNORM_PACK32)) {
+        nxtest::skip("needed format not supported");
+        return;
+    }
+    const float scene[8] = {0.5f, 0.5f, 1.5f, 1.5f, 0.25f, 0.0f, 1.25f, 0.75f};
+    const float final_[8] = {0.5f, 2.0f, 1.5f, 2.5f, 0.75f, 1.0f, 0.5f, 1.25f};
+    const float want_enc[8] = {0.5f, 1.0f, 1.5f, 1.5f, 0.75f, 1.0f, 0.5f, 1.0f};
+    const auto columns = [](const float* v) { return pack_half_rgba(8, 8, [v](uint32_t x, uint32_t, float* o) { o[0] = o[1] = o[2] = v[x]; }); };
+    REQUIRE(upload_source(r, VK_FORMAT_R16G16B16A16_SFLOAT, 8, 8, columns(scene)));
+    r.scene = r.src;
+    r.src = gfx::Image();
+    REQUIRE(upload_source(r, VK_FORMAT_R16G16B16A16_SFLOAT, 8, 8, columns(final_)));
+    REQUIRE(make_dst(r, VK_FORMAT_A2B10G10R10_UNORM_PACK32, 8, 8, 4));
+    auto srgb = [](double e) { return e <= 0.04045 ? e / 12.92 : std::pow((e + 0.055) / 1.055, 2.4); };
+    for (const bool copy : {true, false}) {
+        hdr::OutputParams p = base_params(r, 8, 8);
+        p.out = hdr::OutputKind::Hdr10;
+        p.src_linear = true;
+        p.src_encoded = true;
+        p.highlight_ratio = 20.0f;
+        p.paper_white_nits = 200.0f;
+        p.peak_nits = 4000.0f;
+        p.scene = copy ? r.scene.view : VK_NULL_HANDLE;   // no copy before the UI: nothing is known to be UI
+        std::vector<uint8_t> got;
+        CHECK_EQ(run_pass(r, p, &got), 2);
+        std::vector<float> lin;
+        REQUIRE(hdr::decode_hdr_capture(hdr::CaptureFormat::A2B10G10R10, got.data(), 8, 8, 200.0f, &lin, nullptr, nullptr, nullptr));
+        for (uint32_t x = 0; x < 8; ++x) {
+            const float e = copy ? want_enc[x] : final_[x];
+            double want = e <= 1.0f ? srgb(e) : std::pow(e, 2.2);
+            if (want > 1.0) want = 1.0 + 19.0 * (1.0 - std::exp(-(want - 1.0) / 19.0));
+            const double g = lin[(3 * 8 + x) * 3 + 1];
+            std::printf("    copy %d, scene %.2f, presented %.2f: %.4f (want %.4f)\n", copy ? 1 : 0, scene[x], final_[x], g, want);
+            CHECK(close_to(g, want, 0.02, 0.003));
+        }
+    }
+}
+
 // Debanding: noise of at most one 8-bit step on the sRGB code, averaging to the plain picture; pure black and white exactly as without it.
 NXTEST(hdr10_deband) {
     Rig r;

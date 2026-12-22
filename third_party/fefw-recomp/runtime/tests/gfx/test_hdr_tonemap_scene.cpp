@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// nxrt::extras::spirv_hdr_tonemap_scene (hdr_tonemap_patch.h) against Xenoblade Chronicles 2's shader cache. The shaders are game-derived data:
-// they are read at run time from the folder in NXTEST_XC2_SPIRV (a shader_cache/spirv folder) and never copied into the repository. The cases
-// skip when it is not set.
+// nxrt::extras::spirv_hdr_tonemap_scene (hdr_tonemap_patch.h): against a shader written for this test, and against the shader caches of Xenoblade
+// Chronicles 2 and 3. Those shaders are game-derived data: they are read at run time from the folders in NXTEST_XC2_SPIRV and NXTEST_XC3_SPIRV
+// (a cache's spirv folder) and never copied into the repository. The cases that need them skip when it is not set.
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -14,6 +14,8 @@
 #include "test_framework.h"
 
 #include "extras/hdr_tonemap_patch.h"
+#include "hdr_tonemap_spirv.inc"
+#include "nvn/nvn_spirv_nan.h"
 
 NXTEST_GROUP(hdr_tonemap_scene)
 
@@ -71,6 +73,68 @@ bool tone_map(std::vector<uint32_t>& in, const char* name = kToneMap) {
 }
 
 }  // namespace
+
+// Xenoblade Chronicles 3's shape: one volume, looked up at Fma(shaped, scale, bias). The shader cache hands every clamp out as its NaN-safe form
+// (nvn_spirv_nan.h), which must match as well.
+NXTEST(patches_a_single_volume_tone_map) {
+    for (const bool nan_safe : {false, true}) {
+        std::vector<uint32_t> in(std::begin(kClippingToneMapSpv), std::end(kClippingToneMapSpv)), out;
+        if (nan_safe) {
+            nxrt::nvn::fix_nan_minmax(in);
+            CHECK_EQ(count_op(in, 12, 81), 3);
+        }
+        REQUIRE(hdr::spirv_hdr_tonemap_scene(in, out));
+        CHECK_EQ(count_op(out, 62), count_op(in, 62) + 6);   // the three clamp inputs kept, the three outputs scaled
+        CHECK_EQ(count_op(out, 87), count_op(in, 87));       // the game's curve is not followed: up to its white the picture stays the game's
+        std::error_code ec;
+        if (!fs::is_regular_file(kSpirvVal, ec)) continue;
+        const char* temp = std::getenv("TEMP");
+        const fs::path tmp = fs::path(temp ? temp : ".") / "nxrt_hdr_single.spv";
+        CHECK(write_words(tmp, out));
+        const std::string cmd = std::string("\"\"") + kSpirvVal + "\" --target-env vulkan1.3 \"" + tmp.string() + "\"\"";
+        CHECK_EQ(std::system(cmd.c_str()), 0);
+        fs::remove(tmp, ec);
+    }
+}
+
+// The same shader with another alpha than 1 is an effect that grades itself, not the tone map.
+NXTEST(leaves_a_graded_effect_alone) {
+    std::vector<uint32_t> in(std::begin(kClippingToneMapSpv), std::end(kClippingToneMapSpv)), out;
+    size_t last_store = 0;
+    uint32_t other = 0;
+    for (size_t i = 5; i < in.size(); i += in[i] >> 16) {
+        if ((in[i] & 0xffffu) == 62) last_store = i;
+        if ((in[i] & 0xffffu) == 43 && in[i + 3] == 0x3f000000u) other = in[i + 2];   // the 0.5
+    }
+    REQUIRE(last_store != 0 && other != 0);
+    in[last_store + 2] = other;
+    CHECK(!hdr::spirv_hdr_tonemap_scene(in, out));
+}
+
+NXTEST(xc3_tone_maps_match_in_its_cache) {
+    const char* d = std::getenv("NXTEST_XC3_SPIRV");
+    std::error_code ec;
+    if (!d || !*d || !fs::is_directory(d, ec)) {
+        nxtest::skip("NXTEST_XC3_SPIRV not set");
+        return;
+    }
+    int tried = 0, hits = 0, used = 0;
+    for (const auto& ent : fs::directory_iterator(d, ec)) {
+        if (!ent.is_regular_file(ec) || ent.path().extension() != ".spv" || ent.file_size(ec) > 65536) continue;
+        std::vector<uint32_t> w, out;
+        if (!load_words(ent.path(), w)) continue;
+        ++tried;
+        nxrt::nvn::fix_nan_minmax(w);
+        if (!hdr::spirv_hdr_tonemap_scene(w, out)) continue;
+        ++hits;
+        const std::string n = ent.path().stem().string();
+        used += n == "00c06f6077aeb1be" || n == "a73fabb06a7cfe40" || n == "aa1a548eb01987f5";   // the ones seen in play
+    }
+    printf("hdr_tonemap_scene: %d of %d shaders of the cache matched\n", hits, tried);
+    CHECK(tried > 1000);
+    CHECK_EQ(hits, 8);
+    CHECK_EQ(used, 3);
+}
 
 NXTEST(patches_both_tone_maps_into_valid_modules) {
     for (const char* name : kAll) {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// HDR patch of XC2's tone map: the highlights from the scene (hdr_tonemap_patch.h, spirv_hdr_tonemap_scene).
+// HDR patch of XC2's and XC3's tone maps: the highlights from the scene (hdr_tonemap_patch.h, spirv_hdr_tonemap_scene).
 #include <cstring>
 #include <unordered_map>
 #include <vector>
@@ -14,7 +14,7 @@ enum : uint32_t {
     kOpTypeSampledImage = 27, kOpTypePointer = 32, kOpConstant = 43, kOpFunction = 54, kOpFunctionEnd = 56, kOpVariable = 59, kOpLoad = 61,
     kOpStore = 62, kOpAccessChain = 65, kOpDecorate = 71, kOpCompositeConstruct = 80, kOpImageSampleImplicitLod = 87, kOpFSub = 131,
     kOpFMul = 133, kOpFDiv = 136, kOpCompositeExtract = 81, kOpLabel = 248, kOpReturn = 253,
-    kGlslPow = 26, kGlslExp2 = 29, kGlslLog2 = 30, kGlslFMax = 40, kGlslFClamp = 43, kGlslFma = 50,
+    kGlslPow = 26, kGlslExp2 = 29, kGlslLog2 = 30, kGlslFMax = 40, kGlslFClamp = 43, kGlslFma = 50, kGlslNClamp = 81,
     kExecFragment = 4, kDim3D = 2, kDecLocation = 30, kScOutput = 3, kScPrivate = 6,
 };
 
@@ -23,7 +23,8 @@ struct Inst {
     uint32_t op, len;
 };
 
-constexpr float kKnee = 0.25f;   // the scene value (1 = the game's white) where the HDR curve leaves the game's: about mid grey, where its shoulder starts
+constexpr float kKnee = 0.25f;   // XC2: the scene value (1 = the game's white) where the HDR curve leaves the game's: about mid grey, where its shoulder starts
+constexpr float kMaxOver = 64.0f;   // XC3: the most a pixel counts for over the game's white (the output pass fits it to the display)
 
 uint32_t float_bits(float f) {
     uint32_t u;
@@ -107,7 +108,8 @@ bool spirv_hdr_tonemap_scene(const std::vector<uint32_t>& in, std::vector<uint32
             if (resolve(in[x->pos + i]) != resolve(in[y->pos + i])) return false;
         return true;
     };
-    // one or two 3D samples (the grading volumes; two are blended by depth) at one coordinate: three Fma(Fma(sel, d, shaped), scale, bias)
+    // one or two 3D samples (the grading volumes; two are blended by depth) at one coordinate: three Fma(Fma(sel, d, shaped), scale, bias),
+    // or, in XC3 (one volume, blended beforehand), three Fma(shaped, scale, bias)
     int n3d = 0;
     uint32_t coord = 0, lut = 0, smp_type = 0;
     for (const Inst& n : insts) {
@@ -130,16 +132,20 @@ bool spirv_hdr_tonemap_scene(const std::vector<uint32_t>& in, std::vector<uint32
     // each component back to the shaper: Exp2(Log2(FClamp(x * exposure, 0, 1)) * exponent), x the scene channel
     std::vector<size_t> clamps;
     uint32_t lut_scale = 0, lut_bias = 0, shaper_exp = 0;
+    bool xc3 = false;
     for (int c = 0; c < 3; ++c) {
         const Inst* f = glsl_op(in[cc->pos + 3 + c], kGlslFma, 8);
         const Inst* inner = f ? glsl_op(in[f->pos + 5], kGlslFma, 8) : nullptr;
-        const Inst* ex = inner ? glsl_op(in[inner->pos + 7], kGlslExp2, 6) : nullptr;
+        const Inst* ex = inner ? glsl_op(in[inner->pos + 7], kGlslExp2, 6) : f ? glsl_op(in[f->pos + 5], kGlslExp2, 6) : nullptr;
+        if (c == 0) xc3 = !inner;
+        else if (xc3 != !inner) return false;
         const Inst* ml = ex ? get(resolve(in[ex->pos + 5])) : nullptr;
         if (!ml || ml->op != kOpFMul || ml->len != 5) return false;
         const Inst* lg = glsl_op(in[ml->pos + 3], kGlslLog2, 6);
         const uint32_t e = lg ? in[ml->pos + 4] : in[ml->pos + 3];
         if (!lg) lg = glsl_op(in[ml->pos + 4], kGlslLog2, 6);
         const Inst* cl = lg ? glsl_op(in[lg->pos + 5], kGlslFClamp, 8) : nullptr;
+        if (lg && !cl) cl = glsl_op(in[lg->pos + 5], kGlslNClamp, 8);   // the shader cache hands clamps out as the NaN-safe ones
         if (!cl || in[cl->pos + 6] != c0 || in[cl->pos + 7] != c1) return false;
         const Inst* x = get(resolve(in[cl->pos + 5]));
         if (!x || x->op != kOpFMul) return false;
@@ -197,9 +203,11 @@ bool spirv_hdr_tonemap_scene(const std::vector<uint32_t>& in, std::vector<uint32
     uint32_t bound = in[3];
     const uint32_t p_priv = bound++;
     const uint32_t var[3] = {bound++, bound++, bound++};
-    const uint32_t cKnee = bound++, cKnee2 = bound++, cInvStep = bound++, cGamma = bound++, cInvGamma = bound++, cEps = bound++, cSharp = bound++;
+    const uint32_t cKnee = bound++, cKnee2 = bound++, cInvStep = bound++, cGamma = bound++, cInvGamma = bound++, cEps = bound++, cSharp = bound++,
+                   cMaxOver = bound++;
     const struct { uint32_t id; float v; } consts[] = {{cKnee, kKnee}, {cKnee2, kKnee * 1.25f}, {cInvStep, 1.0f / (kKnee * 0.25f)}, {cGamma, 2.2f},
-                                                       {cInvGamma, 1.0f / 2.2f}, {cEps, 1e-4f}, {cSharp, 1000.0f}};
+                                                       {cInvGamma, 1.0f / 2.2f}, {cEps, 1e-4f}, {cSharp, 1000.0f},
+                                                       {cMaxOver, kMaxOver}};
 
     out.clear();
     out.reserve(in.size() + 160);
@@ -246,7 +254,7 @@ bool spirv_hdr_tonemap_scene(const std::vector<uint32_t>& in, std::vector<uint32
                 ext(d, kGlslPow, {y, cGamma});
                 return d;
             };
-            // m the largest scene channel (times the exposure; 1 = the game's white). Above the knee the game's curve flattens; the HDR curve goes
+            // m the largest scene channel (times the exposure; 1 = the game's white). XC2: above the knee the game's curve flattens; the HDR curve goes
             // on at the game's slope at the knee instead: hdr = sdr(k) + s (m - k). The graded colour is scaled by hdr / sdr(m) (one factor,
             // display-encoded: to the power 1/2.2); below the knee the factor is 1.
             const uint32_t x0 = bound++, x1 = bound++, x2 = bound++, m01 = bound++, m = bound++;
@@ -255,20 +263,27 @@ bool spirv_hdr_tonemap_scene(const std::vector<uint32_t>& in, std::vector<uint32
             emit({t_float, x2, var[2]}, kOpLoad);
             ext(m01, kGlslFMax, {x0, x1});
             ext(m, kGlslFMax, {m01, x2});
-            const uint32_t sm = sdr(m), sk = sdr(cKnee), sk2 = sdr(cKnee2);
-            const uint32_t ds = bound++, sl = bound++, dm = bound++, lin = bound++, smx = bound++, ratio = bound++, rm1 = bound++, tw = bound++, t = bound++,
-                           f0 = bound++, f = bound++, lg = bound++, lgs = bound++, sc = bound++;
-            emit({t_float, ds, sk2, sk}, kOpFSub);
-            emit({t_float, sl, ds, cInvStep}, kOpFMul);
-            emit({t_float, dm, m, cKnee}, kOpFSub);
-            ext(lin, kGlslFma, {sl, dm, sk});
-            ext(smx, kGlslFMax, {sm, cEps});
-            emit({t_float, ratio, lin, smx}, kOpFDiv);
-            emit({t_float, rm1, ratio, c1}, kOpFSub);
-            emit({t_float, tw, dm, cSharp}, kOpFMul);
-            ext(t, kGlslFClamp, {tw, c0, c1});
-            ext(f0, kGlslFma, {rm1, t, c1});
-            ext(f, kGlslFMax, {f0, c1});
+            const uint32_t f = bound++, lg = bound++, lgs = bound++, sc = bound++;
+            if (xc3) {
+                // XC3 keeps its picture up to its white and clips what is brighter: skin in daylight lies just under it (0.8 to 0.95), so the picture
+                // stays the game's up to 1 and what lies above keeps its own brightness: the factor is m itself
+                ext(f, kGlslFClamp, {m, c1, cMaxOver});
+            } else {
+                const uint32_t sm = sdr(m), sk = sdr(cKnee), sk2 = sdr(cKnee2);
+                const uint32_t ds = bound++, sl = bound++, dm = bound++, lin = bound++, smx = bound++, ratio = bound++, rm1 = bound++, tw = bound++, t = bound++,
+                               f0 = bound++;
+                emit({t_float, ds, sk2, sk}, kOpFSub);
+                emit({t_float, sl, ds, cInvStep}, kOpFMul);
+                emit({t_float, dm, m, cKnee}, kOpFSub);
+                ext(lin, kGlslFma, {sl, dm, sk});
+                ext(smx, kGlslFMax, {sm, cEps});
+                emit({t_float, ratio, lin, smx}, kOpFDiv);
+                emit({t_float, rm1, ratio, c1}, kOpFSub);
+                emit({t_float, tw, dm, cSharp}, kOpFMul);
+                ext(t, kGlslFClamp, {tw, c0, c1});
+                ext(f0, kGlslFma, {rm1, t, c1});
+                ext(f, kGlslFMax, {f0, c1});
+            }
             ext(lg, kGlslLog2, {f});
             emit({t_float, lgs, lg, cInvGamma}, kOpFMul);
             ext(sc, kGlslExp2, {lgs});
