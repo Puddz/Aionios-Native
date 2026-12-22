@@ -85,6 +85,7 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Save backups | `nxrt.ini` | `[fs] save_backups` | `true` |
 | Volume, output device | `controls.ini` | `[audio] volume`, `device` | `1`, `default` |
 | Speakers | `nxrt.ini` | `[audio] channels` | `2` |
+| Chain Attack music, menu music (`false`: the battle's or the area's music plays on) | `nxrt.ini` | `[xc3] chain_attack_music`, `menu_music` | `true`, `true` |
 | Mute in the background | `controls.ini` | `[audio] mute_unfocused` | `0` |
 | Rumble, strength (advanced, 0 to 1) | `controls.ini` | `[pad] rumble`, `rumble_scale` | `1`, `1` |
 | HD Rumble (RenHDrum) | `controls.ini` | `[pad] hd_rumble` | `1` |
@@ -179,9 +180,11 @@ only, not in the launcher, so that a player always meets the question in the gam
 | EXP rate | `nxrt.ini` | `[xc3] reward_exp` | `1` (the game's own); 0x to 10x |
 | Class EXP rate | `nxrt.ini` | `[xc3] reward_class_exp` | `1` |
 | Gold rate | `nxrt.ini` | `[xc3] reward_gold` | `1` |
+| Meal duration | `nxrt.ini` | `[xc3] meal_duration` | `1` (the game's own); 1x to 10x |
 
 The rates apply to enemies defeated in battle, from the next one on, while the game runs. They do nothing while
-`cheats` is off. Below them the tab lists the cheats of mods you installed yourself (`recompdata/mods/<name>/cheats/<build
+`cheats` is off. **Meal duration** is how long the bonus of a meal lasts; it applies from the next meal, and a meal already
+eaten keeps the time it was given, also after the cheats are switched off. Below them the tab lists the cheats of mods you installed yourself (`recompdata/mods/<name>/cheats/<build
 id>.txt`, Atmosphere format) with a switch each; a change applies at once. A cheat titled `Group = choice` is one choice
 of a group, and only one choice of a group is on at a time. A mod's own cheat that rewrites the reward table should not
 be used together with the rates above.

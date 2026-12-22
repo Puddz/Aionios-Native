@@ -1547,6 +1547,21 @@ void tab_audio(const LiveStatus& live, Page& p, float bottom_h) {
                         "audio", "channels", "2", kCh, kChZh, kChEn, 2);
     }
 
+    card_group("游戏音乐", "Game Music");
+    {
+        static constexpr const char* kMusic[] = {"true", "false"};
+        static constexpr const char* kMusicZh[] = {"开", "关"};
+        static constexpr const char* kMusicEn[] = {"On", "Off"};
+        card_ini_choice(p, "chain_music", "连锁攻击音乐", "Chain Attack music",
+                        "关闭后，连锁攻击时不切换音乐，继续播放当前的战斗音乐。从下一次连锁攻击开始生效。",
+                        "Off keeps the music of the battle playing through a Chain Attack instead of changing to the Chain Attack's own. Applies from the next Chain Attack.",
+                        "xc3", "chain_attack_music", "true", kMusic, kMusicZh, kMusicEn, 2, false);
+        card_ini_choice(p, "menu_music", "菜单音乐", "Menu music",
+                        "关闭后，打开主菜单时不切换音乐，继续播放所在区域的音乐。立即生效。",
+                        "Off keeps the music of the area playing while the main menu is open instead of changing to the menu's own. Applies at once.",
+                        "xc3", "menu_music", "true", kMusic, kMusicZh, kMusicEn, 2, false);
+    }
+
     card_group("输出设备", "Output Device");
     {
         std::vector<std::string> devs;
@@ -2071,8 +2086,8 @@ bool cheats_on() { return config_get_bool("xc3", "cheats", false); }
 void tab_cheats(const LiveStatus& live, Page& p, float bottom_h) {
     pane_begin("tab_cheats", bottom_h);
     bool on = true;
-    if (card_toggle("cheats_on", "金手指", "Cheats", "关闭后恢复游戏原本的奖励。之后再打开此页时会再次询问。",
-                    "Off puts the game's own rewards back. Opening this tab asks again after that.", &on, false, true)) {
+    if (card_toggle("cheats_on", "金手指", "Cheats", "关闭后恢复游戏原本的奖励与料理时间。之后再打开此页时会再次询问。",
+                    "Off puts the game's own rewards and meal times back. Opening this tab asks again after that.", &on, false, true)) {
         std::string err;
         if (config_write("xc3", "cheats", "false", &err)) {
             set_notice(p, tr("金手指已关闭：恢复游戏原本的奖励", "Cheats off: the game's own rewards are back"), false);
@@ -2098,6 +2113,12 @@ void tab_cheats(const LiveStatus& live, Page& p, float bottom_h) {
     card_ini_choice(p, "reward_gold", "金币倍率", "Gold rate", "打倒敌人获得的金币。1x 为游戏原本的数值，从下一个敌人开始生效。",
                     "Gold from defeated enemies. 1x is the game's own amount. Applies from the next enemy.",
                     "xc3", "reward_gold", "1", kRate, kRateNames, kRateNames, kRates, false);
+    static constexpr const char* kMeal[] = {"1", "1.5", "2", "3", "4", "5", "10"};
+    static constexpr const char* kMealNames[] = {"1x", "1.5x", "2x", "3x", "4x", "5x", "10x"};
+    card_group("料理", "Meals");
+    card_ini_choice(p, "meal_duration", "料理效果时间", "Meal duration", "料理效果的持续时间。1x 为游戏原本的时间，从下一次用餐开始生效。",
+                    "How long the bonus of a meal lasts. 1x is the game's own time. Applies from the next meal.",
+                    "xc3", "meal_duration", "1", kMeal, kMealNames, kMealNames, static_cast<int>(sizeof kMeal / sizeof kMeal[0]), false);
     if (!g_cheats.empty()) {
         ImGui::Dummy(ImVec2(0.0f, px(6.0f)));
         ImGui::PushStyleColor(ImGuiCol_Text, kDimText);
@@ -2242,8 +2263,8 @@ void draw_category_tabs(Page& p) {
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + px(460.0f));
         ImGui::TextUnformatted(tr("开启金手指？", "Turn on cheats?"));
         ImGui::Dummy(ImVec2(0.0f, px(4.0f)));
-        ImGui::TextUnformatted(tr("金手指会改变游戏的玩法，例如战斗获得的经验值、职业经验和金币。你的选择和设置的倍率会被记住，可以随时在此页关闭。",
-                                  "Cheats change how the game plays, such as the EXP, class EXP and gold battles give. Your choice and "
+        ImGui::TextUnformatted(tr("金手指会改变游戏的玩法，例如战斗获得的经验值、职业经验和金币，以及料理效果的时间。你的选择和设置的倍率会被记住，可以随时在此页关闭。",
+                                  "Cheats change how the game plays, such as the EXP, class EXP and gold battles give and how long meals last. Your choice and "
                                   "the rates you set are remembered. You can turn cheats off again in this tab."));
         ImGui::PopTextWrapPos();
         ImGui::Dummy(ImVec2(0.0f, px(6.0f)));

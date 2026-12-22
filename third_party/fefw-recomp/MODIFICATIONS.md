@@ -739,3 +739,5 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   physical cores all hold a console core (six cores with SMT), one console core that is neither `solo_core` nor on processor 0's core moves
   to the second hardware thread of processor 0's core, and the render thread gets the physical core it leaves. Left to Windows it shared
   main's core (likely the stutter of GitHub issue #14). Regenerated runtime/docs/CONFIG.md.
+- In runtime/src/gfx/play/play_ui.cpp, the Audio tab has "Chain Attack music" and "Menu music" (`[xc3] chain_attack_music`, `menu_music`),
+  and the Cheats tab has "Meal duration" (`[xc3] meal_duration`; GitHub issue #13). Regenerated runtime/docs/CONFIG.md.

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// xc3_rewards: battle reward multipliers, a cheat ([xc3] cheats, reward_exp, reward_class_exp, reward_gold).
+// xc3_rewards: battle reward multipliers and longer meals, cheats ([xc3] cheats, reward_exp, reward_class_exp, reward_gold,
+// meal_duration).
 //
 // Off until the player agrees in the F1 menu's Cheats tab (`[xc3] cheats = true`); with it off, or every rate at 1, nothing
 // is read or written. The game takes the EXP, class EXP and gold an enemy gives from the BTL_Grow table, one row per enemy
@@ -8,6 +9,9 @@
 // Back at 1, or with cheats off, the game's own values go back. A table the game loads again (other values than the ones
 // written) is taken as the game's own anew. Runs on the game's main thread, from the frame gate hook in xc3_boot.cpp.
 // Another cheat that writes the same table (a mod's code list) would be taken for the game and scaled again: use one of the two.
+//
+// Meals work the same way: FLD_PerkTemporary has one row per kind of meal bonus with the seconds it lasts, which the game reads
+// when a meal is eaten (0x710036ac18) and when it shows one. A meal eaten already keeps the time it was given.
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -36,6 +40,9 @@ constexpr Field kFields[3] = {
     {"reward_gold", "gold", 4, 4, 999999},
 };
 
+constexpr uint32_t kMealRows = 49, kMealStride = 28;   // FLD_PerkTemporary
+constexpr uint32_t kMealTime = 0x16;                   // its Time column: seconds, u16
+
 uint64_t g_main = 0;
 uint64_t g_rows = 0;                           // the first row's EXP column of the table seen last
 std::array<uint64_t, kRows> g_orig{};          // the game's own values (8 bytes a row)
@@ -51,19 +58,21 @@ bool rd(uint64_t a, T& v) {
     return true;
 }
 
-// The pointer chain from the game's data component to BTL_Grow (3.0.0). 0 when the game has not set it up (title screen,
-// loading) or the table does not look like the one this was written for.
-uint64_t find_rows() {
+// The pointer chain from the game's data component to one of its tables (3.0.0), by the table's place in the list of loaded
+// ones: its first row. 0 when the game has not set it up (title screen, loading) or the table does not look like the one this
+// was written for.
+constexpr uint64_t kGrowTable = 0x23b8d0, kMealTable = 0x23c088;
+uint64_t find_rows(uint64_t table, uint32_t want_rows, uint32_t want_stride) {
     uint64_t p = 0;
     int32_t idx = 0;
     if (!rd(g_main + 0x1b000f8, idx) || idx <= 0 || idx > 64) return 0;
     if (!rd(g_main + 0x1b27b68, p) || !rd(p + 8, p) || !rd(p, p) || !rd(p + 0x678, p) || !rd(p + 0x198, p)) return 0;
-    if (!rd(p + 8ull * static_cast<uint32_t>(idx), p) || !rd(p + 0x23b8d0, p) || !rd(p + 0x18, p)) return 0;
+    if (!rd(p + 8ull * static_cast<uint32_t>(idx), p) || !rd(p + table, p) || !rd(p + 0x18, p)) return 0;
     uint32_t count = 0, first = 0, stride = 0, rows = 0;
     if (!rd(p + 0x0c, count) || !rd(p + 0x10, first) || !rd(p + 0x24, stride) || !rd(p + 0x20, rows)) return 0;
-    if (count != kRows || first != 1 || stride != kStride) return 0;
-    const uint64_t at = p + rows + 8;
-    return nxrt::mem::is_mapped(at, uint64_t{kRows} * kStride) ? at : 0;
+    if (count != want_rows || first != 1 || stride != want_stride) return 0;
+    const uint64_t at = p + rows;
+    return nxrt::mem::is_mapped(at, uint64_t{want_rows} * want_stride) ? at : 0;
 }
 
 uint32_t field_of(uint64_t row, const Field& f) {
@@ -85,6 +94,43 @@ uint32_t scaled(uint32_t v, double m, uint32_t max) {
     const double r = std::round(static_cast<double>(v) * m);   // halves away from zero
     return static_cast<uint32_t>(std::clamp(r, 1.0, static_cast<double>(max)));
 }
+
+// How long a meal lasts. The same steps as the reward table below, for one column.
+uint64_t g_meal_rows = 0;
+std::array<uint16_t, kMealRows> g_meal_orig{}, g_meal_written{};
+bool g_meal_touched = false;
+double g_meal_logged = 1.0;
+
+void meals_tick(bool on) {
+    const double v = on ? nxrt::config_get_double("xc3", "meal_duration", 1.0) : 1.0;
+    const double m = std::isfinite(v) ? std::clamp(v, 1.0, 10.0) : 1.0;
+    if (m != g_meal_logged) {
+        NXLOG_I(kTag, "meal duration: x%.2f%s", m, on ? "" : " (cheats off)");
+        g_meal_logged = m;
+    }
+    if (m == 1.0 && !g_meal_touched) return;
+    const uint64_t rows = find_rows(kMealTable, kMealRows, kMealStride);
+    if (!rows) return;
+    const auto at = [rows](uint32_t i) { return reinterpret_cast<uint8_t*>(static_cast<uintptr_t>(rows + uint64_t{i} * kMealStride + kMealTime)); };
+    std::array<uint16_t, kMealRows> cur{};
+    for (uint32_t i = 0; i < kMealRows; ++i) std::memcpy(&cur[i], at(i), 2);
+    if (rows != g_meal_rows || !g_meal_touched || cur != g_meal_written) {   // the game loaded it (again): its own values
+        g_meal_rows = rows;
+        g_meal_orig = cur;
+        g_meal_touched = false;
+    }
+    std::array<uint16_t, kMealRows> want{};
+    int changed = 0;
+    for (uint32_t i = 0; i < kMealRows; ++i) {
+        want[i] = static_cast<uint16_t>(scaled(g_meal_orig[i], m, 65535));
+        if (want[i] == cur[i]) continue;
+        std::memcpy(at(i), &want[i], 2);
+        ++changed;
+    }
+    g_meal_written = want;
+    g_meal_touched = want != g_meal_orig;
+    if (changed) NXLOG_I(kTag, "meal duration: %d of %u rows written (%s)", changed, kMealRows, g_meal_touched ? "scaled" : "the game's own values back");
+}
 }  // namespace
 
 void xc3_rewards_init(uint64_t main_base) { g_main = main_base; }
@@ -96,6 +142,7 @@ void xc3_rewards_tick() {
     g_next_ms = now + 250;
 
     const bool on = nxrt::config_get_bool("xc3", "cheats", false);
+    meals_tick(on);
     double m[3];
     bool all_one = true;
     for (int i = 0; i < 3; ++i) {
@@ -110,8 +157,9 @@ void xc3_rewards_tick() {
     }
     if (all_one && !g_touched) return;   // nothing to do and nothing to put back: the table is not even looked at
 
-    const uint64_t rows = find_rows();
-    if (!rows) return;
+    const uint64_t first_row = find_rows(kGrowTable, kRows, kStride);
+    if (!first_row) return;
+    const uint64_t rows = first_row + 8;   // its EXP column
     std::array<uint64_t, kRows> cur{};
     for (uint32_t i = 0; i < kRows; ++i)
         std::memcpy(&cur[i], reinterpret_cast<const void*>(static_cast<uintptr_t>(rows + uint64_t{i} * kStride)), 8);

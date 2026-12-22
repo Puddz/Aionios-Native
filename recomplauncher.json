@@ -2048,6 +2048,54 @@
       "group": "Audio"
     },
     {
+      "id": "chain_attack_music",
+      "label": "Chain Attack music",
+      "help": "Off keeps the music of the battle playing through a Chain Attack instead of changing to the Chain Attack's own. Applies live in the F1 menu.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "xc3/chain_attack_music": "true"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "xc3/chain_attack_music": "false"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/chain_attack_music": "true"
+      },
+      "group": "Audio"
+    },
+    {
+      "id": "menu_music",
+      "label": "Menu music",
+      "help": "Off keeps the music of the area playing while the main menu is open instead of changing to the menu's own. Applies live in the F1 menu.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "xc3/menu_music": "true"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "xc3/menu_music": "false"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/menu_music": "true"
+      },
+      "group": "Audio"
+    },
+    {
       "id": "mute_unfocused",
       "label": "Mute in the background",
       "help": "Mutes the game while its window is not the one in front.",
