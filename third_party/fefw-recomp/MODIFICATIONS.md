@@ -735,3 +735,7 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   3's battle Arts palette; GitHub issue #12). Three F1 cards for them in runtime/src/gfx/play/play_ui.cpp ("Combat UI size", "left side",
   "right side"), with `card_ini_percent`, a slider kept in nxrt.ini.
 - In runtime/src/gfx/play/play_ui.cpp, the "Frame rate" card also offers 165, 180, 200 and 240 fps, and Unlocked goes up to 240.
+- In runtime/src/kernel/sched.cpp, new `[sched] render_core_shared` (default `true`): with `render_place = spare` on a CPU whose fast
+  physical cores all hold a console core (six cores with SMT), one console core that is neither `solo_core` nor on processor 0's core moves
+  to the second hardware thread of processor 0's core, and the render thread gets the physical core it leaves. Left to Windows it shared
+  main's core (likely the stutter of GitHub issue #14). Regenerated runtime/docs/CONFIG.md.

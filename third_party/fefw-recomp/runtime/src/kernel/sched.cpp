@@ -202,6 +202,25 @@ void reserve_render_core(uint64_t proc) {
                 (unsigned long long)c, (unsigned long long)(cpu0_core_mask() & proc));
         return;
     }
+    // Every fast core holds a console core (a CPU with six cores). Left to Windows, the render thread was given the second hardware thread of
+    // main's core, so the two busiest threads of the process shared one physical core. Instead the last console core that is not on processor
+    // 0's core, and not the one solo_core keeps, gives up its physical core and moves to the free hardware thread of processor 0's: console
+    // cores 4 and 5 hold light threads (20 to 30 % of a processor each in Xenoblade 3).
+    const uint64_t zero = cpu0_core_mask() & proc, free0 = zero & ~used;
+    if (!config_get_bool("sched", "render_core_shared", true) || std::popcount(static_cast<unsigned long long>(zero)) < 2 || !free0) return;
+    const int solo = static_cast<int>(config_get_int("sched", "solo_core", -1));
+    for (int v = g_info.cores - 1; v > 0; --v) {
+        if (v == solo) continue;
+        for (uint64_t c : cores_fastest_first(g_info.pool, true)) {
+            if (!(c & g_info.host_masks[v]) || (c & 1) || std::popcount(static_cast<unsigned long long>(c)) < 2) continue;
+            g_info.host_masks[v] = std::bit_floor(free0);
+            g_info.render_core = c;
+            g_info.pool = (g_info.pool & ~c) | zero;
+            NXLOG_I("sched", "render_place = spare: no core is free, so console core %d gives up physical core %llx to the render thread and moves to processor 0's core %llx",
+                    v, (unsigned long long)c, (unsigned long long)zero);
+            return;
+        }
+    }
 }
 
 void init_locked() {
