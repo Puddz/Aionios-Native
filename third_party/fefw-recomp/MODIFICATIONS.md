@@ -722,3 +722,11 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   make its motion blur's tile maps): the colour targets of those shaders keep the console's size at any render scale. In scaled
   tile maps the two draws that build and blend the blur covered different areas, and pale bars and corners showed near the screen's
   edges while the boat boosts (GitHub issue #10). Regenerated runtime/docs/CONFIG.md.
+- In runtime/src/kernel/{sched.cpp,host_place.cpp,kernel_internal.h,starvation_guard.cpp} and runtime/include/nxrt/kernel.h: a thread
+  with a physical core of its own (`[sched] solo_core`, `render_place = spare`) leaves it while something else holds it (new
+  `[sched] core_escape`, default `true`, the core watch in starvation_guard.cpp): the core is its only affinity, and a driver that
+  took it stopped the game for as long (GitHub issue #10). The watch looks every 4 ms, gives a waiting thread the rest of the pool
+  and brings it back once the core is idle; its log line names what ran meanwhile. `render_place` waits until the console core model is decided (`sched_decided`): with a window the
+  start takes longer than the 2 s it used to wait, and it fixed the model before the title's defaults were set, so the render thread
+  got no core of its own in real play. The starvation guard moves a starved thread off the core it waits for, and its log line says
+  what that core's processors did meanwhile (idle, programs, kernel, DPC, interrupts). Regenerated runtime/docs/CONFIG.md.

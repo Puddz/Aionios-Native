@@ -16,6 +16,11 @@
 // for its length: a higher priority alone does not help a thread pinned to a processor that another thread at the top normal priority (the
 // highest band is 15 in the high priority class, the same as the boost) or DPC work holds; any idle processor does. Config: [sched] starvation_guard (default on), [sched] starvation_ms (default 100, time a thread must
 // have been ready and unscheduled before it is boosted), [sched] starvation_poll_ms (default 50).
+//
+// The second half of the file is the core watch, for the threads with a physical core of their own ([sched] solo_core, render_place = spare).
+// That core is their only affinity, which keeps them evenly fast, and it was a trap: whatever else took it (a driver's kernel thread) stopped
+// the game for as long, with the rest of the CPU idle (GitHub issue #10: freezes of 50 to 185 ms). The watch asks for the state of those few
+// threads every 4 ms; one that is ready at two polls without having run gets the rest of the pool until its core is free again.
 #include <windows.h>
 
 #include <atomic>
@@ -33,6 +38,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "kernel_internal.h"
 #include "nxrt/config.h"
 #include "nxrt/diag.h"
 #include "nxrt/gauge.h"
@@ -59,7 +65,15 @@ struct ProcRec {
 static_assert(sizeof(ProcRec) == 0x100, "SYSTEM_PROCESS_INFORMATION");
 constexpr ULONG kStateReady = 1;
 constexpr ULONG kStateStandby = 3;
+constexpr ULONG kStateDeferredReady = 7;
 constexpr int kSystemProcessInformation = 5;
+// One record per processor of the group; kernel_time includes the idle, DPC and interrupt times.
+struct ProcessorRec {
+    LARGE_INTEGER idle_time, kernel_time, user_time, dpc_time, interrupt_time;
+    ULONG interrupt_count;
+};
+static_assert(sizeof(ProcessorRec) == 0x30, "SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION");
+constexpr int kSystemProcessorPerformanceInformation = 8;
 
 using NtQuery = LONG(NTAPI*)(ULONG, PVOID, ULONG, PULONG);
 
@@ -90,7 +104,89 @@ struct CpuSnap {
     std::unordered_map<uint32_t, uint64_t> mine;              // host tid -> kernel + user time
     std::unordered_map<uint64_t, uint64_t> procs;             // pid -> kernel + user time (other processes)
     std::unordered_map<uint64_t, std::wstring> names;         // pid -> image name
+    std::vector<ProcessorRec> processors;
 };
+
+// What the processors of the starved thread's preferred core did meanwhile: time in a DPC or an interrupt is a driver's, and no thread can
+// take the processor back from it.
+std::string core_use(uint64_t core, const CpuSnap& a, const CpuSnap& b) {
+    std::string s;
+    char buf[160];
+    for (size_t p = 0; p < 64 && p < a.processors.size() && p < b.processors.size(); p++) {
+        if (!(core >> p & 1)) continue;
+        const ProcessorRec &x = a.processors[p], &y = b.processors[p];
+        auto ms = [](const LARGE_INTEGER& u, const LARGE_INTEGER& v) { return static_cast<double>(v.QuadPart - u.QuadPart) / 10000.0; };
+        std::snprintf(buf, sizeof buf, "%sprocessor %zu: idle %.0f, programs %.0f, kernel %.0f, of that DPC %.0f and interrupts %.0f", s.empty() ? "" : "; ", p,
+                      ms(x.idle_time, y.idle_time), ms(x.user_time, y.user_time), ms(x.kernel_time, y.kernel_time) - ms(x.idle_time, y.idle_time),
+                      ms(x.dpc_time, y.dpc_time), ms(x.interrupt_time, y.interrupt_time));
+        s += buf;
+    }
+    return s;
+}
+
+// One poll: the CPU times of everything, and this process's own thread records (inside `buf`, valid until its next use).
+bool take_snap(NtQuery nt_query, std::vector<uint8_t>& buf, uint32_t pid, CpuSnap& snap, const ThreadRec*& mine, ULONG& nthreads) {
+    ULONG need = 0;
+    const LONG st = nt_query(kSystemProcessInformation, buf.data(), static_cast<ULONG>(buf.size()), &need);
+    if (st < 0) {
+        if (need > buf.size()) buf.resize(need + (need >> 3));
+        return false;
+    }
+    mine = nullptr;
+    nthreads = 0;
+    for (size_t off = 0;;) {
+        const ProcRec* p = reinterpret_cast<const ProcRec*>(buf.data() + off);
+        // UniqueProcessId sits at offset 0x50 of SYSTEM_PROCESS_INFORMATION on x64; UserTime 0x28, KernelTime 0x30, ImageName 0x38 (buffer at 0x40)
+        const uint8_t* rec = buf.data() + off;
+        const uint64_t ppid = *reinterpret_cast<const uint64_t*>(rec + 0x50);
+        if (ppid == pid) {
+            mine = reinterpret_cast<const ThreadRec*>(rec + sizeof(ProcRec));
+            nthreads = p->number_of_threads;
+        } else {
+            snap.procs[ppid] = *reinterpret_cast<const uint64_t*>(rec + 0x28) + *reinterpret_cast<const uint64_t*>(rec + 0x30);
+            const USHORT len = *reinterpret_cast<const USHORT*>(rec + 0x38);
+            const wchar_t* nm = *reinterpret_cast<const wchar_t* const*>(rec + 0x40);
+            if (nm && len) snap.names[ppid].assign(nm, len / sizeof(wchar_t));
+        }
+        if (!p->next_entry_offset) break;
+        off += p->next_entry_offset;
+    }
+    if (!mine) return false;
+    for (ULONG i = 0; i < nthreads; i++)
+        snap.mine[static_cast<uint32_t>(reinterpret_cast<uintptr_t>(mine[i].unique_thread))] =
+            static_cast<uint64_t>(mine[i].kernel_time.QuadPart) + static_cast<uint64_t>(mine[i].user_time.QuadPart);
+    return true;
+}
+
+void take_processors(NtQuery nt_query, std::vector<ProcessorRec>& out) {
+    out.resize(64);
+    ULONG got = 0;
+    if (nt_query(kSystemProcessorPerformanceInformation, out.data(), static_cast<ULONG>(out.size() * sizeof(ProcessorRec)), &got) < 0) got = 0;
+    out.resize(got / sizeof(ProcessorRec));
+}
+
+// The three other processes with the most CPU time between two polls ("System 118, chrome.exe 12").
+std::string busiest_processes(const CpuSnap& a, const CpuSnap& b) {
+    std::vector<std::pair<uint64_t, uint64_t>> procs;
+    for (const auto& [pid, v] : b.procs) {
+        auto it = a.procs.find(pid);
+        if (it == a.procs.end() || it->second > v) continue;
+        if (v - it->second) procs.emplace_back(v - it->second, pid);
+    }
+    std::sort(procs.begin(), procs.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
+    std::string other;
+    char buf[160];
+    for (size_t i = 0; i < procs.size() && i < 3; i++) {
+        std::string n;
+        auto it = b.names.find(procs[i].second);
+        if (it != b.names.end())
+            for (wchar_t c : it->second) n += c < 128 ? static_cast<char>(c) : '?';
+        if (n.empty()) n = procs[i].second == 0 ? "idle" : "pid " + std::to_string(procs[i].second);
+        std::snprintf(buf, sizeof buf, "%s%s %.0f", other.empty() ? "" : ", ", n.c_str(), static_cast<double>(procs[i].first) / 10000.0);
+        other += buf;
+    }
+    return other.empty() ? "none" : other;
+}
 
 const char* band_name(int host_prio) {
     switch (host_prio) {
@@ -117,7 +213,7 @@ std::string placement(const KThread& t) {
     return buf;
 }
 
-void log_starvation(const KThread& t, const std::string& where, int ready_ms, const CpuSnap& a, const CpuSnap& b, uint64_t boost_no) {
+void log_starvation(const KThread& t, const std::string& where, uint64_t core, int ready_ms, const CpuSnap& a, const CpuSnap& b, uint64_t boost_no) {
     std::unordered_map<uint32_t, std::string> names;
     for (const ThreadRecord& r : diag_threads()) names[r.host_tid] = r.name;
     std::vector<std::pair<uint64_t, uint32_t>> mine;
@@ -127,14 +223,7 @@ void log_starvation(const KThread& t, const std::string& where, int ready_ms, co
         if (d) mine.emplace_back(d, tid);
     }
     std::sort(mine.begin(), mine.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
-    std::vector<std::pair<uint64_t, uint64_t>> procs;
-    for (const auto& [pid, v] : b.procs) {
-        auto it = a.procs.find(pid);
-        if (it == a.procs.end() || it->second > v) continue;
-        if (v - it->second) procs.emplace_back(v - it->second, pid);
-    }
-    std::sort(procs.begin(), procs.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
-    std::string busy, other;
+    std::string busy;
     char buf[160];
     for (size_t i = 0; i < mine.size() && i < 5; i++) {
         auto it = names.find(mine[i].second);
@@ -142,19 +231,11 @@ void log_starvation(const KThread& t, const std::string& where, int ready_ms, co
         std::snprintf(buf, sizeof buf, "%s%s %.0f", busy.empty() ? "" : ", ", n.c_str(), static_cast<double>(mine[i].first) / 10000.0);
         busy += buf;
     }
-    for (size_t i = 0; i < procs.size() && i < 3; i++) {
-        std::string n;
-        auto it = b.names.find(procs[i].second);
-        if (it != b.names.end())
-            for (wchar_t c : it->second) n += c < 128 ? static_cast<char>(c) : '?';
-        if (n.empty()) n = procs[i].second == 0 ? "idle" : "pid " + std::to_string(procs[i].second);
-        std::snprintf(buf, sizeof buf, "%s%s %.0f", other.empty() ? "" : ", ", n.c_str(), static_cast<double>(procs[i].first) / 10000.0);
-        other += buf;
-    }
     NXLOG_W("sched", "starved: %s (console cores 0x%llx, band %s; %s) was ready for %d ms without running: boosted for %d ms (boost %llu). CPU ms in that window: "
-            "busiest threads of this process: %s; busiest other processes: %s",
+            "busiest threads of this process: %s; busiest other processes: %s; its core: %s",
             t.name.c_str(), static_cast<unsigned long long>(t.core_mask), band_name(sched_host_priority(t.prio)), where.c_str(), ready_ms, kBoostMs,
-            static_cast<unsigned long long>(boost_no), busy.empty() ? "none" : busy.c_str(), other.empty() ? "none" : other.c_str());
+            static_cast<unsigned long long>(boost_no), busy.empty() ? "none" : busy.c_str(), busiest_processes(a, b).c_str(),
+            core_use(core, a, b).c_str());
 }
 
 void loop(Guard* g, int poll_ms, int need_polls) {
@@ -174,36 +255,11 @@ void loop(Guard* g, int poll_ms, int need_polls) {
             std::unique_lock<std::mutex> lk(g->m);
             if (g->cv.wait_for(lk, std::chrono::milliseconds(poll_ms), [g] { return g->stop; })) return;
         }
-        ULONG need = 0;
-        LONG st = nt_query(kSystemProcessInformation, buf.data(), static_cast<ULONG>(buf.size()), &need);
-        if (st < 0) {
-            if (need > buf.size()) buf.resize(need + (need >> 3));
-            continue;
-        }
         const ThreadRec* mine = nullptr;
         ULONG nthreads = 0;
         CpuSnap snap;
-        for (size_t off = 0;;) {
-            const ProcRec* p = reinterpret_cast<const ProcRec*>(buf.data() + off);
-            // UniqueProcessId sits at offset 0x50 of SYSTEM_PROCESS_INFORMATION on x64; UserTime 0x28, KernelTime 0x30, ImageName 0x38 (buffer at 0x40)
-            const uint8_t* rec = buf.data() + off;
-            const uint64_t ppid = *reinterpret_cast<const uint64_t*>(rec + 0x50);
-            if (ppid == pid) {
-                mine = reinterpret_cast<const ThreadRec*>(rec + sizeof(ProcRec));
-                nthreads = p->number_of_threads;
-            } else {
-                snap.procs[ppid] = *reinterpret_cast<const uint64_t*>(rec + 0x28) + *reinterpret_cast<const uint64_t*>(rec + 0x30);
-                const USHORT len = *reinterpret_cast<const USHORT*>(rec + 0x38);
-                const wchar_t* nm = *reinterpret_cast<const wchar_t* const*>(rec + 0x40);
-                if (nm && len) snap.names[ppid].assign(nm, len / sizeof(wchar_t));
-            }
-            if (!p->next_entry_offset) break;
-            off += p->next_entry_offset;
-        }
-        if (!mine) continue;
-        for (ULONG i = 0; i < nthreads; i++)
-            snap.mine[static_cast<uint32_t>(reinterpret_cast<uintptr_t>(mine[i].unique_thread))] =
-                static_cast<uint64_t>(mine[i].kernel_time.QuadPart) + static_cast<uint64_t>(mine[i].user_time.QuadPart);
+        if (!take_snap(nt_query, buf, pid, snap, mine, nthreads)) continue;
+        take_processors(nt_query, snap.processors);
         hist.push_back(std::move(snap));
         while (hist.size() > static_cast<size_t>(need_polls)) hist.pop_front();
         std::unordered_map<uint32_t, const ThreadRec*> by_tid;
@@ -232,9 +288,14 @@ void loop(Guard* g, int poll_ms, int need_polls) {
             } else if (s.ready_polls >= need_polls) {
                 const std::string where = placement(*t);
                 const SchedInfo si = sched_info();
-                if (si.active && si.pool) {                     // strict: any idle processor of the pool; soft: already the pool
-                    SetThreadAffinityMask(h, static_cast<DWORD_PTR>(si.pool));
-                    t->host_affinity.store(si.pool, std::memory_order_relaxed);
+                PROCESSOR_NUMBER pn{};
+                const uint64_t core = GetThreadIdealProcessorEx(h, &pn) && pn.Group == 0 ? phys_core_of(pn.Number) : 0;
+                if (si.active && si.pool) {
+                    // The pool without the core it waits for: a thread Windows has already assigned to a processor stays there until
+                    // that processor lets go, however long a driver holds it, unless its affinity no longer has it.
+                    const uint64_t away = (si.pool & ~core) ? (si.pool & ~core) : si.pool;
+                    SetThreadAffinityMask(h, static_cast<DWORD_PTR>(away));
+                    t->host_affinity.store(away, std::memory_order_relaxed);
                 }
                 SetThreadPriority(h, THREAD_PRIORITY_TIME_CRITICAL);
                 t->aged = true;                                 // its yields keep the processor while it is aged
@@ -246,7 +307,7 @@ void loop(Guard* g, int poll_ms, int need_polls) {
                     last_line = now;
                     if (quiet) NXLOG_W("sched", "(%llu more starvation boosts since the last line)", static_cast<unsigned long long>(quiet));
                     quiet = 0;
-                    log_starvation(*t, where, (s.ready_polls - 1) * poll_ms, hist.front(), hist.back(), n);
+                    log_starvation(*t, where, core, (s.ready_polls - 1) * poll_ms, hist.front(), hist.back(), n);
                 } else {
                     ++quiet;
                 }
@@ -255,7 +316,164 @@ void loop(Guard* g, int poll_ms, int need_polls) {
     }
 }
 
+// ---- the core watch -----------------------------------------------------------------------------------------------------------------------
+constexpr int kThreadSystemThreadInformation = 40;   // NtQueryInformationThread: one ThreadRec
+constexpr int kWatchPollMs = 4;
+constexpr int kAwayMinMs = 100;                      // away at least this long, then back once the core has been mostly idle for kCalmMs
+constexpr int kCalmMs = 50;
+
+struct Watched {
+    HANDLE h = nullptr;            // its own handle: keeps the thread id from being used again
+    uint32_t tid = 0;
+    uint64_t own = 0, pool = 0;
+    std::string name;
+    ULONG switches = 0;
+    int ready_polls = 0;
+    bool away = false;
+    uint64_t away_mask = 0;
+    ULONGLONG since = 0, calm_from = 0;
+    std::vector<ProcessorRec> calm;   // the processors' times at calm_from
+    CpuSnap before;                   // taken when it left, empty: this one is not logged
+};
+
+struct Watch {
+    std::mutex m;                  // guards `list` and everything in it
+    std::vector<Watched> list;
+    std::condition_variable cv;
+    std::thread th;
+    bool stop = false;
+    std::atomic<uint64_t> escapes{0};
+};
+
+Watch& watch() {
+    static Watch* w = new Watch;     // never destroyed, as guard()
+    return *w;
+}
+
+void watch_loop(Watch* w) {
+    log_set_thread_name("core-watch");
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    const HMODULE ntdll = GetModuleHandleA("ntdll.dll");
+    const auto nt_query = reinterpret_cast<NtQuery>(GetProcAddress(ntdll, "NtQuerySystemInformation"));
+    using NtQueryThread = LONG(NTAPI*)(HANDLE, ULONG, PVOID, ULONG, PULONG);
+    const auto nt_thread = reinterpret_cast<NtQueryThread>(GetProcAddress(ntdll, "NtQueryInformationThread"));
+    if (!nt_query || !nt_thread) return;
+    std::vector<uint8_t> buf(1 << 20);
+    const uint32_t pid = GetCurrentProcessId();
+    ULONGLONG last_line = 0;
+    int lines = 0;                 // a line a second at most, after 60 of them one a minute
+    const ThreadRec* recs = nullptr;
+    ULONG nrecs = 0;
+    std::unique_lock<std::mutex> lk(w->m);
+    for (;;) {
+        if (w->cv.wait_for(lk, std::chrono::milliseconds(kWatchPollMs), [w] { return w->stop; })) return;
+        const ULONGLONG now = GetTickCount64();
+        for (size_t i = 0; i < w->list.size();) {
+            Watched& t = w->list[i];
+            ThreadRec r{};
+            if (nt_thread(t.h, kThreadSystemThreadInformation, &r, sizeof r, nullptr) < 0 || WaitForSingleObject(t.h, 0) == WAIT_OBJECT_0) {
+                CloseHandle(t.h);     // it ended
+                w->list.erase(w->list.begin() + static_cast<std::ptrdiff_t>(i));
+                continue;
+            }
+            ++i;
+            if (!t.away) {
+                const bool ready = r.thread_state == kStateReady || r.thread_state == kStateStandby || r.thread_state == kStateDeferredReady;
+                t.ready_polls = !ready ? 0 : r.context_switches == t.switches ? t.ready_polls + 1 : 1;
+                t.switches = r.context_switches;
+                if (t.ready_polls < 2) continue;
+                uint64_t others = 0;
+                for (const Watched& o : w->list) others |= o.own;
+                t.away_mask = (t.pool & ~others) ? (t.pool & ~others) : (t.pool & ~t.own);
+                if (!t.away_mask) continue;
+                SetThreadAffinityMask(t.h, static_cast<DWORD_PTR>(t.away_mask));
+                t.away = true;
+                t.ready_polls = 0;
+                t.since = t.calm_from = now;
+                take_processors(nt_query, t.calm);
+                ++w->escapes;
+                t.before = CpuSnap{};
+                if (now - last_line >= (lines < 60 ? 1000u : 60000u) && take_snap(nt_query, buf, pid, t.before, recs, nrecs)) t.before.processors = t.calm;
+                continue;
+            }
+            if (now - t.calm_from < static_cast<ULONGLONG>(kCalmMs)) continue;
+            std::vector<ProcessorRec> p;
+            take_processors(nt_query, p);
+            double idle = 0;
+            int n = 0;
+            for (size_t c = 0; c < 64 && c < p.size() && c < t.calm.size(); c++)
+                if (t.own >> c & 1) idle += static_cast<double>(p[c].idle_time.QuadPart - t.calm[c].idle_time.QuadPart) / 10000.0, n++;
+            const bool calm = n && idle >= 0.6 * n * static_cast<double>(now - t.calm_from);
+            t.calm = p;
+            t.calm_from = now;
+            if (!calm || now - t.since < static_cast<ULONGLONG>(kAwayMinMs)) continue;
+            SetThreadAffinityMask(t.h, static_cast<DWORD_PTR>(t.own));
+            t.away = false;
+            if (t.before.processors.empty()) continue;
+            CpuSnap after;
+            if (!take_snap(nt_query, buf, pid, after, recs, nrecs)) continue;
+            after.processors = std::move(p);
+            last_line = now;
+            ++lines;
+            NXLOG_W("sched", "%s waited for its own core, which something else held: it ran on the other cores for %llu ms (%llu times so far). CPU ms meanwhile: %s; "
+                    "busiest other processes: %s", t.name.c_str(), static_cast<unsigned long long>(now - t.since), static_cast<unsigned long long>(w->escapes.load()),
+                    core_use(t.own, t.before, after).c_str(), busiest_processes(t.before, after).c_str());
+        }
+    }
+}
+
+void watch_stop() {
+    Watch& w = watch();
+    {
+        std::lock_guard<std::mutex> lk(w.m);
+        if (!w.th.joinable()) return;
+        w.stop = true;
+    }
+    w.cv.notify_all();
+    w.th.join();
+    for (Watched& t : w.list) CloseHandle(t.h);
+    w.list.clear();
+}
+
 }  // namespace
+
+uint64_t core_watch_mask(uint32_t host_tid, uint64_t own, uint64_t pool, const std::string& name) {
+    static const bool on = config_get_bool("sched", "core_escape", true);
+    if (!on || !own || !(pool & ~own)) return own;
+    Watch& w = watch();
+    std::lock_guard<std::mutex> lk(w.m);
+    for (const Watched& t : w.list)
+        if (t.tid == host_tid) return t.away ? t.away_mask : t.own;
+    Watched t;
+    t.h = OpenThread(THREAD_SET_INFORMATION | THREAD_QUERY_INFORMATION | SYNCHRONIZE, FALSE, host_tid);
+    if (!t.h) return own;
+    t.tid = host_tid;
+    t.own = own;
+    t.pool = pool;
+    t.name = name;
+    w.list.push_back(std::move(t));
+    if (!w.th.joinable()) {
+        w.stop = false;
+        w.th = std::thread(watch_loop, &w);
+    }
+    uint64_t others = 0;                       // the watch itself stays off the cores it watches
+    for (const Watched& o : w.list) others |= o.own;
+    if (pool & ~others) SetThreadAffinityMask(w.th.native_handle(), static_cast<DWORD_PTR>(pool & ~others));
+    return own;
+}
+
+void core_watch_drop(uint32_t host_tid) {
+    Watch& w = watch();
+    std::lock_guard<std::mutex> lk(w.m);
+    for (size_t i = 0; i < w.list.size(); i++)
+        if (w.list[i].tid == host_tid) {
+            CloseHandle(w.list[i].h);
+            w.list.erase(w.list.begin() + static_cast<std::ptrdiff_t>(i));
+            return;
+        }
+}
+
+uint64_t core_escapes() { return watch().escapes.load(); }
 
 void starvation_guard_start() {
     if (!config_get_bool("sched", "starvation_guard", true)) {
@@ -278,6 +496,7 @@ void starvation_guard_start() {
 }
 
 void starvation_guard_stop() {
+    watch_stop();
     Guard& g = guard();
     {
         std::lock_guard<std::mutex> lk(g.m);
@@ -295,6 +514,7 @@ namespace {
 const bool g_gauge_boosts_registered = [] {
     nxrt::gauge_register("kernel.starvation_boosts", [] { return static_cast<int64_t>(starvation_boosts()); });
     nxrt::hitch_add_counter("starvation_boosts", []() -> uint64_t { return starvation_boosts(); });   // the hitch line: a slow frame that ended with a boost
+    nxrt::hitch_add_counter("core_escapes", []() -> uint64_t { return core_escapes(); });
     return true;
 }();
 }  // namespace

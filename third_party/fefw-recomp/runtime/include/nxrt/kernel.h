@@ -158,6 +158,7 @@ struct SchedInfo {
     uint64_t render_core = 0;            // [sched] render_place = spare: the physical core kept for the render thread alone (not in `pool`); 0: none
 };
 SchedInfo sched_info();                  // initialises on first use
+bool sched_decided();                    // sched_info() has been asked for: the placement is fixed (does not initialise)
 int sched_host_priority(int hos_prio);   // THREAD_PRIORITY_* for a HOS priority under the model (nn::os prio = hos - 28)
 // Which console core the calling thread is on right now: the core of its host processor (strict), or its ideal core (soft, or off-model processor).
 int sched_current_core();

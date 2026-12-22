@@ -12,6 +12,7 @@
 #include <thread>
 #include <vector>
 
+#include "../src/kernel/kernel_internal.h"
 #include "nxrt/abi.h"
 #include "nxrt/config.h"
 #include "nxrt/dispatch.h"
@@ -102,4 +103,64 @@ NXTEST(boosts_a_lowest_band_thread_that_other_programs_starve) {
     CHECK_MSG(without < 500, "the hogs did not starve the thread: the test setup does not show the problem");
     CHECK_MSG(boosts > 0, "the guard never boosted the starved thread");
     CHECK_MSG(with >= 800, "the starved thread got under 800 ms of CPU in 4 s with the guard: it does not keep the thread moving");
+}
+
+// The core watch: a thread whose only affinity is a physical core of its own goes on running while something else holds that core, and
+// is back on it afterwards.
+NXTEST(core_watch_moves_a_thread_off_a_core_that_is_taken) {
+    begin();
+    DWORD_PTR pool = 0, sys = 0;
+    REQUIRE(GetProcessAffinityMask(GetCurrentProcess(), &pool, &sys));
+    int last = -1;
+    for (int i = 0; i < 64; i++)
+        if (pool >> i & 1) last = i;
+    const uint64_t own = k::phys_core_of(last) & pool;
+    if (!own || !(pool & ~own)) {
+        nxtest::skip("needs two physical cores");
+        return;
+    }
+    std::atomic<bool> stop{false};
+    std::atomic<int64_t> worst{0};
+    std::atomic<DWORD> tid{0};
+    std::thread worker([&] {
+        tid = GetCurrentThreadId();
+        LARGE_INTEGER a, b;
+        QueryPerformanceCounter(&a);
+        while (!stop.load(std::memory_order_relaxed)) {
+            QueryPerformanceCounter(&b);
+            if (b.QuadPart - a.QuadPart > worst.load(std::memory_order_relaxed)) worst = b.QuadPart - a.QuadPart;
+            a = b;
+        }
+    });
+    while (!tid.load()) Sleep(1);
+    HANDLE h = static_cast<HANDLE>(worker.native_handle());
+    const uint64_t before = k::core_escapes();
+    SetThreadAffinityMask(h, static_cast<DWORD_PTR>(k::core_watch_mask(tid, own, pool, "worker")));
+    Sleep(200);
+    worst = 0;
+    std::vector<std::thread> hogs;
+    for (int i = 0; i < 64; i++)
+        if (own >> i & 1)
+            hogs.emplace_back([i] {
+                SetThreadAffinityMask(GetCurrentThread(), DWORD_PTR(1) << i);
+                SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+                const ULONGLONG end = GetTickCount64() + 400;
+                while (GetTickCount64() < end) YieldProcessor();
+            });
+    for (auto& t : hogs) t.join();
+    LARGE_INTEGER f;
+    QueryPerformanceFrequency(&f);
+    const double worst_ms = 1000.0 * static_cast<double>(worst.load()) / static_cast<double>(f.QuadPart);
+    const uint64_t escapes = k::core_escapes() - before;
+    Sleep(600);
+    GROUP_AFFINITY ga{};
+    GetThreadGroupAffinity(h, &ga);
+    stop = true;
+    worker.join();
+    k::core_watch_drop(tid);
+    k::starvation_guard_stop();
+    std::printf("    longest stop %.1f ms while the core was held for 400 ms (%llu escapes)\n", worst_ms, static_cast<unsigned long long>(escapes));
+    CHECK_MSG(escapes > 0, "the thread never left its core");
+    CHECK_MSG(worst_ms < 200.0, "the thread stood still while its core was held");
+    CHECK_MSG(ga.Mask == own, "the thread is not back on its own core");
 }

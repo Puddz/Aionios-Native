@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include "kernel_internal.h"
 #include "nxrt/config.h"
 #include "nxrt/game.h"
 #include "nxrt/kernel.h"
@@ -310,6 +311,11 @@ SchedInfo sched_info() {
     return g_info;
 }
 
+bool sched_decided() {
+    std::lock_guard<std::mutex> lk(g_lock);
+    return g_done;
+}
+
 void sched_reset_for_tests() {
     std::lock_guard<std::mutex> lk(g_lock);
     g_done = false;
@@ -408,7 +414,9 @@ void sched_apply(KThread& t) {
                     logged = true;
                     NXLOG_I("sched", "solo_core = %d: physical core %llx is kept for the threads of console core %d", solo, (unsigned long long)phys, solo);
                 }
-                const uint64_t mine = c % si.cores == solo ? phys : (si.pool & ~phys);
+                const bool its_own = c % si.cores == solo;
+                if (!its_own) core_watch_drop(t.host_tid);
+                const uint64_t mine = its_own ? core_watch_mask(t.host_tid, phys, si.pool, t.name) : (si.pool & ~phys);
                 if (mine) m = static_cast<DWORD_PTR>(mine);
             }
         }

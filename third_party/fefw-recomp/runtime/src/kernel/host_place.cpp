@@ -16,8 +16,9 @@
 //                  for it (sched.cpp, reserve_render_core: SMT CPUs), that core alone;
 //   <hex mask>     affinity = that mask (ideal = its lowest processor).
 // [sched] place_log = 1 logs every registered host thread's ideal processor once the game runs (diagnostic).
-// A placer thread looks for the named threads in the diag registry every 2 s for the first 120 s (the render thread starts with the
-// first NVN device), applies the setting once to each, and exits.
+// A placer thread waits for the console core model to be decided (the game's main thread asks for it once the title's boot code has set its
+// defaults), then looks for the named threads in the diag registry every 2 s for 120 s, applies the setting once to each, and exits. It must
+// not ask first: with a window the start takes longer than 2 s, and the placer then fixed the model without the title's render_place.
 #include <windows.h>
 
 #include <cctype>
@@ -33,7 +34,6 @@
 #include "nxrt/log.h"
 
 namespace nxrt::kernel {
-namespace {
 
 // The physical-core mask (all SMT siblings) holding processor `p` of group 0; just that bit when the call fails.
 uint64_t phys_core_of(int p) {
@@ -52,6 +52,8 @@ uint64_t phys_core_of(int p) {
     }
     return 1ull << p;
 }
+
+namespace {
 
 // The physical cores (all their hardware threads) of processor group 0 in the highest EfficiencyClass, inside the process affinity.
 uint64_t fast_cores() {
@@ -112,8 +114,8 @@ void place(const ThreadRecord& r, const std::string& how, const SchedInfo& si) {
             }
         }
     } else if (how == "spare" && si.render_core) {     // kept for it alone by the console core model (sched.cpp, reserve_render_core)
-        aff = si.render_core;
-        ideal = low_bit(aff);
+        aff = core_watch_mask(r.host_tid, si.render_core, si.pool | si.render_core, r.name);
+        ideal = low_bit(si.render_core);
         dedicated = true;
     } else if (how == "spare") {
         uint64_t spare = fast_cores();
@@ -158,6 +160,7 @@ std::string read_how() {
 void placer(bool log) {
     std::unordered_set<uint32_t> done;
     bool logged = false;
+    while (!sched_decided()) Sleep(250);
     for (int i = 0; i < 60; i++) {
         Sleep(2000);
         // read here and not at install time: a title's boot code sets its default after the kernel is up (xc3_boot.cpp)

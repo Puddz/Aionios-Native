@@ -26,6 +26,12 @@ namespace nxrt::kernel {
 void install_thread_diag();                       // [kernel] thread_log: nn::os thread creation / core queries logged (thread_diag.cpp)
 void thread_diag_note_created(uint32_t handle);   // svcCreateThread: the handle it made, for the nn::os::CreateThread log line
 void install_host_placement();                    // [sched] render_place / place_log (host_place.cpp)
+uint64_t phys_core_of(int p);                     // the processors of the physical core that holds processor p of group 0 (host_place.cpp)
+// A host thread whose only affinity is the physical core `own` (starvation_guard.cpp, the core watch): the affinity to give it now. Watched from
+// the first call on: while something else holds the core, the thread runs on the rest of `pool` ([sched] core_escape, default true).
+uint64_t core_watch_mask(uint32_t host_tid, uint64_t own, uint64_t pool, const std::string& name);
+void core_watch_drop(uint32_t host_tid);          // it has no core of its own any more
+uint64_t core_escapes();                          // how often a watched thread left its core so far
 // [kernel] occupancy (occupancy.cpp): which of the game's pools run while main is blocked. Hooks are no-ops unless it is on.
 extern bool g_occ_on;
 void occ_block(const KThread& t, int kind);      // g_k held, the thread is about to block (kind as block_on_wake)
