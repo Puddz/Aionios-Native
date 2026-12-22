@@ -11,7 +11,9 @@
 //   q = base.xy + base.scale * p,   a = base.xy + base.scale * anchor,   shown at a + place.xy + place.scale * (q - a).
 // All functions are safe from any thread.
 #pragma once
+#include <cstdint>
 #include <string>
+#include <vector>
 
 namespace nxrt::hud {
 
@@ -26,6 +28,7 @@ struct Part {
     float x, y, w, h;           // the box it fills at the game's own size and place, at its largest
     float ax, ay;               // the anchor: the point that stays put when the size changes
     bool system = false;        // neither of the field nor of a battle: it shows anywhere, and seldom (the subtitles). The editor draws a sample in it
+    bool menu = false;          // a piece of the menu page that is on the screen (set_menu_parts)
 };
 struct Place {
     float x = 0.0f, y = 0.0f;   // from where the part would stand without it
@@ -45,7 +48,7 @@ void set_base(int part, const Base& b);
 struct Root { float scale = 1.0f, x = 0.0f, y = 0.0f; bool hidden = false; float opacity = 1.0f; };
 Root root(int part);
 
-int count();
+int count();                                                 // the parts of set_parts, then the pieces of the menu page
 const Part& part(int i);
 Place place(int i);
 void set_place(int i, const Place& p);                       // size and opacity are kept in their ranges
@@ -55,8 +58,26 @@ Box box_at(int i, const Place& p);                           // the same with an
 Place keep_in_view(int i, Place p);                          // moved so that some of the box stays inside view(): kKeepInView units, or all of a smaller one
 inline constexpr float kKeepInView = 80.0f;
 
+// The game's menus. A page is made of far more pieces than could be listed by hand, so the game module works them out from what is on the
+// screen while the editor is open. Each piece stands for one or more groups of the game's own layouts, named by a path with '*' for a number
+// ("mnu102_cont01/mc_Status*"); the player's place is kept for every one of these paths, as a size and a move of the whole HUD's plane, so
+// that it holds whatever else is on the page the next time. The pieces are parts like any other to the editor, after the fixed ones.
+struct MenuPart {
+    std::vector<std::string> paths;
+    std::string zh, en;
+    Box box;                    // where the game itself puts it
+};
+void set_menu_parts(std::vector<MenuPart> parts);            // the game module; shown from the next edit_frame() on
+void set_menu(bool open);                                    // the game module: a menu page is on the screen
+bool menu();
+bool menu_changing();                                        // a menu place was changed in the last third of a second: no time to look at the page
+struct MenuRoot { std::string path; Root root; };
+uint64_t menu_roots(std::vector<MenuRoot>* out);             // what the player has changed (none while switched off), and a number that is new after each change
+bool menu_moved();                                           // is there any
+
 // The layout as text, "minimap -24 10 90, objective 0 0 100 50%, enemy_count 0 0 100 hidden": id, x, y, size in percent, then what applies of
-// "hidden" and the opacity (with a % sign; left out at 100). Parts that are the game's own are left out.
+// "hidden" and the opacity (with a % sign; left out at 100). Parts that are the game's own are left out. Menu pieces follow the parts, a line
+// for each path (told by the '/' in it): "mnu102_cont01/mc_LeftAll -200 0 100".
 // parse() takes unknown parts and broken entries for nothing, and puts parts the text does not name back to the game's place.
 std::string format();
 void parse(const std::string& text);

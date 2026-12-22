@@ -1007,8 +1007,8 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
                         "xc3", "arts_palette", "hud", kPal, kPalZh, kPalEn, 2);
         if (hud_edit_available()) {
             if (card_button("hud_edit", "编辑 HUD", "Edit HUD",
-                            "自由摆放 HUD：在游戏画面上拖动每个部分，调整大小与不透明度，或将其隐藏。支持鼠标、键盘与手柄。立即生效。",
-                            "Arrange the HUD yourself: drag each part around on top of the game, make it larger, smaller or see-through, or hide it. With the mouse, the keyboard or a controller. Applies at once.",
+                            "自由摆放 HUD：在游戏画面上拖动每个部分，调整大小与不透明度，或将其隐藏。要更改游戏菜单，请先打开对应的页面。支持鼠标、键盘与手柄。立即生效。",
+                            "Arrange the HUD yourself: drag each part around on top of the game, make it larger, smaller or see-through, or hide it. For the game's menus, open the page you want to change first. With the mouse, the keyboard or a controller. Applies at once.",
                             tr("打开", "Open")))
                 g_edit_hud = true;
             static constexpr const char* kOffOn[] = {"false", "true"};

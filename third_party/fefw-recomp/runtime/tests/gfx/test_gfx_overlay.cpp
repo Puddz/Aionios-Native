@@ -328,6 +328,40 @@ NXTEST(hud_editor_with_mouse_keyboard_and_pad) {
     press(SDL_SCANCODE_MINUS);
     CHECK_EQ(hud::format(), std::string("list 1 0 101, arts 0 -10 99"));
 
+    // The menu's pieces have a filter of their own, which is empty while no page is open. The selection follows its piece when the page changes.
+    pad(hid::kBtnY);
+    const std::string before = hud::format();
+    press(SDL_SCANCODE_RIGHT);
+    CHECK_EQ(hud::format(), before);
+    hud::set_menu_parts({{{"page/mc_A"}, "", "A", {0, 0, 200, 100}}, {{"page/mc_B"}, "", "B", {0, 300, 200, 100}}});
+    frames(3);
+    pad(hid::kBtnR);
+    press(SDL_SCANCODE_RIGHT);
+    CHECK_EQ(hud::format(), before + ", page/mc_B 1 0 100");
+    hud::set_menu_parts({{{"page/mc_B"}, "", "B", {0, 300, 200, 100}}, {{"page/mc_C"}, "", "C", {0, 500, 200, 100}}});
+    frames(3);
+    press(SDL_SCANCODE_RIGHT);
+    CHECK_EQ(hud::format(), before + ", page/mc_B 2 0 100");
+    pad(hid::kBtnX);
+    CHECK_EQ(hud::format(), before);
+    // Two panels edge to edge: the corner that sizes D, at its lower right, and E's at its upper right are 10 units (4 pixels) apart. Each is
+    // sized by its own, though E is the smaller one.
+    hud::set_menu_parts({{{"page/mc_D"}, "", "D", {0, 100, 300, 300}}, {{"page/mc_E"}, "", "E", {10, 410, 280, 300}}});
+    frames(3);
+    o.handle_event(motion(125, 166));   // left of the panel
+    frames(3);
+    button(true, 125, 166);
+    o.handle_event(motion(155, 181));
+    frames(3);
+    button(false, 155, 181);
+    std::printf("    sized: %s\n", hud::format().c_str());
+    CHECK(hud::format().find("page/mc_D") != std::string::npos && hud::format().find("page/mc_E") == std::string::npos);
+    CHECK(hud::place(4).scale > 1.05f);
+    pad(hid::kBtnX);
+    CHECK_EQ(hud::format(), before);
+    hud::set_menu_parts({});
+    frames(3);
+
     // The opacity: - and + on the pad, O and P, the wheel with Ctrl held; X puts it back with the rest. A part of neither group (the
     // subtitles) has a filter of its own and is drawn with a sample while it is selected.
     CHECK(hud::sample() == -1);

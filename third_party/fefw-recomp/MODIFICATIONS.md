@@ -785,3 +785,8 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   stood at the edge of the screen and the panels of its Characters page were too narrow with the HUD stretched. On a display taller than 16:9 a
   perspective layer is narrowed in its matrix and no longer with the viewport (`UiLayer`), which cut the main menu's list and party cards at
   both sides at 16:10.
+- 2026-12-22: the HUD editor also takes the panels of the game's menus (GitHub issue #12): `set_menu_parts`, `menu_roots` and what goes with them in
+  runtime/include/nxrt/hud_parts.h and runtime/src/gfx/hud_parts.cpp, a filter "Menu" in runtime/src/gfx/play/play_hud_edit.cpp, where of two
+  corners in reach of the mouse the nearer one is taken now, and `ui_tilted_shown` in runtime/include/nxrt/gfx_tuning.h (the battle palette's
+  own size and place apply only while it is on the screen). Text of a card in play/play_ui.cpp. New tests in
+  runtime/tests/gfx/test_hud_parts.cpp and test_gfx_overlay.cpp. Regenerated runtime/docs/CONFIG.md.

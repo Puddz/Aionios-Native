@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <string>
+#include <vector>
 
 #include "nxrt/gfx_tuning.h"
 #include "nxrt/hud_parts.h"
@@ -129,6 +130,63 @@ NXTEST(load_leaves_an_unchanged_text_alone) {
     hud::set_place(1, {44.0f, 0.0f, 1.0f, false});       // never saved: the saved text wins
     hud::load(t);
     CHECK(hud::place(1).x == 33.0f);
+}
+
+// The pieces of a menu page (set_menu_parts): numbered after the parts, their places kept by path.
+NXTEST(menu_pieces_come_after_the_parts) {
+    start();
+    hud::set_menu_parts({{{"page/mc_List"}, "", "List", {100, 200, 400, 600}}, {{"page/mc_Card*", "page/mc_Back*"}, "", "Cards", {1400, 700, 500, 300}}});
+    CHECK_EQ(hud::count(), 4);        // not before the editor's next frame
+    hud::edit_frame();
+    REQUIRE(hud::count() == 6);
+    CHECK(hud::part(4).menu && !hud::part(4).field && std::string(hud::part(5).id) == "page/mc_Card*");
+    hud::set_place(5, {-100.0f, 20.0f, 0.5f, false});   // at the lower right, so it shrinks towards that corner
+    const hud::Box b = hud::box(5);
+    CHECK(near(b.x + b.w, 1800.0f) && near(b.y + b.h, 1020.0f) && near(b.w, 250.0f));
+    CHECK(near(hud::place(5).x, -100.0f) && near(hud::place(5).y, 20.0f));
+    CHECK(hud::menu_changing() && hud::menu_moved());
+
+    // The game module gets the place for every path, as a move of the whole HUD: (x, y) + scale * p for a point p of it.
+    std::vector<hud::MenuRoot> roots;
+    hud::menu_roots(&roots);
+    REQUIRE(roots.size() == 2);
+    for (const hud::MenuRoot& r : roots)
+        CHECK(near(r.root.scale, 0.5f) && near(r.root.x + 0.5f * 1900.0f, 1800.0f) && near(r.root.y + 0.5f * 1000.0f, 1020.0f));
+
+    // The same page again changes nothing; another one leaves the places of this one alone.
+    hud::set_menu_parts({{{"other/"}, "", "Other", {0, 0, 300, 100}}});
+    hud::edit_frame();
+    CHECK_EQ(hud::count(), 5);
+    CHECK(hud::place(4).own() && hud::part(5).id[0] == 0);
+    CHECK_EQ(hud::menu_roots(&roots), hud::menu_roots(nullptr));
+    CHECK_EQ(roots.size(), size_t{2});
+    hud::reset();
+    CHECK(!hud::menu_moved());
+}
+
+NXTEST(menu_places_in_the_text) {
+    start();
+    const std::string t = "map 5 0 100, other/ 0 -20 100 50%, page/mc_Card* 850 520 50, page/mc_List/mc_Row* -30 0 100 hidden";
+    hud::parse(t);
+    CHECK_EQ(hud::format(), t);       // without the page on the screen
+    std::vector<hud::MenuRoot> roots;
+    const uint64_t before = hud::menu_roots(&roots);
+    REQUIRE(roots.size() == 3);
+    CHECK(roots[0].path == "other/" && near(roots[0].root.opacity, 0.5f) && roots[2].root.hidden);
+    hud::set_enabled(false);
+    CHECK(!hud::menu_moved() && hud::menu_roots(&roots) != before && roots.empty());
+    hud::set_enabled(true);
+    CHECK(hud::menu_roots(&roots) != before && roots.size() == 3);
+
+    // A piece put back to the game's place leaves the text.
+    hud::set_menu_parts({{{"page/mc_Card*"}, "", "Cards", {1400, 700, 500, 300}}});
+    hud::edit_frame();
+    REQUIRE(hud::count() == 5);
+    CHECK(near(hud::place(4).scale, 0.5f) && near(hud::place(4).x, -100.0f) && near(hud::place(4).y, 20.0f));
+    hud::set_place(4, {});
+    CHECK_EQ(hud::format(), std::string("map 5 0 100, other/ 0 -20 100 50%, page/mc_List/mc_Row* -30 0 100 hidden"));
+    hud::parse("page/ 0 0 100, /x 1, page/mc_A nan 0 100");
+    CHECK(hud::format().empty());
 }
 
 NXTEST(some_of_a_part_stays_in_view) {

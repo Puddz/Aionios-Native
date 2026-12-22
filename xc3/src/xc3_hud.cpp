@@ -3,16 +3,15 @@
 // combat_ui_left, combat_ui_right, field_ui_left, field_ui_right) and on top of them the layout made in the HUD editor of the F1 menu
 // ([xc3] hud_custom, hud_layout; nxrt/hud_parts.h has the geometry, gfx/play/play_hud_edit.cpp the editor).
 //
-// Every screen of the HUD is a layout of the game's own UI library, 1920 x 1080, named by its resource file ("menu/image/mnu402_cont01").
-// Its root node takes a position, a scale and a colour (its alpha fades the whole screen, on top of the game's own fading), which nothing
-// else in the game sets for these and which stay until they are set again. The
+// Every screen of the HUD is a layout of the game's own UI library (xc3_ui_nodes.h). Its root node takes a position, a scale and a colour (its
+// alpha fades the whole screen, on top of the game's own fading), which nothing else in the game sets for these. The
 // library hands every new layout to one function and every layout goes through one destructor, both called through a pointer, so both are
 // wrapped in the function table and no lifter site is needed: that gives the list of the layouts that are alive, by name.
 //
 // The Arts palette and the Tactics side are one layout on a perspective layer, so they are placed draw by draw in the replay
 // (ui_place_piece in nvn_replay.cpp), each side for itself; for them only the numbers go to gfx::tuning() here.
 //
-// Left alone on purpose: what stands over the world (the "!" marker, names, damage numbers) and the menus.
+// The game's menus are done in xc3_hud_menus.cpp. Left alone on purpose: what stands over the world (the "!" marker, names, damage numbers).
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -28,19 +27,16 @@
 #include "nxrt/hud_parts.h"
 #include "nxrt/log.h"
 #include "nxrt/memory.h"
+#include "xc3_ui_nodes.h"
 
 namespace nxrt::media { bool media_film_active(); }   // video_codec.cpp: a film is playing
 
 namespace {
 namespace hud = nxrt::hud;
 constexpr const char* kTag = "xc3";
-constexpr uint64_t kSetPosition = 0x7101150760ull;    // (node, s0 x, s1 y): moves a node from its place in the layout
-constexpr uint64_t kSetScale    = 0x7101150860ull;    // (node, s0 x, s1 y): 1 is the layout's own size
-constexpr uint64_t kSetColour   = 0x7101150940ull;    // (node, x1 four floats: red, green, blue, alpha): times the colours of everything under it
+using namespace xc3ui;
 constexpr uint64_t kLayoutMade  = 0x7100f85580ull;    // (factory, x1 layout): keeps a new layout; called twice for each
 constexpr uint64_t kLayoutGone  = 0x7100f77c30ull;    // the layout's deleting destructor
-constexpr uint64_t kLayoutClass = 0x7101aaa698ull;    // its vtable
-constexpr uint64_t kResourceAt = 0x30, kRootAt = 0x38, kNameAt = 0x2c, kFlagsAt = 0x108, kUserTransformAt = 0x140, kPositionAt = 0x10, kScaleAt = 0x1c, kColourAt = 0x30;
 
 // The parts, in the order the editor walks them. The boxes were measured in pictures at 16:9, each at its largest (seven in the party, both
 // sets of Arts, a two-line place name).
@@ -68,18 +64,10 @@ constexpr Screen kScreens[] = {
     {"mnu417_cont01", kArtsScreen},
 };
 
-struct Live {
-    uint64_t layout = 0;
-    int part = 0;
-    uint64_t changed = 0;   // its root node, once it has been given a size or a place other than the game's own
-};
 std::mutex g_mu;            // layouts are made on the game's loading threads too
 std::vector<Live> g_live;
-uint64_t g_base = 0;
 nxrt::GuestFn g_made = nullptr, g_gone = nullptr, g_window_bounds = nullptr;
 std::atomic<bool> g_moved{false};   // some part stands elsewhere than the game puts it
-
-template <class T> T& at(uint64_t a) { return *reinterpret_cast<T*>(static_cast<uintptr_t>(a)); }
 
 void made(Ctx* c) {
     const uint64_t layout = c->x[1];
@@ -88,13 +76,15 @@ void made(Ctx* c) {
     const uint64_t res = at<uint64_t>(layout + kResourceAt);
     if (!res || !nxrt::mem::is_mapped(res, kNameAt + 64)) return;
     const char* path = reinterpret_cast<const char*>(static_cast<uintptr_t>(res + kNameAt));
-    const std::string name(path, strnlen(path, 64));
-    int part = -1;
+    Live v;
+    v.layout = layout;
+    v.name.assign(path, strnlen(path, 64));
+    if (const size_t cut = v.name.rfind('/'); cut != std::string::npos) v.name.erase(0, cut + 1);
     for (const Screen& s : kScreens)
-        if (name.ends_with(s.name)) part = s.part;
+        if (v.name == s.name) v.part = s.part;
     std::lock_guard<std::mutex> lk(g_mu);
-    std::erase_if(g_live, [layout](const Live& v) { return v.layout == layout; });
-    if (part >= 0) g_live.push_back({layout, part});
+    std::erase_if(g_live, [layout](const Live& o) { return o.layout == layout; });
+    g_live.push_back(std::move(v));
 }
 
 void gone(Ctx* c) {
@@ -104,25 +94,6 @@ void gone(Ctx* c) {
         std::erase_if(g_live, [layout](const Live& v) { return v.layout == layout; });
     }
     g_gone(c);
-}
-
-void set_node(Ctx* c, uint64_t fn, uint64_t node, float x, float y) {
-    Ctx saved;
-    std::memcpy(&saved, c, sizeof saved);
-    c->x[0] = node;
-    c->v[0].f[0] = x;
-    c->v[1].f[0] = y;
-    nxrt::dispatch_call(c, g_base + (fn - 0x7100000000ull));
-    std::memcpy(c, &saved, sizeof saved);
-}
-
-void set_colour(Ctx* c, uint64_t node, float* rgba) {
-    Ctx saved;
-    std::memcpy(&saved, c, sizeof saved);
-    c->x[0] = node;
-    c->x[1] = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(rgba));
-    nxrt::dispatch_call(c, g_base + (kSetColour - 0x7100000000ull));
-    std::memcpy(c, &saved, sizeof saved);
 }
 
 float empty_side() {   // beside a centred HUD, in HUD widths; 0 when the HUD fills the screen
@@ -136,33 +107,16 @@ float empty_top() {    // over and under one on a tall display, in HUD heights
 
 bool on_screen(const Live& v) {
     const uint64_t root = at<uint64_t>(v.layout + kRootAt);
-    return root && nxrt::mem::is_mapped(root, kFlagsAt + 4) && (at<uint32_t>(root + kFlagsAt) & 0xc0) == 0;   // the node's two "not shown" bits
+    return root && nxrt::mem::is_mapped(root, kFlagsAt + 4) && shown(root);
 }
 
 void place(Ctx* c, Live& v, const hud::Root& r) {
-    const float x = r.x, y = r.hidden ? -4.0f * hud::kHeight : r.y;
-    const bool own = r.scale == 1.0f && x == 0.0f && y == 0.0f && r.opacity == 1.0f;
+    const bool own = r.scale == 1.0f && r.x == 0.0f && r.y == 0.0f && r.opacity == 1.0f && !r.hidden;
     if (own && !v.changed) return;
     const uint64_t root = at<uint64_t>(v.layout + kRootAt);
     if (!root || !nxrt::mem::is_mapped(root, kUserTransformAt + 8)) return;
     if (own && v.changed != root) { v.changed = 0; return; }
-    // A node keeps three copies of its transform and takes them in turn, 30 times a second, so a screen that was changed once is looked at
-    // each frame for as long as it lives, also when it is back at the game's own place.
-    const uint64_t user = at<uint64_t>(root + kUserTransformAt);
-    if (!user || !nxrt::mem::is_mapped(user, kColourAt + 16)) return;
-    if (at<float>(user + kColourAt + 12) != r.opacity) {
-        float rgba[4];
-        std::memcpy(rgba, &at<float>(user + kColourAt), sizeof rgba);
-        rgba[3] = r.opacity;
-        set_colour(c, root, rgba);
-        v.changed = root;
-    }
-    if (at<float>(user + kScaleAt) == r.scale && at<float>(user + kScaleAt + 4) == r.scale && at<float>(user + kPositionAt) == x &&
-        at<float>(user + kPositionAt + 4) == y)
-        return;
-    set_node(c, kSetScale, root, r.scale, r.scale);
-    set_node(c, kSetPosition, root, x, y);
-    v.changed = root;
+    if (place_node(c, root, r)) v.changed = root;
 }
 
 // Portraits, bars and the map are drawn in windows of their own. This works out a window's bounds, 0 to 1 across the HUD, and the game
@@ -278,13 +232,16 @@ void xc3_hud_tick(Ctx* c, bool quarter) {
         }
         moved |= roots[i].x != 0.0f || roots[i].y != 0.0f || roots[i].scale != 1.0f;
     }
+    moved |= hud::menu_moved();
     g_moved.store(moved, rlx);
     t.ui_past_top.store(moved && hud::enabled(), rlx);
     std::lock_guard<std::mutex> lk(g_mu);
     bool battle = false;
     for (Live& v : g_live) {
         if (v.part == kArtsScreen) battle |= on_screen(v);
-        else place(c, v, roots[v.part]);
+        else if (v.part >= 0) place(c, v, roots[v.part]);
     }
     hud::set_battle(battle);
+    t.ui_tilted_shown.store(battle, rlx);   // the Characters page has panels turned like the palette
+    xc3_hud_menus_tick(c, quarter, g_live);
 }

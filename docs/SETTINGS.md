@@ -175,15 +175,22 @@ python tools/ci/check_play_settings.py  # controls.ini keys: read and written, n
 F1, **Display**, **Edit HUD** puts a frame over each part of the game's HUD. Drag a frame to move the part, drag its corner (or
 turn the wheel) to size it from 20 to 200 percent, right-click to hide it. The **Opacity** slider (or Ctrl and the wheel) fades the
 part, from 100 percent (the game's own) to 0. Frames snap to the screen, the middle and each other; hold Shift to stop that.
-**Field**, **Battle** and **System** choose which frames are shown, so the battle parts can be placed while standing in the field.
+**Field**, **Battle**, **Menu** and **System** choose which frames are shown, so the battle parts can be placed while standing in the
+field.
 The keyboard and a controller work too; the small window lists their keys. Changes show in the game at once and are saved as you make
 them. **Undo changes** goes back to how it was when you opened the editor.
 
 The parts: the party's HP bars, the enemy's HP bar, Tactics with the left Arts, the Arts, the Sheathe prompt, the enemy counter, the
 minimap with the place and time, the gauge beside it, the objective with its button hints, the list of picked-up items, the
 Auto-Sold notice, and under **System** the subtitles: those of scenes and films and of the party's talk in the field. While the
-subtitles are selected the editor shows two sample lines in their place. In a film they stay on the film's picture. What stands over the world (the marker of a quest, names, damage numbers), the Chain Attack screens, other pop-ups
-and the menus stay the game's own. A part shows only when the game shows it.
+subtitles are selected the editor shows two sample lines in their place. In a film they stay on the film's picture. What stands over the world (the marker of a quest, names, damage numbers), the Chain Attack screens and other
+pop-ups stay the game's own. A part shows only when the game shows it.
+
+**The menus.** Open the page you want to change in the game (the main menu, Characters, Items, Quests, ...), then the editor: it starts on
+**Menu**, with a frame round each panel of that page. The editor works the panels out from what is on the screen, so every page has its
+own; one that several pages share (the page's title, the button hints) moves on all of them. The characters, the moving background and
+the picture of the map stay where they are, and so does what moves by itself, such as the picture that flies in with a page. A panel that
+shows only now and then can be moved while it shows.
 
 Each piece of a part is faded by itself, so what the game draws behind another piece shows through: in a faded gauge, for example, the
 empty stretch is harder to tell from the full one.
@@ -191,7 +198,9 @@ empty stretch is harder to tell from the full one.
 The layout is kept as text in `nxrt.ini`, `[xc3] hud_layout`: `minimap -24 10 90, objective 0 0 100 50%, enemy_count 0 0 100 hidden`
 is the part, how far it is moved right and down (the HUD is 1920 x 1080), its size in percent, then its opacity with a % sign when it
 is not 100, and `hidden`. It is counted from where the sliders of the
-Display page put the part, so the two work together. To share a layout, copy that line.
+Display page put the part, so the two work together. The panels of the menus follow under the game's own names for them, a slash between
+them (`mnu102_cont01/mc_LeftAll -200 0 100` is the main menu's list); their numbers move and size the whole 1920 x 1080 plane the panel
+is on, from its top left corner. To share a layout, copy that line.
 
 ## Cheats (F1 menu)
 
