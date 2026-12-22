@@ -67,6 +67,7 @@ void xc3_rewards_tick();
 void xc3_theater_install(uint64_t main_base);   // xc3_theater.cpp
 void xc3_combat_ui_install(uint64_t main_base);   // xc3_combat_ui.cpp
 void xc3_release_delay_install(uint64_t main_base);   // xc3_release_delay.cpp
+void xc3_ether_install(uint64_t main_base);   // xc3_ether.cpp
 #include <vector>
 
 #include "xc3ns2/xc3ns2_game.h"
@@ -1702,6 +1703,7 @@ int main(int argc, char **argv) {
     xc3_combat_ui_install(main_base); // [xc3] combat_ui_scale: the HP bars, the palettes are done by the replay (xc3_combat_ui.cpp)
     xc3_theater_install(main_base); // [xc3] theater_outfits: an Event Theater outfit choice numbered as before the last outfit update (xc3_theater.cpp)
     xc3_release_delay_install(main_base); // [xc3] release_by_time: files given back by the clock, not by frames, above 60 fps (xc3_release_delay.cpp)
+    xc3_ether_install(main_base);   // Ether Channels: never more orbs in the air than the game has room for (xc3_ether.cpp)
 
     // The frame-rate gate (xc3/sites/sites-main.txt). XC3 ends each frame in 0x7101443300, spinning on a stopwatch until
     // period * vsyncs * 0.997 seconds have passed (period 1/60, vsyncs 1 on Switch 2): its own 60 fps lock, below the
