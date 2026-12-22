@@ -768,3 +768,4 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   extras_shaders.inc, output_pass.cpp, nvn_hdr_ui.*). New
   runtime/tests/gfx/hdr_tonemap_spirv.inc and tests in test_hdr_tonemap_scene.cpp and test_extras_output.cpp. Comment in extras_state.cpp.
   Regenerated runtime/docs/CONFIG.md.
+- 2026-12-22: in runtime/src/gfx/nvn/nvn_replay.cpp, a draw picked by `[nvn] trace_snap_fs` is traced in full detail, also with `trace_compact`.

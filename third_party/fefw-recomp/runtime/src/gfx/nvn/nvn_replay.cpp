@@ -5912,7 +5912,9 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
             }
         }
         g_trace_sampled.clear();
-        if (trace_verbose()) {   // [nvn] trace_compact: the detail a 3,300-draw frame cannot afford - uniform blocks, storage buffers,
+        const bool snap_fs = S.stage[kFragment] && std::any_of(g_trace_snap_fs.begin(), g_trace_snap_fs.end(), [&](const std::string& pre) {
+            return S.stage[kFragment]->hash.compare(0, pre.size(), pre) == 0; });   // [nvn] trace_snap_fs: these draws in full detail
+        if (trace_verbose() || snap_fs) {   // [nvn] trace_compact: the detail a 3,300-draw frame cannot afford - uniform blocks, storage buffers,
                                  // vertex streams, render-target memory and every sampled texture, per draw
         // [nvn] trace_ubo_bytes = N (NXRT_NVN_TRACE_UBO_BYTES, default 768, at most 65536): how many leading bytes of each uniform block the trace prints
         static const uint64_t ubo_bytes = static_cast<uint64_t>(std::clamp<int64_t>(nxrt::config_get_int("nvn", "trace_ubo_bytes", 768), 16, 65536));
