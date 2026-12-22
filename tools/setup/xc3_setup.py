@@ -221,7 +221,24 @@ class Layout:
         self.data.mkdir(parents=True, exist_ok=True)
         tmp = self.state_file.with_suffix(".tmp")
         tmp.write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
-        os.replace(tmp, self.state_file)
+        replace_file(tmp, self.state_file)
+
+
+def when_free(do, seconds=30.0):
+    """Runs do() again for a while when Windows refuses it: a virus scanner or a sync program that is reading a file
+    keeps it from being replaced, and lets go within seconds."""
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            return do()
+        except PermissionError:
+            if time.monotonic() >= end:
+                raise
+            time.sleep(0.25)
+
+
+def replace_file(src, dst):
+    when_free(lambda: os.replace(src, dst))
 
 
 def file_sig(p):
@@ -371,7 +388,7 @@ class Nup:
         if tmp.stat().st_size != entry["size"] or h.digest() != entry["sha256"]:
             tmp.unlink()
             raise IOError("%s does not match its checksum: the .nup is damaged" % entry["path"])
-        os.replace(tmp, dst)
+        replace_file(tmp, dst)
 
 
 class _Limited:
@@ -827,15 +844,15 @@ def stage_link(L, r, state):
         r.progress(0.1, "Linking the game")
         if run(cmd, r) != 0 or not tmp.is_file():
             raise RuntimeError("the game did not link")
-        clear_high_entropy_va(tmp)
-        os.replace(tmp, L.exe)
+        when_free(lambda: clear_high_entropy_va(tmp))
+        replace_file(tmp, L.exe)
         for junk in L.bin.glob("xc3_boot*.pdb"):
             junk.unlink()
     # The runtime DLLs go beside the exe on every run: an update replaces them in the app folder.
     for f in list(L.runtime.glob("*.dll")) + list(L.runtime.glob("*.map")):
         dst = L.bin / f.name
         if file_sig(dst) != file_sig(f):
-            shutil.copy2(f, dst)
+            when_free(lambda: shutil.copy2(f, dst))
     state["link"] = want
 
 
@@ -1120,7 +1137,7 @@ def ensure_zig(L, r, fetch):
                     r.progress(0.8 + 0.2 * i / len(names), "Unpacking the Zig compiler")
         if not (tmp / "zig.exe").is_file():
             raise RuntimeError("the Zig archive has no zig.exe")
-        os.replace(tmp, L.zig_dir)                          # appears only when it is whole
+        replace_file(tmp, L.zig_dir)                        # appears only when it is whole
     except (OSError, zipfile.BadZipFile) as e:
         shutil.rmtree(tmp, ignore_errors=True)
         raise RuntimeError("the Zig compiler could not be unpacked: %s" % e)
@@ -1352,7 +1369,7 @@ def ensure_dlss(L, r):
                 if h.hexdigest() != files[n]:
                     tmp.unlink()
                     raise OSError("%s does not match its checksum" % n)
-                os.replace(tmp, d / n)
+                replace_file(tmp, d / n)
     except (OSError, KeyError, zipfile.BadZipFile) as e:
         r.log("error: NVIDIA DLSS could not be downloaded: %s" % e)
         return False
