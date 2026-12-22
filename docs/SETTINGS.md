@@ -179,9 +179,9 @@ the field. The keyboard and a controller work too; the small window lists their 
 as you make them. **Undo changes** goes back to how it was when you opened the editor.
 
 The parts: the party's HP bars, the enemy's HP bar, Tactics with the left Arts, the Arts, the Sheathe prompt, the enemy counter, the
-minimap with the place and time, the gauge beside it, and the objective with its button hints. What stands over the world (the marker
-of a quest, names, damage numbers), the Chain Attack screens, pop-ups and the menus stay the game's own. A part shows only when the
-game shows it.
+minimap with the place and time, the gauge beside it, the objective with its button hints, the list of picked-up items, and the
+Auto-Sold notice. What stands over the world (the marker of a quest, names, damage numbers), the Chain Attack screens, other pop-ups
+and the menus stay the game's own. A part shows only when the game shows it.
 
 The layout is kept as text in `nxrt.ini`, `[xc3] hud_layout`: `minimap -24 10 90, enemy_count 0 0 100 hidden` is the part, how far it
 is moved right and down (the HUD is 1920 x 1080), its size in percent, and `hidden`. It is counted from where the sliders of the

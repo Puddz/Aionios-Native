@@ -40,7 +40,7 @@ constexpr uint64_t kResourceAt = 0x30, kRootAt = 0x38, kNameAt = 0x2c, kFlagsAt 
 
 // The parts, in the order the editor walks them. The boxes were measured in pictures at 16:9, each at its largest (seven in the party, both
 // sets of Arts, a two-line place name).
-enum { kParty, kEnemy, kTactics, kArts, kSheathe, kCounter, kMap, kGauge, kGoal, kPartCount };
+enum { kParty, kEnemy, kTactics, kArts, kSheathe, kCounter, kMap, kGauge, kGoal, kItems, kSold, kPartCount };
 constexpr hud::Part kParts[kPartCount] = {
     {"party", "队伍 HP", "Party", true, true, 0, 12, 306, 680, 0, 0},
     {"enemy", "敌人 HP", "Enemy HP", true, true, 520, 24, 880, 116, 960, 0},
@@ -51,12 +51,15 @@ constexpr hud::Part kParts[kPartCount] = {
     {"minimap", "小地图", "Minimap", true, false, 1600, 8, 305, 435, 1920, 0},
     {"gauge", "小地图旁的槽", "Gauge", true, false, 1455, 165, 152, 155, 1920, 0},
     {"objective", "目标", "Objective", true, false, 1275, 705, 645, 365, 1920, 1080},
+    {"items", "获得的道具", "Picked-up items", true, true, 1065, 430, 400, 280, 1065, 570},
+    {"auto_sold", "自动出售提示", "Auto-Sold notice", true, true, 1440, 478, 480, 100, 1920, 528},
 };
 constexpr int kArtsScreen = kPartCount;               // the layout of the Arts and Tactics: only looked at, for hud::set_battle
 struct Screen { const char* name; int part; };
 constexpr Screen kScreens[] = {
     {"mnu402_cont01", kParty},   {"mnu401_cont01", kEnemy}, {"mnu426_cont01", kCounter}, {"mnu302_cont01", kMap}, {"mnu609_cont02", kGauge},
     {"mnu420_cont01", kSheathe}, {"mnu303_cont01", kGoal},  {"mnu329_cont01", kGoal},   {"mnu330_cont01", kGoal},
+    {"mnu316_cont01", kItems},   {"mnu318_cont01", kSold},
     {"mnu417_cont01", kArtsScreen},
 };
 
@@ -182,7 +185,7 @@ void read_settings() {
     hud::set_base(kEnemy, {s, 0.5f * hud::kWidth * (1.0f - s), 0.0f});
     hud::set_base(kTactics, {s, -side(l), hud::kHeight * (1.0f - s)});
     hud::set_base(kArts, {s, hud::kWidth * (1.0f - s) + side(r), hud::kHeight * (1.0f - s)});
-    for (int p : {kCounter, kMap, kGauge, kGoal}) hud::set_base(p, {1.0f, right, 0.0f});   // the Sheathe prompt has no plain setting
+    for (int p : {kCounter, kMap, kGauge, kGoal}) hud::set_base(p, {1.0f, right, 0.0f});   // the others have no plain setting
 
     if (!hud::editing()) {
         hud::load(nxrt::config_get_str("xc3", "hud_layout", ""));
