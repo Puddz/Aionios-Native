@@ -1015,6 +1015,14 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
                          "将战斗界面右侧部分左右移动，以 HUD 宽度的百分比计：大于 0 靠近中间，小于 0 靠近屏幕边缘（不会超出屏幕）。0% 为原本位置。立即生效。",
                          "Moves the right part of the combat UI, in percent of the HUD's width: above 0 towards the middle, below 0 towards the edge of the screen and never past it. 0% is its normal place. Applies at once.",
                          "xc3", "combat_ui_right", 0.0, -50, 50, 1);
+        card_ini_percent(p, "field_ui_left", "探索界面左侧位置", "Field UI, left side",
+                         "将队伍的 HP 条左右移动（战斗中同样有效），以 HUD 宽度的百分比计：大于 0 靠近中间，小于 0 靠近屏幕边缘（不会超出屏幕）。0% 为原本位置。立即生效。",
+                         "Moves the party's HP bars, in percent of the HUD's width: above 0 towards the middle, below 0 towards the edge of the screen and never past it. They move in battle too. 0% is their normal place. Applies at once.",
+                         "xc3", "field_ui_left", 0.0, -50, 50, 1);
+        card_ini_percent(p, "field_ui_right", "探索界面右侧位置", "Field UI, right side",
+                         "将小地图、地点与时间、旁边的槽、敌人计数以及目标左右移动，以 HUD 宽度的百分比计：大于 0 靠近中间，小于 0 靠近屏幕边缘（不会超出屏幕）。0% 为原本位置。立即生效。",
+                         "Moves the minimap, the place and time, the gauge beside it, the enemy counter and the objective, in percent of the HUD's width: above 0 towards the middle, below 0 towards the edge of the screen and never past it. 0% is their normal place. Applies at once.",
+                         "xc3", "field_ui_right", 0.0, -50, 50, 1);
         static constexpr const char* kFov[] = {"0", "5", "10", "15", "20"};
         static constexpr const char* kFovZh[] = {"默认", "+5 度", "+10 度", "+15 度", "+20 度"};
         static constexpr const char* kFovEn[] = {"Default", "+5 degrees", "+10 degrees", "+15 degrees", "+20 degrees"};

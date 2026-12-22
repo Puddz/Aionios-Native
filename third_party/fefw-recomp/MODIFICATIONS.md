@@ -741,3 +741,7 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   main's core (likely the stutter of GitHub issue #14). Regenerated runtime/docs/CONFIG.md.
 - In runtime/src/gfx/play/play_ui.cpp, the Audio tab has "Chain Attack music" and "Menu music" (`[xc3] chain_attack_music`, `menu_music`),
   and the Cheats tab has "Meal duration" (`[xc3] meal_duration`; GitHub issue #13). Regenerated runtime/docs/CONFIG.md.
+- In runtime/src/gfx/play/play_ui.cpp, two F1 cards "Field UI, left side" and "Field UI, right side" (`[xc3] field_ui_left`,
+  `field_ui_right`; GitHub issue #12). In runtime/src/gfx/nvn/nvn_replay.cpp (`set_viewports_and_scissors`), a clip that is narrowed with a
+  centred HUD is narrowed from the game's own rectangle: it was cut to the target first, so what a piece draws past the HUD's edge was
+  lost. Regenerated runtime/docs/CONFIG.md.

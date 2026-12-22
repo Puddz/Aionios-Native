@@ -1943,8 +1943,10 @@ void set_viewports_and_scissors() {
                            : (sc_squeeze > 1.0f && !(sc[i].offset.x == 0 && sc[i].extent.width >= P.extent.width)) ? sc_squeeze : 1.0f;
             if (sq > 1.0f) {
                 const float pad = static_cast<float>(P.extent.width) * (1.0f - 1.0f / sq) * 0.5f;
-                const int32_t x0 = static_cast<int32_t>(std::floor(pad + static_cast<float>(sc[i].offset.x) / sq));
-                const int32_t x1 = static_cast<int32_t>(std::ceil(pad + static_cast<float>(sc[i].offset.x + static_cast<int32_t>(sc[i].extent.width)) / sq));
+                // From the game's own clip, which may reach past the HUD's edge: there is picture beside a centred HUD.
+                const float left = static_cast<float>(S.sc[i][0]) * P.scale, right = left + static_cast<float>(S.sc[i][2]) * P.scale;
+                const int32_t x0 = static_cast<int32_t>(std::floor(pad + left / sq + 0.001f));
+                const int32_t x1 = static_cast<int32_t>(std::ceil(pad + right / sq - 0.001f));
                 sc[i].offset.x = std::max<int32_t>(0, x0);
                 sc[i].extent.width = static_cast<uint32_t>(std::max<int32_t>(0, std::min<int32_t>(x1, static_cast<int32_t>(P.extent.width)) - sc[i].offset.x));
             } else if (squeeze < 1.0f) {

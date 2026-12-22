@@ -507,6 +507,16 @@
       "slider": { "min": -0.5, "max": 0.5, "step": 0.01, "format": "%g", "percent": true }
     },
     {
+      "id": "field_ui_left", "label": "Field UI, left side", "group": "Display", "in": "main", "key": "xc3/field_ui_left", "default": "0",
+      "help": "Moves the party's HP bars, in percent of the HUD's width: above 0 towards the middle, below 0 towards the edge of the screen and never past it. They move in battle too. 0% is their normal place. Applies live in the F1 menu.",
+      "slider": { "min": -0.5, "max": 0.5, "step": 0.01, "format": "%g", "percent": true }
+    },
+    {
+      "id": "field_ui_right", "label": "Field UI, right side", "group": "Display", "in": "main", "key": "xc3/field_ui_right", "default": "0",
+      "help": "Moves the minimap, the place and time, the gauge beside it, the enemy counter and the objective, in percent of the HUD's width: above 0 towards the middle, below 0 towards the edge of the screen and never past it. 0% is their normal place. Applies live in the F1 menu.",
+      "slider": { "min": -0.5, "max": 0.5, "step": 0.01, "format": "%g", "percent": true }
+    },
+    {
       "id": "present_mode", "label": "V-sync", "group": "Display", "in": "main", "key": "gfx/present_mode", "default": "fifo",
       "choices": [
         { "value": "fifo", "label": "On" },

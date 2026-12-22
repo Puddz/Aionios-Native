@@ -66,6 +66,7 @@ void xc3_rewards_init(uint64_t main_base);    // xc3_rewards.cpp
 void xc3_rewards_tick();
 void xc3_theater_install(uint64_t main_base);   // xc3_theater.cpp
 void xc3_combat_ui_install(uint64_t main_base);   // xc3_combat_ui.cpp
+void xc3_field_ui_set(float left, float right);
 void xc3_release_delay_install(uint64_t main_base);   // xc3_release_delay.cpp
 void xc3_ether_install(uint64_t main_base);   // xc3_ether.cpp
 void xc3_music_install(uint64_t main_base);   // xc3_music.cpp
@@ -329,7 +330,8 @@ constexpr uint64_t kMainBase = 0x7100000000ull;
 static uint64_t g_main_base = 0, g_sdk_base = 0, g_rtld_base = 0;
 
 // [xc3] combat_ui_scale, combat_ui_left, combat_ui_right (GitHub issue #12): the size of the battle Arts palette and the Tactics side, and where
-// each stands; the replay applies them to those draws (gfx_tuning.h, ui_tilted_*), and xc3_combat_ui.cpp gives the HP bars the same size. Read
+// each stands; the replay applies them to those draws (gfx_tuning.h, ui_tilted_*), and xc3_combat_ui.cpp gives the HP bars the same size.
+// field_ui_left and field_ui_right move the two sides of the field's HUD (xc3_combat_ui.cpp). Read
 // again four times a second, so the F1 menu's sliders show in the running game.
 static void combat_ui_tick() {
     static int64_t next = 0;
@@ -344,6 +346,7 @@ static void combat_ui_tick() {
     const float s = read("combat_ui_scale", 1.0, 0.1, 1.0), l = read("combat_ui_left", 0.0, -0.5, 0.5), r = read("combat_ui_right", 0.0, -0.5, 0.5);
     const float s0 = t.ui_tilted_scale.exchange(s), l0 = t.ui_tilted_left.exchange(l), r0 = t.ui_tilted_right.exchange(r);
     if (s != s0 || l != l0 || r != r0) NXLOG_I("xc3", "combat UI: size %.2f, left side moved in by %.2f, right side by %.2f of the HUD's width", s, l, r);
+    xc3_field_ui_set(read("field_ui_left", 0.0, -0.5, 0.5), read("field_ui_right", 0.0, -0.5, 0.5));
 }
 
 static bool g_fast_frames = false;   // [nvn] present_interval_hz above 60 or 0: the frame-gate hook lifts the game's 60 fps lock
@@ -1701,7 +1704,7 @@ int main(int argc, char **argv) {
     xc3_vault_install(main_base);   // [xc3] vault: the standalone Heroes' Vault (xc3_vault.cpp)
     xc3_grass_install(main_base);   // [xc3] grass_native: the grass instance build in native code (xc3_grass.cpp)
     xc3_rewards_init(main_base);    // [xc3] cheats + reward_*: battle reward multipliers, run from the frame gate below (xc3_rewards.cpp)
-    xc3_combat_ui_install(main_base); // [xc3] combat_ui_scale: the HP bars, the palettes are done by the replay (xc3_combat_ui.cpp)
+    xc3_combat_ui_install(main_base); // [xc3] combat_ui_scale: the HP bars, the palettes are done by the replay; field_ui_left, field_ui_right (xc3_combat_ui.cpp)
     xc3_theater_install(main_base); // [xc3] theater_outfits: an Event Theater outfit choice numbered as before the last outfit update (xc3_theater.cpp)
     xc3_release_delay_install(main_base); // [xc3] release_by_time: files given back by the clock, not by frames, above 60 fps (xc3_release_delay.cpp)
     xc3_ether_install(main_base);   // Ether Channels: never more orbs in the air than the game has room for (xc3_ether.cpp)
