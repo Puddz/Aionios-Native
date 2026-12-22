@@ -1,6 +1,6 @@
 [package]
 name = "aionios"
-version = "0.1.90"
+version = "0.1.91"
 description = "Aionios Native: set up Xenoblade Chronicles 3 - Nintendo Switch 2 Edition from your own .nup, then play it"
 edition = "2021"
 license = "GPL-3.0-or-later"
