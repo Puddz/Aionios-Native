@@ -1577,6 +1577,12 @@ int main(int argc, char **argv) {
         nxrt::LoadOptions lo;
         lo.name = g.file;
         lo.base = g.nx->base;
+    // [nvn] console_size_targets: the motion blur marks which 20 by 20 pixel tiles of the screen move (tile maximum 48f3873e, tile mask
+    // 941e7a50, 64x36), then two draws make one rectangle per tile whose size is the mask read at the tile's centre. In a scaled mask that
+    // point lies between texels, the two draws covered different areas and the half-size picture showed through as pale bars and corners
+    // while the boat boosts (GitHub issue #10). The two maps keep the console's size; the blur itself is still drawn at the render scale.
+    if (!nxrt::config_has("nvn", "console_size_targets"))
+        nxrt::config_set("nvn", "console_size_targets", "48f3873e0e9398c6,941e7a508fe241f4");
         std::string err;
         nxrt::Module *m = nxrt::module_load_nso_file(path.c_str(), lo, &err);
         if (!m) die("cannot load %s: %s", path.c_str(), err.c_str());

@@ -1164,6 +1164,28 @@ bool targets_match() {
     return P.depth == make_target(S.depth_tex.get(), S.depth_view, S.depth_has_view);
 }
 
+// [nvn] console_size_targets = "48f3873e,...": the colour targets of these fragment shaders (hash prefixes) keep the console's size at any
+// render scale. For a small map with one texel per screen tile that later draws read at the tile's centre: in a scaled map that point lies
+// between texels, so draws that must cover the same tiles come out at different sizes. XC3 lists its motion blur's tile maximum and tile
+// mask (pale bars near the screen's edges with the boat's boost). Empty: none.
+bool console_size_targets_wanted() {
+    static const std::vector<std::string> list = [] {
+        std::vector<std::string> v;
+        const std::string s = nxrt::config_get_str("nvn", "console_size_targets", "");
+        for (size_t k = 0; k < s.size();) {
+            size_t j = s.find(',', k);
+            if (j == std::string::npos) j = s.size();
+            if (j > k) v.push_back(s.substr(k, j - k));
+            k = j + 1;
+        }
+        return v;
+    }();
+    if (list.empty() || !S.stage[kFragment]) return false;
+    const std::string& h = S.stage[kFragment]->hash;
+    for (const std::string& p : list) if (h.compare(0, p.size(), p) == 0) return true;
+    return false;
+}
+
 // The current render targets get their images (scaled when they qualify, tex_gpu_attachment). With `fix` (no pass open), as Ryujinx does
 // when it binds render targets: a target whose image was made unscaled (first used another way) is scaled now, and the targets of one
 // pass are brought to one scale (the lowest when one of them cannot be scaled). Returns the scale of the targets.
@@ -1173,8 +1195,10 @@ float attach_targets(bool fix) {
     for (uint32_t i = 0; i < S.ncolor && i < 8; ++i) if (S.color_tex[i]) ts[n++] = S.color_tex[i].get();
     if (S.depth_tex) ts[n++] = S.depth_tex.get();
     float lo = 0.0f, hi = 0.0f;
+    const bool console_size = fix && console_size_targets_wanted();
     for (uint32_t i = 0; i < n; ++i) {
         if (!tex_gpu_attachment(ts[i])) continue;
+        if (console_size && tex_scale(ts[i]) != 1.0f) tex_rescale(ts[i], *F, 1.0f, "[nvn] console_size_targets");   // for good
         if (fix) {
             const float want = tex_scale_wanted(ts[i]);
             if (want != tex_scale(ts[i])) tex_rescale(ts[i], *F, want, "used as a render target");

@@ -718,3 +718,7 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   `[nvn] split_unaligned_attributes` (`auto`: every card but NVIDIA's): a vertex attribute of 32-bit components on a 2-byte boundary
   is fetched as 16-bit halves and joined in the vertex shader, because Vulkan needs aligned fetches and AMD cards read such data two
   bytes off (GitHub issue #11, Future Redeemed). Two tests in runtime/tests/gfx/test_nvn_spirv_patch.cpp. Regenerated runtime/docs/CONFIG.md.
+- In runtime/src/gfx/nvn/nvn_replay.cpp, new `[nvn] console_size_targets` (fragment shader hash prefixes; XC3 lists the two that
+  make its motion blur's tile maps): the colour targets of those shaders keep the console's size at any render scale. In scaled
+  tile maps the two draws that build and blend the blur covered different areas, and pale bars and corners showed near the screen's
+  edges while the boat boosts (GitHub issue #10). Regenerated runtime/docs/CONFIG.md.
