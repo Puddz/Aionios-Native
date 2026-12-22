@@ -345,8 +345,28 @@ fn open_folder(st: State<AppState>, which: String) -> Result<(), String> {
         _ => p.app.clone(),
     };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    Command::new("explorer").arg(&dir).spawn().map_err(|e| e.to_string())?;
-    Ok(())
+    explorer(&dir, false).map_err(|e| e.to_string())
+}
+
+/// The command line Explorer gets: a folder to open, or a file to show selected in its folder. Explorer reads its command line by its own
+/// rules: with the quotes round all of `/select,<path>` (what Rust makes of a path with a space in it), or with forward slashes, it opens
+/// Documents instead.
+fn explorer_args(path: &Path, select: bool) -> String {
+    format!("{}\"{}\"", if select { "/select," } else { "" }, path.display().to_string().replace('/', "\\"))
+}
+
+fn explorer(path: &Path, select: bool) -> std::io::Result<()> {
+    let mut c = Command::new("explorer");
+    #[cfg(windows)]
+    c.raw_arg(explorer_args(path, select));
+    #[cfg(not(windows))]
+    c.arg(explorer_args(path, select));
+    c.spawn().map(|_| ())
+}
+
+/// The file in the engine's line `<path> (<n> files, <n> MB)`. The path itself may hold " (" (Program Files (x86)).
+fn report_file(line: &str) -> &str {
+    line.rsplit_once(" (").map_or(line, |(path, _)| path)
 }
 
 #[tauri::command]
@@ -461,8 +481,7 @@ fn make_report(p: &Paths, note: &str) -> Result<String, String> {
 #[tauri::command]
 async fn bug_report(st: State<'_, AppState>, note: String) -> Result<String, String> {
     let line = make_report(&st.paths, note.trim())?;
-    let zip = line.split(" (").next().unwrap_or(&line).to_string();
-    let _ = Command::new("explorer").arg(format!("/select,{zip}")).spawn();
+    let _ = explorer(Path::new(report_file(&line)), true);
     Ok(line)
 }
 
@@ -508,4 +527,21 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Aionios");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explorer_gets_only_the_path_in_quotes() {
+        assert_eq!(explorer_args(Path::new(r"D:\Aionios Native\recompdata\reports\a.zip"), true), r#"/select,"D:\Aionios Native\recompdata\reports\a.zip""#);
+        assert_eq!(explorer_args(Path::new("D:/games/data"), false), r#""D:\games\data""#);
+    }
+
+    #[test]
+    fn the_report_line_keeps_a_path_with_brackets() {
+        assert_eq!(report_file(r"C:\Program Files (x86)\Aionios\report.zip (9 files, 1.2 MB)"), r"C:\Program Files (x86)\Aionios\report.zip");
+        assert_eq!(report_file(r"D:\a.zip"), r"D:\a.zip");
+    }
 }
