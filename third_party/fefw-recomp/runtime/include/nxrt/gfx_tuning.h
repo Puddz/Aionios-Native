@@ -33,6 +33,9 @@ struct Tuning {
     // With ui_squeeze > 1 (the UI centred at 16:9): the pieces of that perspective layer that are turned about the vertical axis move out by
     // the width of the empty side, right or left by their turn, so they keep the distance to the screen's edge they have at 16:9.
     std::atomic<bool> ui_tilted_to_edge{false};
+    // The battle palette is on the screen. Off, a piece that is turned the same way belongs to something else (Xenoblade 3: the panels of the
+    // Characters page), and none of these apply to it. The game module sets it; true where none does.
+    std::atomic<bool> ui_tilted_shown{true};
     // The size of those turned pieces, about the bottom outer corner of their side (1 = the game's), and how far each side stands from where
     // the game puts it, in widths of the 16:9 HUD: above 0 towards the middle, below 0 towards the screen's edge and never past it.
     std::atomic<float> ui_tilted_scale{1.0f};

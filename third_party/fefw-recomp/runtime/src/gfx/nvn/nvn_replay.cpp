@@ -1654,7 +1654,7 @@ void ui_place_piece(float k) {
     constexpr auto rlx = std::memory_order_relaxed;
     const auto& u = gfx::tuning();
     const bool to_edge = k > 1.0f && u.ui_tilted_to_edge.load(rlx);
-    if (!to_edge && !u.ui_tilted_placed()) return;
+    if ((!to_edge && !u.ui_tilted_placed()) || !u.ui_tilted_shown.load(rlx)) return;
     const int side = ui_tilted_side();
     if (!side) return;
     const int at = side > 0 ? 1 : 0;
@@ -1682,10 +1682,15 @@ bool g_cur_film_fit = false;   // set by ui_squeeze_now: this draw is narrowed b
 // a copy whose first row is divided by the factor (build_set), the viewport stays whole, and only the game's own scissors are narrowed.
 // Same picture inside the HUD's area, and what reaches past it is drawn. [nvn] ui_squeeze_in_layer = false: the viewport as before.
 // A HUD that is centred on a tall display is squeezed the same way in the second row, but only once the player has moved parts of it up or
-// down (gfx::tuning().ui_past_top).
-float g_cur_layer = 1.0f;      // set by ui_squeeze_now: factor on that row of this draw's layer matrix (1: untouched)
+// down (gfx::tuning().ui_past_top). On a tall display a perspective layer is narrowed back in the first row as well: XC3's main menu at 16:10
+// reaches past both sides of the picture there, and the viewport cut the first letters of its list.
+struct UiLayer {
+    float x = 1.0f, y = 1.0f;
+    bool operator==(const UiLayer&) const = default;
+};
+UiLayer g_cur_layer;           // set by ui_squeeze_now: factors on the first two rows of this draw's layer matrix (1: untouched)
 float g_cur_sc_squeeze = 1.0f; // set by ui_squeeze_now: the factor the game's scissors of this draw are narrowed by
-float g_set_layer = 1.0f;      // the factor the bound descriptor sets were built with
+UiLayer g_set_layer;           // the factors the bound descriptor sets were built with
 bool ui_layer_is_identity() {
     const GState::Bind& ub = S.ubo[kVertex][1];
     if (!ub.addr || ub.size < 64) return false;
@@ -1698,6 +1703,10 @@ bool ui_layer_is_identity() {
     return true;
 }
 
+// The UI draws onto the window texture, and what is to glow onto a second target of the same size at once (XC3's menus: the list of pages
+// beside a page's title, the panels of the Characters page). Both get the same place.
+bool on_window_texture() { return (P.ncolor == 1 || P.ncolor == 2) && hudless_is_window_texture(P.color[0].tex); }
+
 float ui_squeeze_now() {
     g_cur_widen = 1.0f;
     g_cur_shift = 0.0f;
@@ -1705,7 +1714,7 @@ float ui_squeeze_now() {
     g_cur_piece = UiPiece{};
     g_cur_opacity = 1.0f;
     g_cur_film_fit = false;
-    g_cur_layer = 1.0f;
+    g_cur_layer = {};
     g_cur_sc_squeeze = 1.0f;
     const float k = gfx::tuning().ui_squeeze.load(std::memory_order_relaxed);
     const float va = gfx::tuning().ui_view_aspect.load(std::memory_order_relaxed);
@@ -1713,11 +1722,11 @@ float ui_squeeze_now() {
     const bool film = nxrt::media::media_film_active();
     if (k < 1.0f && film) return 1.0f;   // the present pass fits movie and subtitles together
     if (!squeezing && !view_wide) {   // the HUD is the game's own; only the battle palette may have a size and a place of its own
-        if (gfx::tuning().ui_tilted_placed() && !film && P.ncolor == 1 && hudless_is_window_texture(P.color[0].tex) && ui_perspective_layer_at(1.0f))
+        if (gfx::tuning().ui_tilted_placed() && !film && on_window_texture() && ui_perspective_layer_at(1.0f))
             ui_place_piece(1.0f);
         return 1.0f;
     }
-    if (P.ncolor != 1 || !hudless_is_window_texture(P.color[0].tex)) return 1.0f;
+    if (!on_window_texture()) return 1.0f;
     // A film on a wide display: its picture is a 16:9 frame drawn across the whole window texture, which the present then stretches
     // to the display's ratio (XC3's "Prologue" and "A Brief Respite" at 21:9 came out a third too wide). While a film plays,
     // everything drawn to the window texture is narrowed about the centre, the film's own picture and fades included: the film
@@ -1734,13 +1743,19 @@ float ui_squeeze_now() {
     // A perspective layer already carries the display's aspect. On a wide display with the HUD centred that narrowing is the centring
     // itself (it is not narrowed again); stretched, it is widened back like the rest of the HUD. On a tall display it is narrowed back
     // across, and the vertical fit still applies.
-    if (view_wide && ui_perspective_layer_at(va)) {
+    static const bool in_layer = nxrt::config_get_bool("nvn", "ui_squeeze_in_layer", true);
+    // Only with the viewport over the whole target: a piece drawn in a viewport of its own (XC3: the party's portraits and HP bars)
+    // is narrowed about that viewport's centre by the matrix, which is not where the picture's centre is.
+    const bool whole_vp = !S.nvp || (S.vp[0][0] == 0.0f && S.vp[0][2] * P.scale >= static_cast<float>(P.extent.width) - 1.0f);
+    const bool perspective = view_wide && ui_perspective_layer_at(va);
+    if (perspective) {
         if (squeezing && k > 1.0f) {
             g_cur_widen = va / k;
             ui_place_piece(k);
             return 1.0f;
         }
-        g_cur_widen = va;
+        if (in_layer && va < 1.0f && whole_vp) g_cur_layer.x = va;
+        else g_cur_widen = va;
         ui_place_piece(squeezing ? k : 1.0f);
         if (!squeezing) return 1.0f;
     }
@@ -1771,19 +1786,15 @@ float ui_squeeze_now() {
             }
         }
     }
-    static const bool in_layer = nxrt::config_get_bool("nvn", "ui_squeeze_in_layer", true);
-    // Only with the viewport over the whole target: a piece drawn in a viewport of its own (XC3: the party's portraits and HP bars)
-    // is narrowed about that viewport's centre by the matrix, which is not where the picture's centre is.
-    const bool whole_vp = !S.nvp || (S.vp[0][0] == 0.0f && S.vp[0][2] * P.scale >= static_cast<float>(P.extent.width) - 1.0f);
     if (in_layer && k > 1.0f && whole_vp && ui_layer_is_identity()) {
-        g_cur_layer = 1.0f / k;
+        g_cur_layer.x = 1.0f / k;
         g_cur_sc_squeeze = k;
         return 1.0f;
     }
     if (k < 1.0f && gfx::tuning().ui_past_top.load(std::memory_order_relaxed)) {
         const bool whole_h = !S.nvp || (S.vp[0][1] == 0.0f && S.vp[0][3] * P.scale >= static_cast<float>(P.extent.height) - 1.0f);
-        if (in_layer && whole_h && ui_layer_is_identity()) {
-            g_cur_layer = k;
+        if (in_layer && whole_h && (perspective || ui_layer_is_identity())) {
+            g_cur_layer.y = k;
             g_cur_sc_squeeze = k;
             return 1.0f;
         }
@@ -3682,7 +3693,7 @@ VkDescriptorSet build_set(const ProgLayout& pl, uint32_t set, PushSet0* out_push
                         constexpr VkDeviceSize kBlockSlack = 64;
                         const VkDeviceSize want = std::min<VkDeviceSize>((bind.size ? bind.size : 65536) + kBlockSlack, 65536);
                         bool bound_tsr = false;
-                        const bool ui_layer = d.nvn_stage == kVertex && idx == 1 && g_cur_layer != 1.0f && bind.size >= 64;   // ui_squeeze_now
+                        const bool ui_layer = d.nvn_stage == kVertex && idx == 1 && g_cur_layer != UiLayer{} && bind.size >= 64;   // ui_squeeze_now
                         const uint32_t ui_alpha = d.nvn_stage == kVertex && idx == 0 && g_cur_opacity != 1.0f ? ui_alpha_at(bind.size) : 0u;
                         if (br.ok && tsr && ufs == 1.0f) {
                             Texture* dtex = S.depth_tex.get();
@@ -3743,12 +3754,11 @@ VkDescriptorSet build_set(const ProgLayout& pl, uint32_t set, PushSet0* out_push
                                     v *= ufs;
                                     std::memcpy(static_cast<uint8_t*>(u.ptr) + i * 4, &v, 4);
                                 }
-                                if (ui_layer && n >= 32) {   // the flat HUD's layer matrix: x narrowed about the centre, on a tall display y
-                                    float row[4];
-                                    uint8_t* at = static_cast<uint8_t*>(u.ptr) + (nxrt::gfx::tuning().ui_squeeze.load(std::memory_order_relaxed) < 1.0f ? sizeof row : 0);
-                                    std::memcpy(row, at, sizeof row);
-                                    for (float& v : row) v *= g_cur_layer;
-                                    std::memcpy(at, row, sizeof row);
+                                if (ui_layer && n >= 32) {   // the layer matrix's first two rows: narrowed about the centre, across and down
+                                    float rows[8];
+                                    std::memcpy(rows, u.ptr, sizeof rows);
+                                    for (int v = 0; v < 8; ++v) rows[v] *= v < 4 ? g_cur_layer.x : g_cur_layer.y;
+                                    std::memcpy(u.ptr, rows, sizeof rows);
                                 }
                                 if (ui_alpha && n >= ui_alpha + sizeof(float)) {
                                     float a;

@@ -780,3 +780,8 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   runtime/include/nxrt/gfx_tuning.h and runtime/src/gfx/nvn/nvn_replay.cpp, `ui_side_opacity`: the opacity of each side of the turned
   perspective pieces, put into the colour of the draw's own uniform block. Text of a card in play/play_ui.cpp. New checks in
   runtime/tests/gfx/test_hud_parts.cpp and test_gfx_overlay.cpp. Regenerated runtime/docs/CONFIG.md.
+- 2026-12-22: in runtime/src/gfx/nvn/nvn_replay.cpp, the UI's draws onto the window texture and a glow map at once get the same place as its
+  other draws (`on_window_texture`): on a wide or tall display with a centred HUD, Xenoblade Chronicles 3's list of pages beside a menu's title
+  stood at the edge of the screen and the panels of its Characters page were too narrow with the HUD stretched. On a display taller than 16:9 a
+  perspective layer is narrowed in its matrix and no longer with the viewport (`UiLayer`), which cut the main menu's list and party cards at
+  both sides at 16:10.
