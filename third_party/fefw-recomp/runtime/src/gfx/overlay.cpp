@@ -1313,14 +1313,15 @@ uint64_t Overlay::set_menu_pad(uint64_t b, int lx, int ly) {
     }
     if (s.visible || p_open) {
         // ImGui's gamepad keys, by the Switch button's meaning: A activates, B goes back (the game's own convention, after the player's
-        // mapping); L / R and ZL / ZR are the shoulders (the menu switches its tabs with them). X, Y, + and - are not given to ImGui (Y would
-        // be its windowing mode).
+        // mapping); L / R and ZL / ZR are the shoulders (the menu switches its tabs with them). X, Y, + and - are given to ImGui only for a
+        // page that asks for all buttons (set_pad_all_buttons; Y would be its windowing mode).
         static const std::pair<hid::NpadButtonBit, ImGuiKey> kMap[] = {
             {hid::kBtnA, ImGuiKey_GamepadFaceDown},     {hid::kBtnB, ImGuiKey_GamepadFaceRight},  {hid::kBtnL, ImGuiKey_GamepadL1},
             {hid::kBtnR, ImGuiKey_GamepadR1},           {hid::kBtnZL, ImGuiKey_GamepadL2},        {hid::kBtnZR, ImGuiKey_GamepadR2},
             {hid::kBtnUp, ImGuiKey_GamepadDpadUp},      {hid::kBtnDown, ImGuiKey_GamepadDpadDown}, {hid::kBtnLeft, ImGuiKey_GamepadDpadLeft},
             {hid::kBtnRight, ImGuiKey_GamepadDpadRight}};
-        static const std::pair<hid::NpadButtonBit, ImGuiKey> kMore[] = {{hid::kBtnX, ImGuiKey_GamepadFaceUp}, {hid::kBtnY, ImGuiKey_GamepadFaceLeft}};
+        static const std::pair<hid::NpadButtonBit, ImGuiKey> kMore[] = {{hid::kBtnX, ImGuiKey_GamepadFaceUp}, {hid::kBtnY, ImGuiKey_GamepadFaceLeft},
+                                                                        {hid::kBtnMinus, ImGuiKey_GamepadBack}, {hid::kBtnPlus, ImGuiKey_GamepadStart}};
         // a button held from before the menu opened (the chord) counts only once it is released and pressed again
         const uint64_t changed = (eff ^ eff_prev) & ~(s.menu_mask & b);
         if (changed) {

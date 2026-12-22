@@ -173,18 +173,24 @@ python tools/ci/check_play_settings.py  # controls.ini keys: read and written, n
 ## Edit HUD (F1 menu)
 
 F1, **Display**, **Edit HUD** puts a frame over each part of the game's HUD. Drag a frame to move the part, drag its corner (or
-turn the wheel) to size it from 20 to 200 percent, right-click to hide it. Frames snap to the screen, the middle and each other;
-hold Shift to stop that. **Field** and **Battle** choose which frames are shown, so the battle parts can be placed while standing in
-the field. The keyboard and a controller work too; the small window lists their keys. Changes show in the game at once and are saved
-as you make them. **Undo changes** goes back to how it was when you opened the editor.
+turn the wheel) to size it from 20 to 200 percent, right-click to hide it. The **Opacity** slider (or Ctrl and the wheel) fades the
+part, from 100 percent (the game's own) to 0. Frames snap to the screen, the middle and each other; hold Shift to stop that.
+**Field**, **Battle** and **System** choose which frames are shown, so the battle parts can be placed while standing in the field.
+The keyboard and a controller work too; the small window lists their keys. Changes show in the game at once and are saved as you make
+them. **Undo changes** goes back to how it was when you opened the editor.
 
 The parts: the party's HP bars, the enemy's HP bar, Tactics with the left Arts, the Arts, the Sheathe prompt, the enemy counter, the
-minimap with the place and time, the gauge beside it, the objective with its button hints, the list of picked-up items, and the
-Auto-Sold notice. What stands over the world (the marker of a quest, names, damage numbers), the Chain Attack screens, other pop-ups
+minimap with the place and time, the gauge beside it, the objective with its button hints, the list of picked-up items, the
+Auto-Sold notice, and under **System** the subtitles: those of scenes and films and of the party's talk in the field. While the
+subtitles are selected the editor shows two sample lines in their place. In a film they stay on the film's picture. What stands over the world (the marker of a quest, names, damage numbers), the Chain Attack screens, other pop-ups
 and the menus stay the game's own. A part shows only when the game shows it.
 
-The layout is kept as text in `nxrt.ini`, `[xc3] hud_layout`: `minimap -24 10 90, enemy_count 0 0 100 hidden` is the part, how far it
-is moved right and down (the HUD is 1920 x 1080), its size in percent, and `hidden`. It is counted from where the sliders of the
+Each piece of a part is faded by itself, so what the game draws behind another piece shows through: in a faded gauge, for example, the
+empty stretch is harder to tell from the full one.
+
+The layout is kept as text in `nxrt.ini`, `[xc3] hud_layout`: `minimap -24 10 90, objective 0 0 100 50%, enemy_count 0 0 100 hidden`
+is the part, how far it is moved right and down (the HUD is 1920 x 1080), its size in percent, then its opacity with a % sign when it
+is not 100, and `hidden`. It is counted from where the sliders of the
 Display page put the part, so the two work together. To share a layout, copy that line.
 
 ## Cheats (F1 menu)

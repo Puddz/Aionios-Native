@@ -43,6 +43,7 @@ struct Tuning {
     std::atomic<float> ui_side_scale[2]{1.0f, 1.0f};
     std::atomic<float> ui_side_x[2]{0.0f, 0.0f};
     std::atomic<float> ui_side_y[2]{0.0f, 0.0f};
+    std::atomic<float> ui_side_opacity[2]{1.0f, 1.0f};   // and how opaque: 0 to 1, times the game's own
     // A centred HUD on a display taller than 16:9 (ui_squeeze below 1): the player has moved parts of it, so what stands above or below its
     // own area is drawn there. Off, it is cut at the HUD's edges.
     std::atomic<bool> ui_past_top{false};
@@ -50,7 +51,8 @@ struct Tuning {
         constexpr auto r = std::memory_order_relaxed;
         return ui_tilted_scale.load(r) != 1.0f || ui_tilted_left.load(r) != 0.0f || ui_tilted_right.load(r) != 0.0f ||
                ui_side_scale[0].load(r) != 1.0f || ui_side_scale[1].load(r) != 1.0f || ui_side_x[0].load(r) != 0.0f ||
-               ui_side_x[1].load(r) != 0.0f || ui_side_y[0].load(r) != 0.0f || ui_side_y[1].load(r) != 0.0f;
+               ui_side_x[1].load(r) != 0.0f || ui_side_y[0].load(r) != 0.0f || ui_side_y[1].load(r) != 0.0f ||
+               ui_side_opacity[0].load(r) != 1.0f || ui_side_opacity[1].load(r) != 1.0f;
     }
     std::atomic<float> upscale_lod_bias{0.0f};   // automatic negative mip bias from temporal upscaler (material samplers only, issue #79)
     std::atomic<float> render_scale{0.0f};  // the NVN back end's resolution scale from the game's play settings ([display] render_scale); 0 = not set

@@ -20,7 +20,7 @@ constexpr ImGuiConfigFlags kNav = ImGuiConfigFlags_NavEnableKeyboard | ImGuiConf
 constexpr const char* kSection = "xc3";
 
 enum class Drag { None, Move, Size };
-enum { kField, kBattle, kAll, kFilters };
+enum { kField, kBattle, kSystem, kAll, kFilters };
 
 struct Editor {
     bool open = false;
@@ -40,10 +40,11 @@ struct Editor {
 Editor E;
 
 const char* tr(const char* zh, const char* en) { return E.zh ? zh : en; }
+bool ctrl() { return ImGui::IsKeyDown(ImGuiKey_LeftCtrl) || ImGui::IsKeyDown(ImGuiKey_RightCtrl); }
 bool shift() { return ImGui::IsKeyDown(ImGuiKey_LeftShift) || ImGui::IsKeyDown(ImGuiKey_RightShift); }   // io.KeyShift needs events the overlay does not send
 bool shown(int i) {
     const hud::Part& p = hud::part(i);
-    return E.filter == kAll || (E.filter == kField ? p.field : p.battle);
+    return E.filter == kAll || (E.filter == kField ? p.field : E.filter == kBattle ? p.battle : p.system);
 }
 
 // HUD units to pixels of the window and back.
@@ -94,6 +95,12 @@ void resize(int i, float scale) {
     hud::Place p = hud::place(i);
     p.scale = std::clamp(std::round(scale * 100.0f) / 100.0f, hud::kMinScale, hud::kMaxScale);
     put(i, hud::keep_in_view(i, p));
+}
+
+void fade(int i, float opacity) {
+    hud::Place p = hud::place(i);
+    p.opacity = std::clamp(std::round(opacity * 100.0f) / 100.0f, 0.0f, 1.0f);
+    put(i, p);
 }
 
 // The corner that sizes a part: the one furthest from its anchor.
@@ -154,7 +161,8 @@ void mouse(const Map& m, bool on_canvas, float grip) {
         if (over >= 0) {
             if (io.MouseWheel != 0.0f) {
                 E.sel = over;
-                resize(over, hud::place(over).scale + 0.05f * io.MouseWheel);
+                if (ctrl()) fade(over, hud::place(over).opacity + 0.05f * io.MouseWheel);
+                else resize(over, hud::place(over).scale + 0.05f * io.MouseWheel);
             }
             if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
                 E.sel = over;
@@ -231,6 +239,9 @@ bool keys() {
     const float size = hud::place(E.sel).scale;
     if (pressed(ImGuiKey_Equal, ImGuiKey_KeypadAdd, true) || ImGui::IsKeyPressed(ImGuiKey_GamepadR2, true)) resize(E.sel, size + 0.01f);
     if (pressed(ImGuiKey_Minus, ImGuiKey_KeypadSubtract, true) || ImGui::IsKeyPressed(ImGuiKey_GamepadL2, true)) resize(E.sel, size - 0.01f);
+    const float opacity = hud::place(E.sel).opacity;
+    if (pressed(ImGuiKey_P, ImGuiKey_GamepadStart, true)) fade(E.sel, opacity + 0.05f);
+    if (pressed(ImGuiKey_O, ImGuiKey_GamepadBack, true)) fade(E.sel, opacity - 0.05f);
     if (ImGui::IsKeyPressed(ImGuiKey_Tab, false)) select_next(shift() ? -1 : 1);
     if (ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)) select_next(1);
     if (ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false)) select_next(-1);
@@ -242,6 +253,28 @@ bool keys() {
     if (pressed(ImGuiKey_R, ImGuiKey_GamepadFaceUp)) put(E.sel, {});
     if (pressed(ImGuiKey_F, ImGuiKey_GamepadFaceLeft)) set_filter((E.filter + 1) % kFilters);
     return pressed(ImGuiKey_Escape, ImGuiKey_GamepadFaceRight) || pressed(ImGuiKey_Enter, ImGuiKey_KeypadEnter);
+}
+
+// Two lines of speech in the subtitles' frame, about as the game draws them there (Xenoblade 3: 46 units tall, 53 apart, 26 over the
+// frame's lower edge). There is seldom a real one on the screen while the editor is open.
+void sample(const Map& m, int i) {
+    const hud::Part& p = hud::part(i);
+    const hud::Place place = hud::place(i);
+    const char* const lines[2] = {tr("字幕显示在这里，", "Subtitles are shown here,"), tr("最多两行。", "in up to two lines.")};
+    const hud::Box b = hud::box(i);
+    const float s = b.h / p.h, size = 46.0f * s * m.sy, edge = std::max(1.0f, 0.05f * size);
+    const auto alpha = [&](float a) { return static_cast<int>(std::lround(a * place.opacity)); };
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImFont* font = ImGui::GetFont();
+    for (int l = 0; l < 2; ++l) {
+        const ImVec2 mid = m.px(b.x + 0.5f * b.w, b.y + b.h - s * (l ? 26.0f : 79.0f)), wh = font->CalcTextSizeA(size, INFINITY, 0.0f, lines[l]);
+        const ImVec2 at(mid.x - 0.5f * wh.x, mid.y - 0.5f * wh.y);
+        for (int k = 0; k < 8; ++k) {
+            const float a = 0.785398f * static_cast<float>(k);
+            dl->AddText(font, size, ImVec2(at.x + edge * std::cos(a), at.y + edge * std::sin(a)), IM_COL32(40, 28, 20, alpha(90.0f)), lines[l]);
+        }
+        dl->AddText(font, size, at, IM_COL32(255, 250, 233, alpha(255.0f)), lines[l]);
+    }
 }
 
 void frames(const Map& m, float grip) {
@@ -258,6 +291,7 @@ void frames(const Map& m, float grip) {
             const ImU32 col = sel ? kGold : hidden ? kGrey : kFrame;
             dl->AddRectFilled(a, z, hidden ? IM_COL32(30, 34, 40, 150) : sel ? IM_COL32(240, 198, 92, 40) : IM_COL32(40, 120, 150, 45), 3.0f * line);
             dl->AddRect(a, z, col, 3.0f * line, 0, sel ? 2.5f * line : 1.5f * line);
+            if (hud::sample() == i) sample(m, i);
             char name[96];
             std::snprintf(name, sizeof name, hidden ? tr("%s（隐藏）", "%s (hidden)") : "%s", tr(hud::part(i).zh, hud::part(i).en));
             // The name inside the frame's top edge, or under it when the frame is off the top of the window.
@@ -287,7 +321,7 @@ bool panel() {
     constexpr ImGuiWindowFlags kFlags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoNav |
                                         ImGuiWindowFlags_AlwaysAutoResize;
     if (ImGui::Begin(title, nullptr, kFlags)) {
-        const char* const filters[kFilters] = {tr("探索", "Field"), tr("战斗", "Battle"), tr("全部", "All")};
+        const char* const filters[kFilters] = {tr("探索", "Field"), tr("战斗", "Battle"), tr("系统", "System"), tr("全部", "All")};
         for (int f = 0; f < kFilters; ++f) {
             if (f) ImGui::SameLine();
             if (ImGui::RadioButton(filters[f], E.filter == f)) set_filter(f);
@@ -320,6 +354,8 @@ bool panel() {
         }
         if (ImGui::SliderInt(tr("大小", "Size"), &size, static_cast<int>(hud::kMinScale * 100.0f), static_cast<int>(hud::kMaxScale * 100.0f), "%d%%", ImGuiSliderFlags_AlwaysClamp))
             resize(E.sel, static_cast<float>(size) / 100.0f);
+        int opacity = static_cast<int>(std::lround(p.opacity * 100.0f));
+        if (ImGui::SliderInt(tr("不透明度", "Opacity"), &opacity, 0, 100, "%d%%", ImGuiSliderFlags_AlwaysClamp)) fade(E.sel, static_cast<float>(opacity) / 100.0f);
         ImGui::PopItemWidth();
         bool show = !p.hidden;
         if (ImGui::Checkbox(tr("显示", "Show it"), &show)) {
@@ -345,11 +381,12 @@ bool panel() {
         ImGui::PushTextWrapPos(0.0f);
         ImGui::TextUnformatted(tr("拖动方框即可移动，拖动边角调整大小，右键点击隐藏。", "Drag a frame to move it, its corner to size it, right click to hide it."));
         if (ImGui::TreeNodeEx(tr("按键说明", "Keys and buttons"), ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanAvailWidth)) {
-            ImGui::TextUnformatted(tr("鼠标：滚轮调整大小；按住 Shift 拖动时不吸附。", "Mouse: the wheel sizes too. Hold Shift while dragging to stop it snapping."));
-            ImGui::TextUnformatted(tr("键盘：方向键移动（Shift 更快），+ / - 大小，Tab 下一个，H 隐藏，R 重置，F 筛选，Esc 完成。",
-                                      "Keyboard: arrows move (Shift: faster), + and - size, Tab next, H hide, R reset, F filter, Esc done."));
-            ImGui::TextUnformatted(tr("手柄：左摇杆或方向键移动，ZL / ZR 大小，L / R 切换，A 隐藏，X 重置，Y 筛选，B 完成。",
-                                      "Controller: left stick or d-pad moves, ZL and ZR size, L and R pick, A hide, X reset, Y filter, B done."));
+            ImGui::TextUnformatted(tr("鼠标：滚轮调整大小，Ctrl + 滚轮调整不透明度；按住 Shift 拖动时不吸附。",
+                                      "Mouse: the wheel sizes too, with Ctrl it changes the opacity. Hold Shift while dragging to stop it snapping."));
+            ImGui::TextUnformatted(tr("键盘：方向键移动（Shift 更快），+ / - 大小，O / P 不透明度，Tab 下一个，H 隐藏，R 重置，F 筛选，Esc 完成。",
+                                      "Keyboard: arrows move (Shift: faster), + and - size, O and P opacity, Tab next, H hide, R reset, F filter, Esc done."));
+            ImGui::TextUnformatted(tr("手柄：左摇杆或方向键移动，ZL / ZR 大小，- / + 不透明度，L / R 切换，A 隐藏，X 重置，Y 筛选，B 完成。",
+                                      "Controller: left stick or d-pad moves, ZL and ZR size, - and + opacity, L and R pick, A hide, X reset, Y filter, B done."));
         }
         ImGui::PopTextWrapPos();
         ImGui::PopStyleColor();
@@ -402,6 +439,7 @@ void hud_edit_draw(gfx::Overlay& ov, bool zh) {
     if (ImGui::Begin("##hud_edit_canvas", nullptr, kCanvas)) {
         mouse(m, ImGui::IsWindowHovered(), grip);
         done = keys();
+        hud::set_sample(hud::part(E.sel).system && !hud::place(E.sel).hidden ? E.sel : -1);
         frames(m, grip);
     }
     ImGui::End();

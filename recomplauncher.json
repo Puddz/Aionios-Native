@@ -1148,7 +1148,7 @@
     {
       "id": "hud_custom",
       "label": "Custom HUD layout",
-      "help": "Uses the HUD layout you made in the game: press F1, Display, Edit HUD to drag each part of the HUD around, size it or hide it. Off puts the game's own layout back and keeps yours. Applies live in the F1 menu.",
+      "help": "Uses the HUD layout you made in the game: press F1, Display, Edit HUD to drag each part of the HUD around, size it, fade it or hide it. Off puts the game's own layout back and keeps yours. Applies live in the F1 menu.",
       "in": "main",
       "choices": [
         {

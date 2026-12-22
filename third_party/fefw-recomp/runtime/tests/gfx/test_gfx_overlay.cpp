@@ -246,6 +246,7 @@ NXTEST(hud_editor_with_mouse_keyboard_and_pad) {
         {"list", "", "List", true, true, 0, 0, 240, 600, 0, 0},
         {"map", "", "Map", true, false, 1680, 0, 240, 240, 1920, 0},
         {"arts", "", "Arts", false, true, 1200, 720, 600, 240, 1920, 1080},
+        {"speech", "", "Speech", false, false, 360, 900, 1200, 110, 960, 1010, true},
     };
     const auto ini = std::filesystem::temp_directory_path() / "nxrt_hud_edit_test.ini";
     { std::ofstream(ini) << "; kept\n[xc3]\nhud_custom = false\n"; }
@@ -253,7 +254,7 @@ NXTEST(hud_editor_with_mouse_keyboard_and_pad) {
     Rig rig;
     REQUIRE(rig.make(false));
     Overlay& o = *rig.overlay;
-    hud::set_parts(kParts, 3);
+    hud::set_parts(kParts, 4);
     hud::set_battle(false);
     hud::set_enabled(false);
     hud::set_picture(0, 0, 1, 1);
@@ -325,6 +326,34 @@ NXTEST(hud_editor_with_mouse_keyboard_and_pad) {
     o.handle_event(key(SDL_SCANCODE_LSHIFT, false));
     frames(2);
     press(SDL_SCANCODE_MINUS);
+    CHECK_EQ(hud::format(), std::string("list 1 0 101, arts 0 -10 99"));
+
+    // The opacity: - and + on the pad, O and P, the wheel with Ctrl held; X puts it back with the rest. A part of neither group (the
+    // subtitles) has a filter of its own and is drawn with a sample while it is selected.
+    CHECK(hud::sample() == -1);
+    pad(hid::kBtnY);
+    CHECK(hud::sample() == 3);
+    pad(hid::kBtnMinus);
+    pad(hid::kBtnMinus);
+    pad(hid::kBtnPlus);
+    press(SDL_SCANCODE_O);
+    press(SDL_SCANCODE_O);
+    press(SDL_SCANCODE_P);
+    CHECK_EQ(hud::format(), std::string("list 1 0 101, arts 0 -10 99, speech 0 0 100 90%"));
+    o.handle_event(key(SDL_SCANCODE_LCTRL, true));
+    o.handle_event(motion(630, 385));   // beside the panel
+    frames(2);
+    {
+        input::Event e;
+        e.type = input::EventType::MouseWheel;
+        e.u.wheel = {0, -2.0f};
+        o.handle_event(e);
+    }
+    frames(2);
+    o.handle_event(key(SDL_SCANCODE_LCTRL, false));
+    frames(2);
+    CHECK_EQ(hud::format(), std::string("list 1 0 101, arts 0 -10 99, speech 0 0 100 80%"));
+    pad(hid::kBtnX);
     CHECK_EQ(hud::format(), std::string("list 1 0 101, arts 0 -10 99"));
 
     pad(hid::kBtnB);          // done: saved, X and Y no longer reach ImGui

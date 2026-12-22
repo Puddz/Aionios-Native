@@ -4,7 +4,8 @@
 // ([xc3] hud_custom, hud_layout; nxrt/hud_parts.h has the geometry, gfx/play/play_hud_edit.cpp the editor).
 //
 // Every screen of the HUD is a layout of the game's own UI library, 1920 x 1080, named by its resource file ("menu/image/mnu402_cont01").
-// Its root node takes a position and a scale, which nothing else in the game sets for these and which stay until they are set again. The
+// Its root node takes a position, a scale and a colour (its alpha fades the whole screen, on top of the game's own fading), which nothing
+// else in the game sets for these and which stay until they are set again. The
 // library hands every new layout to one function and every layout goes through one destructor, both called through a pointer, so both are
 // wrapped in the function table and no lifter site is needed: that gives the list of the layouts that are alive, by name.
 //
@@ -28,19 +29,22 @@
 #include "nxrt/log.h"
 #include "nxrt/memory.h"
 
+namespace nxrt::media { bool media_film_active(); }   // video_codec.cpp: a film is playing
+
 namespace {
 namespace hud = nxrt::hud;
 constexpr const char* kTag = "xc3";
 constexpr uint64_t kSetPosition = 0x7101150760ull;    // (node, s0 x, s1 y): moves a node from its place in the layout
 constexpr uint64_t kSetScale    = 0x7101150860ull;    // (node, s0 x, s1 y): 1 is the layout's own size
+constexpr uint64_t kSetColour   = 0x7101150940ull;    // (node, x1 four floats: red, green, blue, alpha): times the colours of everything under it
 constexpr uint64_t kLayoutMade  = 0x7100f85580ull;    // (factory, x1 layout): keeps a new layout; called twice for each
 constexpr uint64_t kLayoutGone  = 0x7100f77c30ull;    // the layout's deleting destructor
 constexpr uint64_t kLayoutClass = 0x7101aaa698ull;    // its vtable
-constexpr uint64_t kResourceAt = 0x30, kRootAt = 0x38, kNameAt = 0x2c, kFlagsAt = 0x108, kUserTransformAt = 0x140, kPositionAt = 0x10, kScaleAt = 0x1c;
+constexpr uint64_t kResourceAt = 0x30, kRootAt = 0x38, kNameAt = 0x2c, kFlagsAt = 0x108, kUserTransformAt = 0x140, kPositionAt = 0x10, kScaleAt = 0x1c, kColourAt = 0x30;
 
 // The parts, in the order the editor walks them. The boxes were measured in pictures at 16:9, each at its largest (seven in the party, both
 // sets of Arts, a two-line place name).
-enum { kParty, kEnemy, kTactics, kArts, kSheathe, kCounter, kMap, kGauge, kGoal, kItems, kSold, kPartCount };
+enum { kParty, kEnemy, kTactics, kArts, kSheathe, kCounter, kMap, kGauge, kGoal, kItems, kSold, kSubtitles, kPartCount };
 constexpr hud::Part kParts[kPartCount] = {
     {"party", "队伍 HP", "Party", true, true, 0, 12, 306, 680, 0, 0},
     {"enemy", "敌人 HP", "Enemy HP", true, true, 520, 24, 880, 116, 960, 0},
@@ -53,13 +57,14 @@ constexpr hud::Part kParts[kPartCount] = {
     {"objective", "目标", "Objective", true, false, 1275, 705, 645, 365, 1920, 1080},
     {"items", "获得的道具", "Picked-up items", true, true, 1065, 430, 400, 280, 1065, 570},
     {"auto_sold", "自动出售提示", "Auto-Sold notice", true, true, 1440, 478, 480, 100, 1920, 528},
+    {"subtitles", "字幕", "Subtitles", false, false, 360, 900, 1200, 110, 960, 1010, true},   // in scenes, films and the party's talk in the field
 };
 constexpr int kArtsScreen = kPartCount;               // the layout of the Arts and Tactics: only looked at, for hud::set_battle
 struct Screen { const char* name; int part; };
 constexpr Screen kScreens[] = {
     {"mnu402_cont01", kParty},   {"mnu401_cont01", kEnemy}, {"mnu426_cont01", kCounter}, {"mnu302_cont01", kMap}, {"mnu609_cont02", kGauge},
     {"mnu420_cont01", kSheathe}, {"mnu303_cont01", kGoal},  {"mnu329_cont01", kGoal},   {"mnu330_cont01", kGoal},
-    {"mnu316_cont01", kItems},   {"mnu318_cont01", kSold},
+    {"mnu316_cont01", kItems},   {"mnu318_cont01", kSold},   {"mnu702_cont01", kSubtitles},
     {"mnu417_cont01", kArtsScreen},
 };
 
@@ -111,6 +116,15 @@ void set_node(Ctx* c, uint64_t fn, uint64_t node, float x, float y) {
     std::memcpy(c, &saved, sizeof saved);
 }
 
+void set_colour(Ctx* c, uint64_t node, float* rgba) {
+    Ctx saved;
+    std::memcpy(&saved, c, sizeof saved);
+    c->x[0] = node;
+    c->x[1] = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(rgba));
+    nxrt::dispatch_call(c, g_base + (kSetColour - 0x7100000000ull));
+    std::memcpy(c, &saved, sizeof saved);
+}
+
 float empty_side() {   // beside a centred HUD, in HUD widths; 0 when the HUD fills the screen
     const float k = nxrt::gfx::tuning().ui_squeeze.load(std::memory_order_relaxed);
     return k > 1.0f ? 0.5f * (k - 1.0f) : 0.0f;
@@ -127,7 +141,7 @@ bool on_screen(const Live& v) {
 
 void place(Ctx* c, Live& v, const hud::Root& r) {
     const float x = r.x, y = r.hidden ? -4.0f * hud::kHeight : r.y;
-    const bool own = r.scale == 1.0f && x == 0.0f && y == 0.0f;
+    const bool own = r.scale == 1.0f && x == 0.0f && y == 0.0f && r.opacity == 1.0f;
     if (own && !v.changed) return;
     const uint64_t root = at<uint64_t>(v.layout + kRootAt);
     if (!root || !nxrt::mem::is_mapped(root, kUserTransformAt + 8)) return;
@@ -135,7 +149,14 @@ void place(Ctx* c, Live& v, const hud::Root& r) {
     // A node keeps three copies of its transform and takes them in turn, 30 times a second, so a screen that was changed once is looked at
     // each frame for as long as it lives, also when it is back at the game's own place.
     const uint64_t user = at<uint64_t>(root + kUserTransformAt);
-    if (!user || !nxrt::mem::is_mapped(user, kScaleAt + 8)) return;
+    if (!user || !nxrt::mem::is_mapped(user, kColourAt + 16)) return;
+    if (at<float>(user + kColourAt + 12) != r.opacity) {
+        float rgba[4];
+        std::memcpy(rgba, &at<float>(user + kColourAt), sizeof rgba);
+        rgba[3] = r.opacity;
+        set_colour(c, root, rgba);
+        v.changed = root;
+    }
     if (at<float>(user + kScaleAt) == r.scale && at<float>(user + kScaleAt + 4) == r.scale && at<float>(user + kPositionAt) == x &&
         at<float>(user + kPositionAt + 4) == y)
         return;
@@ -165,6 +186,15 @@ void window_bounds(Ctx* c) {
 float setting(const char* key, double def, double lo, double hi) {
     const double v = nxrt::config_get_double("xc3", key, def);
     return static_cast<float>(v >= lo && v <= hi ? v : v > hi ? hi : v < lo ? lo : def);   // def for a value that is not a number
+}
+
+// A film fills the HUD's own 16:9 area and nothing is drawn beside it, so while one plays its subtitles stay inside that area.
+void keep_on_film(hud::Root& r) {
+    const hud::Part& p = kParts[kSubtitles];
+    if (r.hidden || !nxrt::media::media_film_active()) return;
+    const float w = r.scale * p.w, h = r.scale * p.h, left = r.x + r.scale * p.x, top = r.y + r.scale * p.y;
+    r.x += (w >= hud::kWidth ? 0.5f * (hud::kWidth - w) : std::clamp(left, 0.0f, hud::kWidth - w)) - left;
+    r.y += std::clamp(top, 0.0f, std::max(0.0f, hud::kHeight - h)) - top;
 }
 
 // The plain settings as each part's base, and the Arts' two sides for the replay.
@@ -236,11 +266,16 @@ void xc3_hud_tick(Ctx* c, bool quarter) {
         t.ui_side_scale[i].store(p.scale, rlx);
         t.ui_side_x[i].store(p.x / hud::kWidth, rlx);
         t.ui_side_y[i].store(p.hidden ? 2.0f : p.y / hud::kHeight, rlx);
+        t.ui_side_opacity[i].store(p.opacity, rlx);
     }
     hud::Root roots[kPartCount];
     bool moved = false;
     for (int i = 0; i < kPartCount; ++i) {
         roots[i] = hud::root(i);
+        if (i == kSubtitles) {
+            keep_on_film(roots[i]);
+            if (hud::sample() == i) roots[i].opacity = 0.0f;   // the editor shows a sample in its place
+        }
         moved |= roots[i].x != 0.0f || roots[i].y != 0.0f || roots[i].scale != 1.0f;
     }
     g_moved.store(moved, rlx);

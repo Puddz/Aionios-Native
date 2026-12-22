@@ -1641,6 +1641,13 @@ struct UiPiece {
 UiPiece g_cur_piece;
 UiPiece g_vp_piece;             // what the viewports were last set with
 
+// The opacity of that piece (gfx::tuning().ui_side_opacity; set by ui_squeeze_now, 1: untouched). XC3's HUD shaders take a colour from the
+// block that holds the piece's transform and multiply the vertex colour with it, so the opacity goes into its alpha, in a copy of the block
+// (build_set): the sixth row for an image (a block of 160 bytes), the fourth for text (144 bytes).
+float g_cur_opacity = 1.0f;
+float g_set_opacity = 1.0f;     // what the bound descriptor sets were built with
+uint32_t ui_alpha_at(uint64_t block_size) { return block_size == 160 ? 92u : block_size == 144 ? 60u : 0u; }   // its byte offset; 0: not such a block
+
 // The palette's side of the current draw (ui_perspective_layer_at has said yes), its size and its place. k as in ui_squeeze_now, 1 when the
 // HUD fills the picture.
 void ui_place_piece(float k) {
@@ -1658,6 +1665,7 @@ void ui_place_piece(float k) {
     const float out = std::min((to_edge ? free : 0.0f) - in * hud, free + 0.1f * hud * base);
     g_cur_shift = out * static_cast<float>(side) + u.ui_side_x[at].load(rlx) * hud;
     g_cur_shift_y = u.ui_side_y[at].load(rlx) * hud_h;
+    g_cur_opacity = u.ui_side_opacity[at].load(rlx);
     const float scale = base * u.ui_side_scale[at].load(rlx);
     if (scale == 1.0f) return;
     g_cur_piece.scale = scale;
@@ -1695,6 +1703,7 @@ float ui_squeeze_now() {
     g_cur_shift = 0.0f;
     g_cur_shift_y = 0.0f;
     g_cur_piece = UiPiece{};
+    g_cur_opacity = 1.0f;
     g_cur_film_fit = false;
     g_cur_layer = 1.0f;
     g_cur_sc_squeeze = 1.0f;
@@ -3674,6 +3683,7 @@ VkDescriptorSet build_set(const ProgLayout& pl, uint32_t set, PushSet0* out_push
                         const VkDeviceSize want = std::min<VkDeviceSize>((bind.size ? bind.size : 65536) + kBlockSlack, 65536);
                         bool bound_tsr = false;
                         const bool ui_layer = d.nvn_stage == kVertex && idx == 1 && g_cur_layer != 1.0f && bind.size >= 64;   // ui_squeeze_now
+                        const uint32_t ui_alpha = d.nvn_stage == kVertex && idx == 0 && g_cur_opacity != 1.0f ? ui_alpha_at(bind.size) : 0u;
                         if (br.ok && tsr && ufs == 1.0f) {
                             Texture* dtex = S.depth_tex.get();
                             const VkExtent3D de = (dtex && tex_gpu(dtex)) ? tex_image_extent(dtex, 0) : VkExtent3D{0, 0, 0};
@@ -3718,7 +3728,7 @@ VkDescriptorSet build_set(const ProgLayout& pl, uint32_t set, PushSet0* out_push
                         }
                         if (bound_tsr) {
                             // already bound from the cached jittered upload copy
-                        } else if (br.ok && (ufs != 1.0f || tsr || ui_layer)) {
+                        } else if (br.ok && (ufs != 1.0f || tsr || ui_layer || ui_alpha)) {
                             // the game's scale on some floats of this block (nxrt/gfx_tuning.h): bound from a patched copy in the upload ring
                             const VkDeviceSize n = std::min<VkDeviceSize>({want, br.avail, 65536});
                             UploadAlloc u = F->upload(n, std::max<VkDeviceSize>(align, 256));
@@ -3739,6 +3749,12 @@ VkDescriptorSet build_set(const ProgLayout& pl, uint32_t set, PushSet0* out_push
                                     std::memcpy(row, at, sizeof row);
                                     for (float& v : row) v *= g_cur_layer;
                                     std::memcpy(at, row, sizeof row);
+                                }
+                                if (ui_alpha && n >= ui_alpha + sizeof(float)) {
+                                    float a;
+                                    std::memcpy(&a, static_cast<uint8_t*>(u.ptr) + ui_alpha, sizeof a);
+                                    a *= g_cur_opacity;
+                                    std::memcpy(static_cast<uint8_t*>(u.ptr) + ui_alpha, &a, sizeof a);
                                 }
                                 bi = {u.buffer, u.offset, n};
                             }
@@ -6090,6 +6106,10 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
     if (g_cur_layer != g_set_layer) {   // the layer matrix is bound from a narrowed copy, or no longer (build_set)
         g_set_layer = g_cur_layer;
         g_dirty |= kDesc | kDynVp;
+    }
+    if (g_cur_opacity != g_set_opacity) {   // the same for the block with the piece's colour
+        g_set_opacity = g_cur_opacity;
+        g_dirty |= kDesc;
     }
     set_dynamic_state(g_dirty, topo, indexed, index_type);
     rs_mark(kRsDyn);

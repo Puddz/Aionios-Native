@@ -17,9 +17,10 @@ constexpr hud::Part kParts[] = {
     {"list", "", "List", true, true, 0, 10, 300, 600, 0, 0},
     {"map", "", "Map", true, false, 1600, 0, 300, 400, 1920, 0},
     {"arts", "", "Arts", false, true, 1000, 700, 700, 300, 1920, 1080},
+    {"speech", "", "Speech", false, false, 360, 900, 1200, 110, 960, 1010, true},
 };
 void start() {
-    hud::set_parts(kParts, 3);
+    hud::set_parts(kParts, 4);
     hud::set_enabled(true);
     nxrt::gfx::tuning().ui_squeeze.store(1.0f);
 }
@@ -29,9 +30,9 @@ bool near(float a, float b) { return std::fabs(a - b) < 0.01f; }
 
 NXTEST(own_place_is_untouched) {
     start();
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         const hud::Root r = hud::root(i);
-        CHECK(r.scale == 1.0f && r.x == 0.0f && r.y == 0.0f && !r.hidden);
+        CHECK(r.scale == 1.0f && r.x == 0.0f && r.y == 0.0f && !r.hidden && r.opacity == 1.0f);
     }
     CHECK(hud::format().empty());
 }
@@ -75,6 +76,36 @@ NXTEST(text_round_trip) {
     hud::parse(t);
     CHECK_EQ(hud::format(), t);
     CHECK(near(hud::place(1).scale, 0.9f) && hud::place(2).hidden && hud::place(0).own());
+}
+
+NXTEST(opacity_in_the_text) {
+    start();
+    hud::set_place(1, {5.0f, 0.0f, 1.0f, false, 0.35f});
+    hud::set_place(2, {0.0f, 0.0f, 1.0f, true, 0.5f});
+    hud::set_place(3, {0.0f, 0.0f, 1.0f, false, 0.0f});
+    const std::string t = hud::format();
+    CHECK_EQ(t, std::string("map 5 0 100 35%, arts 0 0 100 hidden 50%, speech 0 0 100 0%"));
+    hud::reset();
+    CHECK(hud::root(1).opacity == 1.0f);
+    hud::parse(t);
+    CHECK_EQ(hud::format(), t);
+    CHECK(near(hud::root(1).opacity, 0.35f) && !hud::root(1).hidden && hud::root(2).hidden && hud::root(3).opacity == 0.0f);
+    hud::set_enabled(false);
+    CHECK(hud::root(1).opacity == 1.0f);
+    hud::set_enabled(true);
+    hud::parse("map 0 0 100 40% hidden, arts 0 0 100 900%, list 0 0 100 -5%, speech 0 0 100 soon");   // the words in any order, out of range, unknown
+    CHECK(hud::place(1).hidden && near(hud::place(1).opacity, 0.4f) && hud::place(2).own() && hud::place(0).opacity == 0.0f && hud::place(3).own());
+    hud::set_place(1, {0.0f, 0.0f, 1.0f, false, NAN});
+    CHECK(hud::place(1).opacity == 1.0f);
+}
+
+NXTEST(sample_only_while_the_editor_is_open) {
+    start();
+    hud::set_sample(3);
+    hud::edit_frame();
+    CHECK(hud::sample() == 3);
+    hud::set_sample(-1);
+    CHECK(hud::sample() == -1);
 }
 
 NXTEST(broken_text_is_harmless) {

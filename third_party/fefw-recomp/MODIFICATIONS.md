@@ -774,3 +774,9 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   dither_per_pixel_spirv.inc. Regenerated runtime/docs/CONFIG.md.
 - 2026-12-22: the performance overlay shows the real sizes of the game image and the 3D scene for a game module that does not report them:
   `dlss_sizes_in_use` in runtime/src/gfx/nvn/api_dlss_replay.cpp and api_dlss.h, used by `scaled_game_viewport_info` in nvn_gpu.cpp.
+- 2026-12-22: the HUD editor (GitHub issue #12): an opacity for every part (runtime/include/nxrt/hud_parts.h, runtime/src/gfx/hud_parts.cpp,
+  play/play_hud_edit.cpp, with keys, the wheel and the pad's - and + buttons, which runtime/src/gfx/overlay.cpp passes to a page that asks
+  for all buttons), a third group of parts, "System", and a sample of the subtitles while they are selected. In
+  runtime/include/nxrt/gfx_tuning.h and runtime/src/gfx/nvn/nvn_replay.cpp, `ui_side_opacity`: the opacity of each side of the turned
+  perspective pieces, put into the colour of the draw's own uniform block. Text of a card in play/play_ui.cpp. New checks in
+  runtime/tests/gfx/test_hud_parts.cpp and test_gfx_overlay.cpp. Regenerated runtime/docs/CONFIG.md.

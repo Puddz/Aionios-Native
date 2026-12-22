@@ -25,6 +25,7 @@ struct State {
     std::string saved;         // the layout's text as last loaded or saved
     bool changed = false;      // places were set since
     int64_t edited_ms = -1'000'000;
+    int sample = -1;
     Box picture{0.0f, 0.0f, 1.0f, 1.0f};
 };
 State& st() {
@@ -33,6 +34,7 @@ State& st() {
 }
 
 float scale_in_range(float s) { return std::isfinite(s) ? std::clamp(s, kMinScale, kMaxScale) : 1.0f; }
+float opacity_in_range(float o) { return std::isfinite(o) ? std::clamp(o, 0.0f, 1.0f) : 1.0f; }
 
 Root root_of(const Part& p, const Base& b, const Place& pl) {
     const float ax = b.x + b.scale * p.ax, ay = b.y + b.scale * p.ay;   // the anchor before the player's place
@@ -41,6 +43,7 @@ Root root_of(const Part& p, const Base& b, const Place& pl) {
     r.x = ax + pl.x + pl.scale * (b.x - ax);
     r.y = ay + pl.y + pl.scale * (b.y - ay);
     r.hidden = pl.hidden;
+    r.opacity = pl.opacity;
     return r;
 }
 
@@ -59,9 +62,10 @@ std::string format_of(const State& s) {
     for (int i = 0; i < s.count; ++i) {
         const Place& p = s.places[static_cast<size_t>(i)];
         if (p.own()) continue;
-        char line[160];
-        std::snprintf(line, sizeof line, "%s%s %.0f %.0f %.0f%s", out.empty() ? "" : ", ", s.parts[i].id, static_cast<double>(p.x), static_cast<double>(p.y),
-                      static_cast<double>(p.scale) * 100.0, p.hidden ? " hidden" : "");
+        char line[160], fade[16] = "";
+        if (p.opacity != 1.0f) std::snprintf(fade, sizeof fade, " %.0f%%", static_cast<double>(p.opacity) * 100.0);
+        std::snprintf(line, sizeof line, "%s%s %.0f %.0f %.0f%s%s", out.empty() ? "" : ", ", s.parts[i].id, static_cast<double>(p.x), static_cast<double>(p.y),
+                      static_cast<double>(p.scale) * 100.0, p.hidden ? " hidden" : "", fade);
         out += line;
     }
     return out;
@@ -75,14 +79,20 @@ void parse_into(State& s, const std::string& text) {
         if (end == std::string::npos) end = text.size();
         const std::string item = text.substr(at, end - at);
         at = end + 1;
-        char id[64] = {}, word[16] = {};
-        float x = 0, y = 0, size = 100;
-        const int n = std::sscanf(item.c_str(), " %63s %f %f %f %15s", id, &x, &y, &size, word);
+        char id[64] = {}, words[2][16] = {};
+        float x = 0, y = 0, size = 100, opacity = 100;
+        const int n = std::sscanf(item.c_str(), " %63s %f %f %f %15s %15s", id, &x, &y, &size, words[0], words[1]);
         if (n < 4 || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(size)) continue;
+        bool hidden = false;
+        for (const char* w : words) {
+            hidden |= !std::strcmp(w, "hidden");
+            float o = 0;
+            if (std::strchr(w, '%') && std::sscanf(w, "%f", &o) == 1) opacity = o;
+        }
         for (int i = 0; i < s.count; ++i)
             if (!std::strcmp(s.parts[i].id, id))
                 s.places[static_cast<size_t>(i)] = {std::clamp(x, -4.0f * kWidth, 4.0f * kWidth), std::clamp(y, -4.0f * kHeight, 4.0f * kHeight),
-                                                    scale_in_range(size / 100.0f), n == 5 && !std::strcmp(word, "hidden")};
+                                                    scale_in_range(size / 100.0f), hidden, opacity_in_range(opacity / 100.0f)};
     }
 }
 
@@ -135,6 +145,7 @@ void set_place(int i, const Place& p) {
     if (i < 0 || i >= s.count) return;
     Place q = p;
     q.scale = scale_in_range(q.scale);
+    q.opacity = opacity_in_range(q.opacity);
     if (!std::isfinite(q.x) || !std::isfinite(q.y)) q.x = q.y = 0.0f;
     s.places[static_cast<size_t>(i)] = q;
     s.changed = true;
@@ -203,6 +214,18 @@ bool editing() {
     State& s = st();
     std::lock_guard<std::mutex> lk(s.mu);
     return now_ms() - s.edited_ms < 500;
+}
+
+void set_sample(int i) {
+    State& s = st();
+    std::lock_guard<std::mutex> lk(s.mu);
+    s.sample = i;
+}
+
+int sample() {
+    State& s = st();
+    std::lock_guard<std::mutex> lk(s.mu);
+    return now_ms() - s.edited_ms < 500 ? s.sample : -1;
 }
 
 void set_battle(bool on) {
