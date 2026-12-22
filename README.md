@@ -15,6 +15,25 @@ ARM64 code to C++ ahead of time, compiles it for x86-64 and renders the game's g
 > **Bring your own copy of the game.** The repository and releases contain no game code, assets or keys.
 > The tools do not decrypt anything. Your PC builds the playable program and shader cache from your own dump.
 
+## Highlights
+
+### Edit the HUD in the game, like in World of Warcraft
+
+Press **F1**, then **Display**, then **Edit HUD**. Every part of the HUD gets a frame on top of the running game. Drag it
+where you want it.
+
+- **Move, resize, fade or hide** each part: the party's and the enemy's HP bars, the Arts, Tactics, the minimap, the
+  objective, the subtitles and five more. Sizes go from 20 to 200 %, opacity from 0 to 100 %.
+- Frames snap to the screen's edges, its middle and each other. Mouse, keyboard and controller all work.
+- Changes show at once and are saved as you make them. **Undo changes**, **Reset this part** and **Reset all** take you back.
+- On a wide display, parts can also go into the space beside a centred HUD.
+- Your layout is one line of text, so it is easy to share. [How it works](docs/SETTINGS.md#edit-hud-f1-menu)
+
+### Up to 240 FPS
+
+The game itself stops at 60. Pick a limit of 30, 60, 120, 144, 165, 180, 200 or 240 FPS, or unlock it. The game's speed
+stays the same. How high it really gets depends on your PC and on the place in the game.
+
 ## How far have I played?
 
 I've made it to **Chapter 2** without any trouble so far. The playthrough is going slowly because I keep
@@ -52,7 +71,7 @@ for more details.
 
 - Choose a monitor, window mode, resolution up to 4K, field of view, HDR, V-sync and a frame limit from 30 to 240 FPS.
 - Play at **16:9, 16:10, 21:9 or 32:9**. Keep the HUD and menus centred at their original proportions or stretch them. With a centred HUD, the battle Arts palette can sit in the screen's corner. Films keep their 16:9 shape on a wide display.
-- **Arrange the HUD yourself**: F1, Display, Edit HUD. Drag the minimap, the Arts, the HP bars and the rest where you want them, size them or hide them. Sliders for the size of the battle display and its two sides are there too.
+- **Edit HUD** (F1, Display): move, resize, fade or hide each part of the HUD, [as shown above](#edit-the-hud-in-the-game-like-in-world-of-warcraft). Sliders for the size of the battle display and its two sides are there too.
 - Choose the built-in temporal upscaler or NVIDIA DLSS/DLAA. On RTX 40-series and newer cards, enable frame
   generation full-time or only when needed. The launcher downloads NVIDIA's files on request.
 - Adjust texture filtering, low latency and how far away scenery, shadows, grass, field models and pickups appear.
