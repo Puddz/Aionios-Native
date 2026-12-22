@@ -39,7 +39,7 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Monitor | `controls.ini` | `[display] monitor` | `auto` (the main monitor) |
 | Keep aspect ratio | `controls.ini` | `[display] keep_aspect` | `1` |
 | Resolution | `nxrt.ini` | `[am] resolution` | `1920x1080` |
-| Frame rate | `controls.ini` | `[display] fps_limit` | `auto` (60 fps); `30`, `120`, `144`, `0` = unlocked (up to 144) |
+| Frame rate | `controls.ini` | `[display] fps_limit` | `auto` (60 fps); `30`, `120`, `144`, `165`, `180`, `200`, `240`, `0` = unlocked (up to 240) |
 | FPS counter; corner and detail (advanced) | `controls.ini` | `[fps] show`, `corner`, `detail` | `0` (F10 shows it), `top_left`, `1` |
 | Iris combat analytics | `nxrt.ini` | `[xc3] iris` | `false` (off). Requires the separate trusted plug-in at `recompdata/mods/Iris.zip`. Restart after changing it. F2 opens Iris and F3 toggles the meter. |
 | Iris controller shortcut | `nxrt.ini` | `[xc3] iris_pad` | `0`. Choose the controller buttons that open Iris. Takes effect on the next start. |

@@ -89,15 +89,15 @@ Each of these needed XC3's own code looked at. What was found, in the order they
 2. ✅ **Skip intro / boot logos: nothing to skip.** A cold start of 3.0.0 shows no logos and no intro film: the
    screen is the game's own "Loading…" for about 19 s (in-game shots every 2.5 s), then the title screen. The
    `[tweaks]` keys were Metroid Prime Remastered's and are gone from XC3's `controls.ini` (phase 0).
-3. ✅ **120 fps, 144 fps and unlocked.** XC3 holds its own 60: at the end of each frame `0x7101443300` spins on a
+3. ✅ **120 to 240 fps and unlocked.** XC3 holds its own 60: at the end of each frame `0x7101443300` spins on a
    stopwatch (`GetSystemTick`, 5.8 million reads a second) until period x vsyncs x 0.997 has passed (1/60 x 1). A
    midhook at `0x71014433a0` (`xc3/sites/sites-main.txt`, the first `main` site) lowers that wait to the limiter's
-   rate when Frame rate is 120 or 144; Unlocked (`fps_limit = 0`) leaves the display unpaced and the game at 144 at
+   rate when Frame rate is above 60; Unlocked (`fps_limit = 0`) leaves the display unpaced and the game at 240 at
    most. Tested in the field with the launcher setting: 120 reached ~95 fps on the test PC (its own limit), 144 and
    Unlocked ~95-101, 60 stays 60.0, no crash on the route. The world moves by the clock, not per frame: the HUD
    clock went 8:23 to 8:43 in 20 s at 60 fps and 8:20 to 8:36 in 16 s at 120, so more frames do not speed the game
-   up. Capped at 144 because a 1/240 s gate, or none, crashed the field load every time (3 of 3, a spatial query
-   in `0x710100b7e0`). Above 60 the setting applies from the next start; menus and the title stay near 60.
+   up. It was capped at 144 until v0.1.84 because every field load crashed at 240 (`0x710100b7e0`): the game counts
+   frames before it gives a file back, and the renderer still used it (`xc3/src/xc3_release_delay.cpp`). Above 60 the setting applies from the next start; menus and the title stay near 60.
 4. ✅ **DLSS frame generation.** XC3 draws its HUD onto the window texture after DLSS, as XC2 does, so the HUD-less
    colour comes from the same place: in the field it was taken before the UI on 1800 of 1800 frames, and 60 game fps
    were shown as 120 with either upscaler. The launcher offers it (`[dlss] frame_gen`), and the setup now downloads

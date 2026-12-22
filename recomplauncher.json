@@ -248,7 +248,7 @@
     {
       "id": "fps_limit",
       "label": "Frame rate",
-      "help": "XC3 on Switch 2 runs at 60 fps. 120 and 144 lift the game's own 60 fps lock for high-refresh monitors (the world still moves in real time); Unlocked draws as fast as the PC can, up to 144. 30 saves power on laptops and weak GPUs. Takes effect on the next start.",
+      "help": "XC3 on Switch 2 runs at 60 fps. 120 and up lift the game's own 60 fps lock for high-refresh monitors (the world still moves in real time). Above 144 needs a very fast PC, and busy places stay below the limit. Unlocked draws as fast as the PC can, up to 240. 30 saves power on laptops and weak GPUs. Takes effect on the next start.",
       "in": "controls",
       "choices": [
         {
@@ -276,7 +276,31 @@
           }
         },
         {
-          "label": "Unlocked (up to 144)",
+          "label": "165 fps",
+          "set": {
+            "display/fps_limit": "165"
+          }
+        },
+        {
+          "label": "180 fps",
+          "set": {
+            "display/fps_limit": "180"
+          }
+        },
+        {
+          "label": "200 fps",
+          "set": {
+            "display/fps_limit": "200"
+          }
+        },
+        {
+          "label": "240 fps",
+          "set": {
+            "display/fps_limit": "240"
+          }
+        },
+        {
+          "label": "Unlocked (up to 240)",
           "set": {
             "display/fps_limit": "0"
           }
@@ -1122,30 +1146,6 @@
       "group": "Display"
     },
     {
-      "id": "present_mode",
-      "label": "V-sync",
-      "in": "main",
-      "choices": [
-        {
-          "label": "On",
-          "set": {
-            "gfx/present_mode": "fifo"
-          }
-        },
-        {
-          "label": "Fast (mailbox)",
-          "set": {
-            "gfx/present_mode": "mailbox"
-          }
-        },
-        {
-          "label": "Off",
-          "set": {
-            "gfx/present_mode": "immediate"
-          }
-        }
-      ],
-    {
       "id": "combat_ui_scale",
       "label": "Combat UI size",
       "help": "The size of the battle display: the Arts on the right, the panel on the left, the party's HP bars and the enemy's HP bar. Each shrinks towards its own corner or edge of the HUD. 100% is the game's own size. Applies live in the F1 menu.",
@@ -1196,6 +1196,30 @@
       },
       "group": "Display"
     },
+    {
+      "id": "present_mode",
+      "label": "V-sync",
+      "in": "main",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "gfx/present_mode": "fifo"
+          }
+        },
+        {
+          "label": "Fast (mailbox)",
+          "set": {
+            "gfx/present_mode": "mailbox"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "gfx/present_mode": "immediate"
+          }
+        }
+      ],
       "defaults": {
         "gfx/present_mode": "fifo"
       },

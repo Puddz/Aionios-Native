@@ -734,3 +734,4 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   `ui_tilted_right`, the size and the place of the pieces of a perspective UI layer that are turned about the vertical axis (Xenoblade
   3's battle Arts palette; GitHub issue #12). Three F1 cards for them in runtime/src/gfx/play/play_ui.cpp ("Combat UI size", "left side",
   "right side"), with `card_ini_percent`, a slider kept in nxrt.ini.
+- In runtime/src/gfx/play/play_ui.cpp, the "Frame rate" card also offers 165, 180, 200 and 240 fps, and Unlocked goes up to 240.

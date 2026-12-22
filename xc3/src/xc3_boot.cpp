@@ -66,6 +66,7 @@ void xc3_rewards_init(uint64_t main_base);    // xc3_rewards.cpp
 void xc3_rewards_tick();
 void xc3_theater_install(uint64_t main_base);   // xc3_theater.cpp
 void xc3_combat_ui_install(uint64_t main_base);   // xc3_combat_ui.cpp
+void xc3_release_delay_install(uint64_t main_base);   // xc3_release_delay.cpp
 #include <vector>
 
 #include "xc3ns2/xc3ns2_game.h"
@@ -324,7 +325,6 @@ constexpr uint64_t kMainBase = 0x7100000000ull;
 // Module bases, filled from the table the exe hands over. File scope because the hook callbacks below are plain
 // function pointers and cannot capture anything.
 static uint64_t g_main_base = 0, g_sdk_base = 0, g_rtld_base = 0;
-static bool g_fast_frames = false;   // [nvn] present_interval_hz above 60 or 0: the frame-gate hook lifts the game's 60 fps lock
 
 // [xc3] combat_ui_scale, combat_ui_left, combat_ui_right (GitHub issue #12): the size of the battle Arts palette and the Tactics side, and where
 // each stands; the replay applies them to those draws (gfx_tuning.h, ui_tilted_*), and xc3_combat_ui.cpp gives the HP bars the same size. Read
@@ -344,6 +344,8 @@ static void combat_ui_tick() {
     if (s != s0 || l != l0 || r != r0) NXLOG_I("xc3", "combat UI: size %.2f, left side moved in by %.2f, right side by %.2f of the HUD's width", s, l, r);
 }
 
+static bool g_fast_frames = false;   // [nvn] present_interval_hz above 60 or 0: the frame-gate hook lifts the game's 60 fps lock
+static std::atomic<bool> g_gate_lifted{false};   // the last wait of the frame gate was shorter than the game's own
 
 // The module table: the exe owns it (it links the lifted libraries) and the DLL is handed it, so a small range
 // wrapper lets the loop below read the same in both builds.
@@ -1184,6 +1186,8 @@ static bool run_shader_prepare(bool interactive, bool force, const std::string& 
 // The exe half (xc3_stub.cpp) carries the lifted game code and this DLL carries the runtime, so a pair from two builds
 // crashes inside the guest with a break and no explanation (issue #71: a v0.2.7-10-g8105737-dirty exe beside a newer
 // xc3_rt.dll). Both are compiled with the same XC2_BUILD_STAMP, so the stub can compare them exactly and refuse.
+bool xc3_gate_lifted() { return g_gate_lifted.load(std::memory_order_relaxed); }   // for xc3_release_delay.cpp
+
 extern "C" __declspec(dllexport) const char* xc3_rt_build_stamp() { return XC2_BUILD_STAMP; }
 
 #ifdef XC3_PGO_GENERATE
@@ -1537,11 +1541,11 @@ int main(int argc, char **argv) {
     // so the frame limiter holds the console's 60 Hz display rate. XC3 steps its logic by the clock, not per frame: a 60 Hz run
     // and a 30 Hz run of the same scripted opening show every subtitle at the same wall-clock second (measured 2026-12-08).
     // [nvn] present_interval_hz in nxrt.ini (or NXRT_NVN_PRESENT_INTERVAL_HZ) overrides it; 0 turns pacing off.
-    // Above 60 the console rate follows [display] fps_limit (120 or 144; higher is held to 144; 0 = unlocked turns this pacing off) and the frame-gate
+    // Above 60 the console rate follows [display] fps_limit (120 to 240; higher is held to 240; 0 = unlocked turns this pacing off) and the frame-gate
     // hook below lets the game's own lock follow it. Read at start: a change in the F1 overlay applies from the next start.
     if (!nxrt::config_has("nvn", "present_interval_hz")) {
         const int cap = play_disp.fps_cap;   // -1 auto (60 here), 0 unlimited
-        const std::string hz = cap > 60 ? std::to_string(cap > 144 ? 144 : cap) : cap == 0 ? std::string("0") : std::string("60");
+        const std::string hz = cap > 60 ? std::to_string((std::min)(cap, 240)) : cap == 0 ? std::string("0") : std::string("60");
         nxrt::config_set("nvn", "present_interval_hz", hz.c_str());
         if (hz != "60") NXLOG_I("xc3", "fps_limit %d: console frame rate %s (0 = unpaced)", cap, hz.c_str());
     }
@@ -1573,6 +1577,12 @@ int main(int argc, char **argv) {
     // lies a varying part of a texel off the wanted point, and on distant ground seen at a flat angle the shader took the difference for
     // occlusion along whole rows: dark bands across the grass (GitHub issue #8). The weights now come from the texture's real size.
     if (!nxrt::config_has("nvn", "gather_weights_real_size")) nxrt::config_set("nvn", "gather_weights_real_size", "c43c06613749c77f");
+    // [nvn] console_size_targets: the motion blur marks which 20 by 20 pixel tiles of the screen move (tile maximum 48f3873e, tile mask
+    // 941e7a50, 64x36), then two draws make one rectangle per tile whose size is the mask read at the tile's centre. In a scaled mask that
+    // point lies between texels, the two draws covered different areas and the half-size picture showed through as pale bars and corners
+    // while the boat boosts (GitHub issue #10). The two maps keep the console's size; the blur itself is still drawn at the render scale.
+    if (!nxrt::config_has("nvn", "console_size_targets"))
+        nxrt::config_set("nvn", "console_size_targets", "48f3873e0e9398c6,941e7a508fe241f4");
     xc3_vault_config();
     // XC3's control.nacp (SupportedLanguageFlag 0x70DE) has no American English. The player's [system] language is kept (it was overwritten
     // with British English here, so no other language could be chosen); with "auto" the runtime takes the Windows language, a US English
@@ -1597,12 +1607,6 @@ int main(int argc, char **argv) {
         nxrt::LoadOptions lo;
         lo.name = g.file;
         lo.base = g.nx->base;
-    // [nvn] console_size_targets: the motion blur marks which 20 by 20 pixel tiles of the screen move (tile maximum 48f3873e, tile mask
-    // 941e7a50, 64x36), then two draws make one rectangle per tile whose size is the mask read at the tile's centre. In a scaled mask that
-    // point lies between texels, the two draws covered different areas and the half-size picture showed through as pale bars and corners
-    // while the boat boosts (GitHub issue #10). The two maps keep the console's size; the blur itself is still drawn at the render scale.
-    if (!nxrt::config_has("nvn", "console_size_targets"))
-        nxrt::config_set("nvn", "console_size_targets", "48f3873e0e9398c6,941e7a508fe241f4");
         std::string err;
         nxrt::Module *m = nxrt::module_load_nso_file(path.c_str(), lo, &err);
         if (!m) die("cannot load %s: %s", path.c_str(), err.c_str());
@@ -1695,14 +1699,15 @@ int main(int argc, char **argv) {
     xc3_vault_install(main_base);   // [xc3] vault: the standalone Heroes' Vault (xc3_vault.cpp)
     xc3_grass_install(main_base);   // [xc3] grass_native: the grass instance build in native code (xc3_grass.cpp)
     xc3_rewards_init(main_base);    // [xc3] cheats + reward_*: battle reward multipliers, run from the frame gate below (xc3_rewards.cpp)
+    xc3_combat_ui_install(main_base); // [xc3] combat_ui_scale: the HP bars, the palettes are done by the replay (xc3_combat_ui.cpp)
     xc3_theater_install(main_base); // [xc3] theater_outfits: an Event Theater outfit choice numbered as before the last outfit update (xc3_theater.cpp)
+    xc3_release_delay_install(main_base); // [xc3] release_by_time: files given back by the clock, not by frames, above 60 fps (xc3_release_delay.cpp)
 
     // The frame-rate gate (xc3/sites/sites-main.txt). XC3 ends each frame in 0x7101443300, spinning on a stopwatch until
     // period * vsyncs * 0.997 seconds have passed (period 1/60, vsyncs 1 on Switch 2): its own 60 fps lock, below the
-    xc3_combat_ui_install(main_base); // [xc3] combat_ui_scale: the HP bars, the palettes are done by the replay (xc3_combat_ui.cpp)
     // runtime's frame limiter. The midhook at 0x71014433a0 sees v0 = period * vsyncs and lowers it to the limiter's rate
-    // when that is above 60 (fps_limit 120, 144), at most to 144 fps (fps_limit 0, unlocked, and anything above 144 keep the
-    // game at 144 and leave the display unpaced). At 60 and below the game's own value is left alone. The world moves by the clock, not per frame: the HUD clock
+    // when that is above 60 (fps_limit 120 to 240), at most to 240 fps (also with fps_limit 0, unlocked, which leaves the
+    // display unpaced). At 60 and below the game's own value is left alone. The world moves by the clock, not per frame: the HUD clock
     // advanced 20 game minutes in 20 s at 60 fps and 29 in 29 s with the gate at 120 fps (~95 fps reached, 2026-12-08), so more frames do
     // not make the game run fast.
     nxrt::hook_add_mid(g_main_base + 0x14433a0, [](Ctx* c, uint64_t, void*) -> int {
@@ -1715,20 +1720,21 @@ int main(int argc, char **argv) {
             xc3::prompts::tick();
             xc3::title::tick();
             xc3_rewards_tick();
+            combat_ui_tick();
         }
         nxrt::FrameLimiter* lim = g_fast_frames ? nxrt::play::limiter() : nullptr;
         if (!lim) return 0;
         const double fps = lim->effective_fps();
         const float own = c->v[0].f[0];
-            combat_ui_tick();
-        // Never shorter than 1/144 s on average (the catch-up below takes at most a tenth off single frames): with the gate at
-        // 1/240 s or off, the field load crashed every time (3 of 3 runs, a spatial query in 0x710100b7e0 reading a node that was
-        // not there yet, 43 s into the scripted route); 120 and 144 ran clean.
-        constexpr double kMaxGameFps = 144.0;
+        // Never shorter than 1/240 s on average (the catch-up below takes at most a tenth off single frames), the highest rate the
+        // tests were made at. Until v0.1.84 it was 144: at 240 every load of a save crashed, because the game counts frames before it
+        // gives a file back (xc3_release_delay.cpp).
+        constexpr double kMaxGameFps = 240.0;
         float t = own;
         if (own > 0 && own <= 1.0f / 59.5f && (fps <= 0 || fps > 60.5))
             t = static_cast<float>(1.0 / (fps <= 0 || fps > kMaxGameFps ? kMaxGameFps : fps));
         static float logged = -1;
+        g_gate_lifted.store(t > 0 && t < own, std::memory_order_relaxed);
         if (t != logged) {
             logged = t;
             NXLOG_I("xc3", "frame gate: the game's own wait %.2f ms, used %.2f ms (limiter %.1f fps)", own * 1e3, t * 1e3, fps);
@@ -1760,7 +1766,7 @@ int main(int argc, char **argv) {
         // animation step by 30 / this value a frame: with the gate lifted to 120 the objective marker's pulse took 58
         // frames (0.48 s) where it takes 58 frames (0.97 s) at 60, and the title screen's glow 60 frames (0.5 s for 1.0 s).
         // While the gate is lifted the value follows the frame rate actually reached, never under 60: every comparison
-        // in the game is "== 30" or ">= 60", so 61..144 takes the 60 fps paths. [xc3] rate_sync = false leaves it at 60.
+        // in the game is "== 30" or ">= 60", so 61 to 240 takes the 60 fps paths. [xc3] rate_sync = false leaves it at 60.
         static const bool sync = nxrt::config_get_bool("xc3", "rate_sync", true);
         if (sync && t > 0 && t < own) {
             // This hook runs once per turn of the game's wait loop, several times a frame: the count of presented

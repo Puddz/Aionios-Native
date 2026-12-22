@@ -85,8 +85,8 @@ constexpr const char* kSizeLabelsEn[] = {
 };
 constexpr int kSizePresetCount = static_cast<int>(sizeof kSizePresets / sizeof kSizePresets[0]);
 
-// What XC3 runs at: its own 60 (auto), half of it, and the two lifted rates; 0 is unlocked, which the game holds at 144.
-constexpr int kFpsChoices[] = {-1, 30, 120, 144, 0};
+// What XC3 runs at: its own 60 (auto), half of it, and the lifted rates; 0 is unlocked, which the game holds at 240.
+constexpr int kFpsChoices[] = {-1, 30, 120, 144, 165, 180, 200, 240, 0};
 constexpr int kFpsChoiceCount = static_cast<int>(sizeof kFpsChoices / sizeof kFpsChoices[0]);
 
 constexpr const char* kAnisoZh[] = {"关闭 (与主机相同)", "2x", "4x", "8x", "16x"};
@@ -421,7 +421,7 @@ int window_mode_index(const std::string& mode) {
 
 void fps_label_text(int fps, char* buf, std::size_t n) {
     if (fps < 0) std::snprintf(buf, n, "%s", "60 fps");
-    else if (fps == 0) std::snprintf(buf, n, "%s", tr("不限制 (最高 144)", "Unlocked (up to 144)"));
+    else if (fps == 0) std::snprintf(buf, n, "%s", tr("不限制 (最高 240)", "Unlocked (up to 240)"));
     else std::snprintf(buf, n, "%d fps", fps);
 }
 
@@ -1140,8 +1140,8 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
             flabels.emplace_back(b);
         }
         if (card_choice_vec("fps_cap", "帧率", "Frame rate",
-                            "XC3 Switch 2 版以 60 fps 运行。120 和 144 会解除游戏自己的 60 fps 锁（世界仍按真实时间流动）；不限制最高到 144。30 更省电。高于 60 的选项下次启动生效。",
-                            "XC3 on Switch 2 runs at 60 fps. 120 and 144 lift the game's own 60 fps lock for high-refresh monitors (the world still moves in real time); Unlocked draws as fast as the PC can, up to 144. 30 saves power. Above 60 takes effect on the next start.",
+                            "XC3 Switch 2 版以 60 fps 运行。120 及以上会解除游戏自己的 60 fps 锁（世界仍按真实时间流动）；144 以上需要很快的电脑，在繁忙的地方达不到上限；不限制最高到 240。30 更省电。高于 60 的选项下次启动生效。",
+                            "XC3 on Switch 2 runs at 60 fps. 120 and up lift the game's own 60 fps lock for high-refresh monitors (the world still moves in real time). Above 144 needs a very fast PC, and busy places stay below the limit. Unlocked draws as fast as the PC can, up to 240. 30 saves power. Above 60 takes effect on the next start.",
                             &fidx, flabels)) {
             d.fps_cap = fvals[static_cast<std::size_t>(fidx)];
             mark(p);
