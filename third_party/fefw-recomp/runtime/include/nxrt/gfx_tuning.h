@@ -38,6 +38,20 @@ struct Tuning {
     std::atomic<float> ui_tilted_scale{1.0f};
     std::atomic<float> ui_tilted_left{0.0f};
     std::atomic<float> ui_tilted_right{0.0f};
+    // The player's own place for each side of those pieces, on top of the three above (nxrt/hud_parts.h; [0] left, [1] right): a size about
+    // the same corner, and how far to the right and down, in widths and heights of the HUD.
+    std::atomic<float> ui_side_scale[2]{1.0f, 1.0f};
+    std::atomic<float> ui_side_x[2]{0.0f, 0.0f};
+    std::atomic<float> ui_side_y[2]{0.0f, 0.0f};
+    // A centred HUD on a display taller than 16:9 (ui_squeeze below 1): the player has moved parts of it, so what stands above or below its
+    // own area is drawn there. Off, it is cut at the HUD's edges.
+    std::atomic<bool> ui_past_top{false};
+    bool ui_tilted_placed() const {   // any of them is not the game's own
+        constexpr auto r = std::memory_order_relaxed;
+        return ui_tilted_scale.load(r) != 1.0f || ui_tilted_left.load(r) != 0.0f || ui_tilted_right.load(r) != 0.0f ||
+               ui_side_scale[0].load(r) != 1.0f || ui_side_scale[1].load(r) != 1.0f || ui_side_x[0].load(r) != 0.0f ||
+               ui_side_x[1].load(r) != 0.0f || ui_side_y[0].load(r) != 0.0f || ui_side_y[1].load(r) != 0.0f;
+    }
     std::atomic<float> upscale_lod_bias{0.0f};   // automatic negative mip bias from temporal upscaler (material samplers only, issue #79)
     std::atomic<float> render_scale{0.0f};  // the NVN back end's resolution scale from the game's play settings ([display] render_scale); 0 = not set
     std::atomic<bool> game_handles_render_quality{false};   // true when the game module implements [upscale] render_quality in-engine; NVN stays 1.0x

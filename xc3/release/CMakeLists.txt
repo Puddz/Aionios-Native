@@ -135,7 +135,7 @@ add_library(xc3_rt SHARED
     "${XC3_ROOT}/xc3/src/xc3_rewards.cpp"
     "${XC3_ROOT}/xc3/src/xc3_theater.cpp"
     "${XC3_ROOT}/xc3/src/xc3_camera.cpp"
-    "${XC3_ROOT}/xc3/src/xc3_combat_ui.cpp"
+    "${XC3_ROOT}/xc3/src/xc3_hud.cpp"
     "${XC3_ROOT}/xc3/src/xc3_release_delay.cpp"
     "${XC3_ROOT}/xc3/src/xc3_ether.cpp"
     "${XC3_ROOT}/xc3/src/xc3_music.cpp"

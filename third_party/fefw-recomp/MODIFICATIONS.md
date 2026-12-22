@@ -750,3 +750,14 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2026-12-22: In runtime/src/kernel/starvation_guard.cpp, the core watch (`[sched] core_escape`) also takes a thread for held up when it
   ran less than a tenth of the time since the last look, by its cycle count: on some PCs the count of context switches goes up every
   2 ms for a waiting thread that gets no work done, and the watch then never acted.
+- 2026-12-22: The HUD editor (GitHub issue #12). New runtime/include/nxrt/hud_parts.h and runtime/src/gfx/hud_parts.cpp: the parts of the
+  game's HUD, the player's place, size and visibility of each, and their text form. New runtime/src/gfx/play/play_hud_edit.{h,cpp}: the
+  editor, opened from the "Edit HUD" card of runtime/src/gfx/play/play_ui.cpp, which also has the "Custom HUD layout" card
+  (`[xc3] hud_custom`, `hud_layout`). In runtime/src/gfx/overlay.cpp and runtime/include/nxrt/overlay.h, `set_pad_all_buttons` (X and Y for
+  a page that handles the pad itself) and the keys + and - of the main row and the keypad, and the keypad's Enter. In
+  runtime/include/nxrt/gfx_tuning.h and runtime/src/gfx/nvn/nvn_replay.cpp, `ui_side_scale`, `ui_side_x` and `ui_side_y`: a size and a place,
+  also up and down, for each side of the turned perspective pieces, and `ui_past_top`: a HUD centred on a display taller than 16:9 is
+  narrowed in the second row of its layer matrix once parts of it were moved, so what stands in the strips over and under it is drawn
+  and not cut. In runtime/src/gfx/nvn/nvn_present.cpp, the picture's rectangle in the
+  window goes to hud_parts. New runtime/tests/gfx/test_hud_parts.cpp and a test in runtime/tests/gfx/test_gfx_overlay.cpp. Regenerated
+  runtime/docs/CONFIG.md.

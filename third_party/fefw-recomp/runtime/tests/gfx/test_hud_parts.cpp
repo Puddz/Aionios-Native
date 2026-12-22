@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// The HUD editor's geometry and its saved text (nxrt/hud_parts.h).
+#include "test_framework.h"
+
+#include <cmath>
+#include <string>
+
+#include "nxrt/gfx_tuning.h"
+#include "nxrt/hud_parts.h"
+
+NXTEST_GROUP(gfx_hud_parts)
+
+namespace {
+
+namespace hud = nxrt::hud;
+constexpr hud::Part kParts[] = {
+    {"list", "", "List", true, true, 0, 10, 300, 600, 0, 0},
+    {"map", "", "Map", true, false, 1600, 0, 300, 400, 1920, 0},
+    {"arts", "", "Arts", false, true, 1000, 700, 700, 300, 1920, 1080},
+};
+void start() {
+    hud::set_parts(kParts, 3);
+    hud::set_enabled(true);
+    nxrt::gfx::tuning().ui_squeeze.store(1.0f);
+}
+bool near(float a, float b) { return std::fabs(a - b) < 0.01f; }
+
+}  // namespace
+
+NXTEST(own_place_is_untouched) {
+    start();
+    for (int i = 0; i < 3; ++i) {
+        const hud::Root r = hud::root(i);
+        CHECK(r.scale == 1.0f && r.x == 0.0f && r.y == 0.0f && !r.hidden);
+    }
+    CHECK(hud::format().empty());
+}
+
+NXTEST(size_keeps_the_anchor) {
+    start();
+    hud::set_place(1, {-100.0f, 50.0f, 0.5f, false});
+    const hud::Root r = hud::root(1);
+    CHECK(near(r.x + r.scale * 1920.0f, 1820.0f));   // the anchor, moved by the place alone
+    CHECK(near(r.y, 50.0f));
+    const hud::Box b = hud::box(1);
+    CHECK(near(b.x, 1660.0f) && near(b.y, 50.0f) && near(b.w, 150.0f) && near(b.h, 200.0f));
+}
+
+NXTEST(place_comes_after_the_base) {
+    start();
+    hud::set_base(2, {0.5f, 960.0f - 40.0f, 540.0f});   // half the size in the corner, moved in by 40
+    hud::set_place(2, {10.0f, -20.0f, 2.0f, false});
+    const hud::Root r = hud::root(2);
+    CHECK(near(r.scale, 1.0f));
+    CHECK(near(r.x + r.scale * 1920.0f, 1920.0f - 40.0f + 10.0f));
+    CHECK(near(r.y + r.scale * 1080.0f, 1080.0f - 20.0f));
+}
+
+NXTEST(off_keeps_the_places) {
+    start();
+    hud::set_place(0, {5.0f, 6.0f, 1.0f, true});
+    hud::set_enabled(false);
+    CHECK(hud::root(0).x == 0.0f && !hud::root(0).hidden);
+    hud::set_enabled(true);
+    CHECK(hud::root(0).x == 5.0f && hud::root(0).hidden);
+}
+
+NXTEST(text_round_trip) {
+    start();
+    hud::set_place(1, {-24.4f, 10.0f, 0.9f, false});
+    hud::set_place(2, {0.0f, 0.0f, 1.0f, true});
+    const std::string t = hud::format();
+    CHECK_EQ(t, std::string("map -24 10 90, arts 0 0 100 hidden"));
+    hud::reset();
+    hud::parse(t);
+    CHECK_EQ(hud::format(), t);
+    CHECK(near(hud::place(1).scale, 0.9f) && hud::place(2).hidden && hud::place(0).own());
+}
+
+NXTEST(broken_text_is_harmless) {
+    start();
+    hud::parse("nothing 1 2 3, map 1 2, ,, list 7 8 9999 hidden, arts nan 0 100, map -99999 0 100, list");
+    CHECK(near(hud::place(0).scale, hud::kMaxScale) && hud::place(0).hidden && hud::place(0).x == 7.0f);
+    CHECK(hud::place(2).own());
+    CHECK(hud::place(1).x >= -4.0f * hud::kWidth);
+    hud::parse("");
+    CHECK(hud::format().empty());
+}
+
+NXTEST(load_leaves_an_unchanged_text_alone) {
+    start();
+    hud::load("map 10 0 100");
+    CHECK(hud::place(1).x == 10.0f);
+    hud::set_place(1, {33.0f, 0.0f, 1.0f, false});
+    const std::string t = hud::save();
+    hud::load(t);
+    CHECK(hud::place(1).x == 33.0f);
+    hud::set_place(1, {44.0f, 0.0f, 1.0f, false});       // never saved: the saved text wins
+    hud::load(t);
+    CHECK(hud::place(1).x == 33.0f);
+}
+
+NXTEST(some_of_a_part_stays_in_view) {
+    start();
+    hud::Place p = hud::keep_in_view(1, {5000.0f, -5000.0f, 1.0f, false});
+    hud::Box b = hud::box_at(1, p);
+    CHECK(near(b.x, 1920.0f - hud::kKeepInView) && near(b.y + b.h, hud::kKeepInView));
+    nxrt::gfx::tuning().ui_squeeze.store(4.0f / 3.0f);   // a centred HUD at 21:9 has 320 units free on each side
+    p = hud::keep_in_view(1, {5000.0f, 0.0f, 1.0f, false});
+    b = hud::box_at(1, p);
+    CHECK(near(b.x, 2240.0f - hud::kKeepInView));
+    CHECK(near(hud::view().x, -320.0f) && near(hud::view().w, 2560.0f));
+    nxrt::gfx::tuning().ui_squeeze.store(0.9f);          // 16:10: 60 units over and under it
+    CHECK(near(hud::view().y, -60.0f) && near(hud::view().h, 1200.0f));
+    nxrt::gfx::tuning().ui_squeeze.store(1.0f);
+}

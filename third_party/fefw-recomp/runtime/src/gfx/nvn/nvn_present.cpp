@@ -14,6 +14,7 @@
 #include "nxrt/diag.h"
 #include "nxrt/extras.h"
 #include "nxrt/game.h"
+#include "nxrt/hud_parts.h"
 #include "nxrt/lowlat.h"
 #include "nxrt/movie_vdec.h"
 #include "extras/output_pass.h"
@@ -278,6 +279,16 @@ void present_on_render_thread(Window* w, int index, bool again) {
     // 16:9 video has no camera correction and must be fitted once at presentation.
     static const bool tall = nxrt::config_get_str("xc3", "aspect", "16:9") == "16:10";
     const bool fit_picture = keep_aspect() || (tall && nxrt::media::media_film_active());
+    {   // where the picture is in the window, for the HUD editor's frames: the fit PresentPass::record() makes
+        const double pw = crop[2] > 0 ? crop[2] : static_cast<double>(e.width), ph = crop[3] > 0 ? crop[3] : static_cast<double>(e.height);
+        double w = 1.0, h = 1.0;
+        if (fit_picture && pw > 0 && ph > 0 && fi.extent.width && fi.extent.height) {
+            const double a = pw / ph, b = static_cast<double>(fi.extent.width) / static_cast<double>(fi.extent.height);
+            if (a > b) h = b / a;
+            else w = a / b;
+        }
+        hud::set_picture(static_cast<float>(0.5 - 0.5 * w), static_cast<float>(0.5 - 0.5 * h), static_cast<float>(w), static_cast<float>(h));
+    }
     auto draw_picture = [&](VkImageView from, VkImageView to) {   // also frame generation's HUD-less colour (nvn_framegen.h)
         if (op && (hs.scene_hdr || hs.output != extras::OutputKind::Sdr8 || extras::upscale_mode() == extras::UpscaleMode::Fsr1 ||
                    extras::upscale_mode() == extras::UpscaleMode::Nis || pic.active)) {

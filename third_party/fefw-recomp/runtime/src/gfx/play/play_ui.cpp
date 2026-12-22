@@ -36,6 +36,7 @@
 #include "nxrt/platform.h"
 #include "play_game.h"
 #include "play_hints.h"
+#include "play_hud_edit.h"
 
 namespace nxrt::play {
 
@@ -61,6 +62,7 @@ const ImU32 kColGrey = IM_COL32(105, 120, 136, 255);
 
 // ---- Language state -----------------------------------------------------------------------------------------------------------------
 bool g_zh = false;
+bool g_edit_hud = false;   // the "Edit HUD" card was picked: the editor opens on the next frame
 const char* tr(const char* zh, const char* en) { return g_zh ? zh : en; }
 
 // ---- Static option tables -----------------------------------------------------------------------------------------------------------
@@ -1003,6 +1005,20 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
                         "适用于 21:9 与 32:9 且 HUD 居中时。「屏幕两角」将战斗中的战技移到右侧、战术移到左侧，其余 HUD 仍居中。重启后生效。",
                         "For 21:9 and 32:9 displays with a centred HUD. Screen corners moves the Arts in battle out to the right and Tactics out to the left; the rest of the HUD stays in the middle. Takes effect after a restart.",
                         "xc3", "arts_palette", "hud", kPal, kPalZh, kPalEn, 2);
+        if (hud_edit_available()) {
+            if (card_button("hud_edit", "编辑 HUD", "Edit HUD",
+                            "自由摆放 HUD：在游戏画面上拖动每个部分，调整大小或将其隐藏。支持鼠标、键盘与手柄。立即生效。",
+                            "Arrange the HUD yourself: drag each part around on top of the game, make it larger or smaller, or hide it. With the mouse, the keyboard or a controller. Applies at once.",
+                            tr("打开", "Open")))
+                g_edit_hud = true;
+            static constexpr const char* kOffOn[] = {"false", "true"};
+            static constexpr const char* kOffOnZh[] = {"关闭", "开启"};
+            static constexpr const char* kOffOnEn[] = {"Off", "On"};
+            card_ini_choice(p, "hud_custom", "自定义 HUD 布局", "Custom HUD layout",
+                            "使用在「编辑 HUD」中做好的布局。关闭时恢复游戏原本的布局，自己的布局会保留。立即生效。",
+                            "Uses the layout made in Edit HUD. Off puts the game's own layout back and keeps yours for later. Applies at once.",
+                            "xc3", "hud_custom", "false", kOffOn, kOffOnZh, kOffOnEn, 2, false);
+        }
         card_ini_percent(p, "combat_ui_scale", "战斗界面大小", "Combat UI size",
                          "战斗界面的大小：右侧的战技面板、左侧面板、队伍的 HP 条与敌人的 HP 条，各自向 HUD 的边角缩小。100% 为游戏原本的大小。立即生效。",
                          "The size of the battle display: the Arts on the right, the panel on the left, the party's HP bars and the enemy's HP bar. Each shrinks towards its own corner or edge of the HUD. 100% is the game's own size. Applies at once.",
@@ -2392,8 +2408,24 @@ void draw_settings_menu(UiHost& host, gfx::Overlay& ov) {
     }
     static int last_frame = -2;
     const int frame = ImGui::GetFrameCount();
-    const bool opened = frame != last_frame + 1;
+    bool opened = frame != last_frame + 1;
     last_frame = frame;
+    if (opened) {   // hidden with the editor on (F1): the menu comes back, not the editor
+        hud_edit_close(ov);
+        g_edit_hud = false;
+    }
+    if (g_edit_hud) {
+        g_edit_hud = false;
+        hud_edit_open(ov);
+    }
+    static bool edited = false;
+    if (hud_edit_active()) {
+        edited = true;
+        hud_edit_draw(ov, g_zh);
+        return;
+    }
+    if (edited) opened = true;   // back from the editor
+    edited = false;
     if (opened) {
         g_pane.rows_focused = false;
         g_pane.focus_header = false;

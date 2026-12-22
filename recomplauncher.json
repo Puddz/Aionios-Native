@@ -1146,6 +1146,30 @@
       "group": "Display"
     },
     {
+      "id": "hud_custom",
+      "label": "Custom HUD layout",
+      "help": "Uses the HUD layout you made in the game: press F1, Display, Edit HUD to drag each part of the HUD around, size it or hide it. Off puts the game's own layout back and keeps yours. Applies live in the F1 menu.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "On",
+          "set": {
+            "xc3/hud_custom": "true"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "xc3/hud_custom": "false"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/hud_custom": "false"
+      },
+      "group": "Display"
+    },
+    {
       "id": "combat_ui_scale",
       "label": "Combat UI size",
       "help": "The size of the battle display: the Arts on the right, the panel on the left, the party's HP bars and the enemy's HP bar. Each shrinks towards its own corner or edge of the HUD. 100% is the game's own size. Applies live in the F1 menu.",

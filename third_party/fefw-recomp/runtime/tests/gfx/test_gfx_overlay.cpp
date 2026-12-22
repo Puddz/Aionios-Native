@@ -3,8 +3,16 @@
 // restored when hidden, extra panels, the configured toggle key.
 #include <SDL3/SDL.h>
 
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+
 #include "gfx_test_util.h"
+#include "nxrt/config.h"
+#include "nxrt/hud_parts.h"
+#include "nxrt/input_source.h"
 #include "nxrt/overlay.h"
+#include "play/play_hud_edit.h"
 NXTEST_GROUP(gfx_overlay)
 
 using namespace gfxtest;
@@ -228,4 +236,104 @@ NXTEST(menu_changes_are_applied_between_frames) {
     o.apply_pending();   // nothing pending: nothing happens
     CHECK_EQ(rig.rend->stats().swapchain_creates, creates);
     CHECK_EQ(rig.dev->validation_stats().errors, 0ull);
+}
+
+NXTEST(hud_editor_with_mouse_keyboard_and_pad) {
+    namespace hud = nxrt::hud;
+    namespace hid = nxrt::hid;
+    using nxrt::play::hud_edit_active;
+    static constexpr hud::Part kParts[] = {   // the window is 800 x 450: 1 pixel is 2.4 HUD units
+        {"list", "", "List", true, true, 0, 0, 240, 600, 0, 0},
+        {"map", "", "Map", true, false, 1680, 0, 240, 240, 1920, 0},
+        {"arts", "", "Arts", false, true, 1200, 720, 600, 240, 1920, 1080},
+    };
+    const auto ini = std::filesystem::temp_directory_path() / "nxrt_hud_edit_test.ini";
+    { std::ofstream(ini) << "; kept\n[xc3]\nhud_custom = false\n"; }
+    nxrt::config_load_file(ini.string().c_str());
+    Rig rig;
+    REQUIRE(rig.make(false));
+    Overlay& o = *rig.overlay;
+    hud::set_parts(kParts, 3);
+    hud::set_battle(false);
+    hud::set_enabled(false);
+    hud::set_picture(0, 0, 1, 1);
+    bool open = false;
+    o.set_menu([&] {
+        if (open) nxrt::play::hud_edit_open(o);
+        open = false;
+        if (hud_edit_active()) nxrt::play::hud_edit_draw(o, false);
+    });
+    o.set_visible(true);
+    open = true;
+    const auto frames = [&](int n) { while (n--) rig.frame(); };
+    const auto pad = [&](hid::NpadButtonBit b) {   // a short press
+        CHECK(o.set_menu_pad(hid::btn(b), 0, 0) == ~0ull);
+        frames(2);
+        o.set_menu_pad(0, 0, 0);
+        frames(2);
+    };
+    const auto press = [&](int sc) {
+        o.handle_event(key(sc, true));
+        frames(2);
+        o.handle_event(key(sc, false));
+        frames(2);
+    };
+    frames(4);
+    REQUIRE(hud_edit_active());
+    CHECK(hud::enabled() && hud::editing());
+
+    // The mouse drags the map from the middle of its frame by 100 pixels left and 50 down.
+    const auto button = [&](bool down, float x, float y) {
+        input::Event e;
+        e.type = down ? input::EventType::MouseButtonDown : input::EventType::MouseButtonUp;
+        e.u.button = {1, 1, x, y};
+        o.handle_event(e);
+        frames(3);
+    };
+    o.handle_event(motion(750, 50));
+    frames(3);
+    button(true, 750, 50);
+    o.handle_event(motion(650, 100));
+    frames(3);
+    button(false, 650, 100);
+    std::printf("    dragged: %s\n", hud::format().c_str());
+    CHECK(std::fabs(hud::place(1).x + 240.0f) < 12.0f && std::fabs(hud::place(1).y - 120.0f) < 12.0f);   // 12: it may have snapped
+    CHECK_EQ(nxrt::config_get_str("xc3", "hud_layout"), hud::format());
+    CHECK(nxrt::config_get_bool("xc3", "hud_custom"));
+
+    // The pad: R picks the next part of the field (the Arts are not one), X puts a part back, A hides, ZR sizes.
+    pad(hid::kBtnX);
+    CHECK(hud::place(1).own());
+    pad(hid::kBtnR);
+    pad(hid::kBtnA);
+    CHECK(hud::place(0).hidden && !hud::place(1).hidden);
+    pad(hid::kBtnA);
+    pad(hid::kBtnZR);
+    CHECK(!hud::place(0).hidden && std::fabs(hud::place(0).scale - 1.01f) < 0.001f);
+    pad(hid::kBtnRight);
+    CHECK(hud::place(0).x == 1.0f && hud::place(0).y == 0.0f);
+    pad(hid::kBtnY);          // the battle's parts
+    pad(hid::kBtnL);
+    pad(hid::kBtnA);
+    CHECK(hud::place(2).hidden);
+
+    // The keyboard: Shift moves ten units, + and - size.
+    press(SDL_SCANCODE_H);
+    o.handle_event(key(SDL_SCANCODE_LSHIFT, true));
+    frames(2);
+    press(SDL_SCANCODE_UP);
+    o.handle_event(key(SDL_SCANCODE_LSHIFT, false));
+    frames(2);
+    press(SDL_SCANCODE_MINUS);
+    CHECK_EQ(hud::format(), std::string("list 1 0 101, arts 0 -10 99"));
+
+    pad(hid::kBtnB);          // done: saved, X and Y no longer reach ImGui
+    CHECK(!hud_edit_active());
+    CHECK_EQ(nxrt::config_get_str("xc3", "hud_layout"), std::string("list 1 0 101, arts 0 -10 99"));
+    std::string text;
+    { std::ifstream f(ini); text.assign(std::istreambuf_iterator<char>(f), {}); }
+    CHECK(text.find("; kept") != std::string::npos && text.find("list 1 0 101, arts 0 -10 99") != std::string::npos);
+    nxrt::config_load_string("");
+    std::filesystem::remove(ini);
+    hud::set_parts(nullptr, 0);
 }

@@ -26,7 +26,7 @@ option is added or its choices change, change both `launcher/settings.json` and 
 
 Only in the menu, because they are tuning or need the game running: window size, key bindings, stick centre and outer
 range, texture LOD bias, ASTC quality, the two GPU memory switches, the spatial
-sharpener, HDR highlight boost, UI brightness and test patterns, the counter hotkey, and the Cheats tab (below). Only in the
+sharpener, HDR highlight boost, UI brightness and test patterns, the counter hotkey, the HUD editor (below), and the Cheats tab (below). Only in the
 launcher: the output device list of this PC, and the launcher's own two options. In neither:
 `[xc3] no_aggro`, a developer switch for test runs (field enemies do not notice the party), set in `nxrt.ini` by hand.
 `[xc3] grass_native`, a developer switch (on by default): `false` runs the game's own grass instance build, `check` runs both and compares them.
@@ -66,6 +66,7 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Display aspect | `nxrt.ini` | `[xc3] aspect` | `16:9` (off), `16:10`, `21:9`, `32:9` |
 | HUD aspect | `nxrt.ini` | `[xc3] hud` | `fit` (16:9 shape, centred); `stretch` |
 | Arts palette position | `nxrt.ini` | `[xc3] arts_palette` | `hud` (with the HUD); `corner` (screen corners; 21:9 and 32:9 with a centred HUD) |
+| Custom HUD layout | `nxrt.ini` | `[xc3] hud_custom` | `false`. `true` uses the layout made with **Edit HUD** in the F1 menu ([below](#edit-hud-f1-menu)); saving a change there turns it on |
 | Combat UI size | `nxrt.ini` | `[xc3] combat_ui_scale` | `1` (the game's own size); down to `0.1`. The Arts, the panel on the left, the party's HP bars and the enemy's HP bar, each towards its own corner or edge of the HUD |
 | Combat UI, left side and right side | `nxrt.ini` | `[xc3] combat_ui_left`, `combat_ui_right` | `0` (the normal place); `-0.5` to `0.5` of the HUD's width, above 0 towards the middle, below 0 towards the edge of the screen and never past it |
 | Field UI, left side and right side | `nxrt.ini` | `[xc3] field_ui_left`, `field_ui_right` | `0` (the normal place); `-0.5` to `0.5` of the HUD's width, as above. Left: the party's HP bars, also in battle. Right: the minimap, the place and time, the gauge beside it, the enemy counter and the objective |
@@ -168,6 +169,23 @@ python tools/ci/check_play_settings.py  # controls.ini keys: read and written, n
   runtime reports.
 - **The overlay is missing entirely**: the game still runs; `--gfx window` plus editing the two files by hand is the way
   back in. The settings page is not a single point of failure.
+
+## Edit HUD (F1 menu)
+
+F1, **Display**, **Edit HUD** puts a frame over each part of the game's HUD. Drag a frame to move the part, drag its corner (or
+turn the wheel) to size it from 20 to 200 percent, right-click to hide it. Frames snap to the screen, the middle and each other;
+hold Shift to stop that. **Field** and **Battle** choose which frames are shown, so the battle parts can be placed while standing in
+the field. The keyboard and a controller work too; the small window lists their keys. Changes show in the game at once and are saved
+as you make them. **Undo changes** goes back to how it was when you opened the editor.
+
+The parts: the party's HP bars, the enemy's HP bar, Tactics with the left Arts, the Arts, the Sheathe prompt, the enemy counter, the
+minimap with the place and time, the gauge beside it, and the objective with its button hints. What stands over the world (the marker
+of a quest, names, damage numbers), the Chain Attack screens, pop-ups and the menus stay the game's own. A part shows only when the
+game shows it.
+
+The layout is kept as text in `nxrt.ini`, `[xc3] hud_layout`: `minimap -24 10 90, enemy_count 0 0 100 hidden` is the part, how far it
+is moved right and down (the HUD is 1920 x 1080), its size in percent, and `hidden`. It is counted from where the sliders of the
+Display page put the part, so the two work together. To share a layout, copy that line.
 
 ## Cheats (F1 menu)
 

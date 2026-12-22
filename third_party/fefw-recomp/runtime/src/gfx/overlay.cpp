@@ -75,6 +75,11 @@ ImGuiKey map_key(int sc) {
         case SDL_SCANCODE_RSHIFT: return ImGuiKey_RightShift;
         case SDL_SCANCODE_LALT: return ImGuiKey_LeftAlt;
         case SDL_SCANCODE_RALT: return ImGuiKey_RightAlt;
+        case SDL_SCANCODE_EQUALS: return ImGuiKey_Equal;
+        case SDL_SCANCODE_MINUS: return ImGuiKey_Minus;
+        case SDL_SCANCODE_KP_PLUS: return ImGuiKey_KeypadAdd;
+        case SDL_SCANCODE_KP_MINUS: return ImGuiKey_KeypadSubtract;
+        case SDL_SCANCODE_KP_ENTER: return ImGuiKey_KeypadEnter;
         default: return ImGuiKey_None;
     }
 }
@@ -382,6 +387,7 @@ struct Overlay::Impl {
     uint64_t menu_mask = 0;               // held back from the game until released (the press that opened or closed the menu)
     std::atomic<bool> hold_on_hide{false};   // the overlay was hidden: what is held at the next poll stays away from the game
     uint64_t menu_stick = 0;              // d-pad bits the left stick pressed at the last poll
+    std::atomic<bool> pad_all{false};     // set_pad_all_buttons
 
     // menu state applied by apply_pending()
     bool want_mode = false;
@@ -1261,6 +1267,7 @@ bool Overlay::wants_keyboard() const { return impl_->visible && imgui_wants(impl
 void Overlay::add_panel(const std::string& title, std::function<void()> fn) { impl_->panels.push_back({title, std::move(fn)}); }
 void Overlay::set_menu(std::function<void()> fn) { impl_->menu = std::move(fn); }
 void Overlay::request_hide() { impl_->want_hide.store(true); }
+void Overlay::set_pad_all_buttons(bool on) { impl_->pad_all.store(on); }
 const Overlay::Context& Overlay::context() const { return impl_->ctx; }
 
 uint64_t Overlay::set_menu_pad(uint64_t b, int lx, int ly) {
@@ -1313,6 +1320,7 @@ uint64_t Overlay::set_menu_pad(uint64_t b, int lx, int ly) {
             {hid::kBtnR, ImGuiKey_GamepadR1},           {hid::kBtnZL, ImGuiKey_GamepadL2},        {hid::kBtnZR, ImGuiKey_GamepadR2},
             {hid::kBtnUp, ImGuiKey_GamepadDpadUp},      {hid::kBtnDown, ImGuiKey_GamepadDpadDown}, {hid::kBtnLeft, ImGuiKey_GamepadDpadLeft},
             {hid::kBtnRight, ImGuiKey_GamepadDpadRight}};
+        static const std::pair<hid::NpadButtonBit, ImGuiKey> kMore[] = {{hid::kBtnX, ImGuiKey_GamepadFaceUp}, {hid::kBtnY, ImGuiKey_GamepadFaceLeft}};
         // a button held from before the menu opened (the chord) counts only once it is released and pressed again
         const uint64_t changed = (eff ^ eff_prev) & ~(s.menu_mask & b);
         if (changed) {
@@ -1323,6 +1331,10 @@ uint64_t Overlay::set_menu_pad(uint64_t b, int lx, int ly) {
             for (const auto& kv : kMap) {
                 const uint64_t bit = hid::btn(kv.first);
                 if (changed & bit) io.AddKeyEvent(kv.second, (eff & bit) != 0);
+            }
+            for (const auto& kv : kMore) {   // a release always, so that none stays down when the page closes
+                const uint64_t bit = hid::btn(kv.first);
+                if ((changed & bit) && (s.pad_all.load(std::memory_order_relaxed) || !(eff & bit))) io.AddKeyEvent(kv.second, (eff & bit) != 0);
             }
             ImGui::SetCurrentContext(prev);
         }

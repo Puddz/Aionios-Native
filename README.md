@@ -52,7 +52,7 @@ for more details.
 
 - Choose a monitor, window mode, resolution up to 4K, field of view, HDR, V-sync and a frame limit from 30 to 240 FPS.
 - Play at **16:9, 16:10, 21:9 or 32:9**. Keep the HUD and menus centred at their original proportions or stretch them. With a centred HUD, the battle Arts palette can sit in the screen's corner. Films keep their 16:9 shape on a wide display.
-- Make the battle display smaller (the Arts, Tactics, the party's and the enemy's HP bars) and move its left and right sides.
+- **Arrange the HUD yourself**: F1, Display, Edit HUD. Drag the minimap, the Arts, the HP bars and the rest where you want them, size them or hide them. Sliders for the size of the battle display and its two sides are there too.
 - Choose the built-in temporal upscaler or NVIDIA DLSS/DLAA. On RTX 40-series and newer cards, enable frame
   generation full-time or only when needed. The launcher downloads NVIDIA's files on request.
 - Adjust texture filtering, low latency and how far away scenery, shadows, grass, field models and pickups appear.

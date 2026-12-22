@@ -1590,6 +1590,7 @@ struct CurDraw { uint32_t mode = 0, first = 0, count = 0; bool indexed = false; 
 CurDraw g_cur_draw;   // the draw being set up (ui_squeeze_now looks at its corners)
 float g_cur_widen = 1.0f;   // set by ui_squeeze_now: the horizontal factor for this draw's viewport (gfx::tuning().ui_view_aspect)
 float g_cur_shift = 0.0f;   // set by ui_squeeze_now: this draw moves right by this share of the picture's width (gfx::tuning().ui_tilted_to_edge)
+float g_cur_shift_y = 0.0f; // and down by this share of its height (gfx::tuning().ui_side_y)
 
 // The UI's layer transform is a 4x4 matrix at the head of the vertex stage's uniform block 1 (XC3: identity for the flat HUD). A layer with
 // a perspective projection of its own has a w row that reads z, (0, 0, -1, c), and its aspect is |m11 / m00|. True when that aspect is
@@ -1643,16 +1644,21 @@ UiPiece g_vp_piece;             // what the viewports were last set with
 // The palette's side of the current draw (ui_perspective_layer_at has said yes), its size and its place. k as in ui_squeeze_now, 1 when the
 // HUD fills the picture.
 void ui_place_piece(float k) {
-    const float scale = gfx::tuning().ui_tilted_scale.load(std::memory_order_relaxed);
-    const float left = gfx::tuning().ui_tilted_left.load(std::memory_order_relaxed), right = gfx::tuning().ui_tilted_right.load(std::memory_order_relaxed);
-    const bool to_edge = k > 1.0f && gfx::tuning().ui_tilted_to_edge.load(std::memory_order_relaxed);
-    if (!to_edge && scale == 1.0f && left == 0.0f && right == 0.0f) return;
+    constexpr auto rlx = std::memory_order_relaxed;
+    const auto& u = gfx::tuning();
+    const bool to_edge = k > 1.0f && u.ui_tilted_to_edge.load(rlx);
+    if (!to_edge && !u.ui_tilted_placed()) return;
     const int side = ui_tilted_side();
     if (!side) return;
+    const int at = side > 0 ? 1 : 0;
+    const float base = u.ui_tilted_scale.load(rlx), in = (side > 0 ? u.ui_tilted_right : u.ui_tilted_left).load(rlx);
     const float hud = k > 1.0f ? 1.0f / k : 1.0f, free = 0.5f * (1.0f - hud);   // the HUD's width, the empty side beside it
+    const float hud_h = k < 1.0f ? k : 1.0f;                                    // and its height
     // Outwards at most to the screen's edge: the empty side, and what the game itself leaves free (Xenoblade 3: a tenth of the HUD's width).
-    const float out = std::min((to_edge ? free : 0.0f) - (side > 0 ? right : left) * hud, free + 0.1f * hud * scale);
-    g_cur_shift = out * static_cast<float>(side);
+    const float out = std::min((to_edge ? free : 0.0f) - in * hud, free + 0.1f * hud * base);
+    g_cur_shift = out * static_cast<float>(side) + u.ui_side_x[at].load(rlx) * hud;
+    g_cur_shift_y = u.ui_side_y[at].load(rlx) * hud_h;
+    const float scale = base * u.ui_side_scale[at].load(rlx);
     if (scale == 1.0f) return;
     g_cur_piece.scale = scale;
     g_cur_piece.ax = side > 0 ? 1.0f - free : free;
@@ -1667,9 +1673,11 @@ bool g_cur_film_fit = false;   // set by ui_squeeze_now: this draw is narrowed b
 // the vertex stage's uniform block 1) is the identity, the flat HUD, the narrowing goes into that matrix instead: the block is bound from
 // a copy whose first row is divided by the factor (build_set), the viewport stays whole, and only the game's own scissors are narrowed.
 // Same picture inside the HUD's area, and what reaches past it is drawn. [nvn] ui_squeeze_in_layer = false: the viewport as before.
-float g_cur_layer_x = 1.0f;    // set by ui_squeeze_now: factor on the first row of this draw's layer matrix (1: untouched)
+// A HUD that is centred on a tall display is squeezed the same way in the second row, but only once the player has moved parts of it up or
+// down (gfx::tuning().ui_past_top).
+float g_cur_layer = 1.0f;      // set by ui_squeeze_now: factor on that row of this draw's layer matrix (1: untouched)
 float g_cur_sc_squeeze = 1.0f; // set by ui_squeeze_now: the factor the game's scissors of this draw are narrowed by
-float g_set_layer_x = 1.0f;    // the factor the bound descriptor sets were built with
+float g_set_layer = 1.0f;      // the factor the bound descriptor sets were built with
 bool ui_layer_is_identity() {
     const GState::Bind& ub = S.ubo[kVertex][1];
     if (!ub.addr || ub.size < 64) return false;
@@ -1685,9 +1693,10 @@ bool ui_layer_is_identity() {
 float ui_squeeze_now() {
     g_cur_widen = 1.0f;
     g_cur_shift = 0.0f;
+    g_cur_shift_y = 0.0f;
     g_cur_piece = UiPiece{};
     g_cur_film_fit = false;
-    g_cur_layer_x = 1.0f;
+    g_cur_layer = 1.0f;
     g_cur_sc_squeeze = 1.0f;
     const float k = gfx::tuning().ui_squeeze.load(std::memory_order_relaxed);
     const float va = gfx::tuning().ui_view_aspect.load(std::memory_order_relaxed);
@@ -1695,10 +1704,7 @@ float ui_squeeze_now() {
     const bool film = nxrt::media::media_film_active();
     if (k < 1.0f && film) return 1.0f;   // the present pass fits movie and subtitles together
     if (!squeezing && !view_wide) {   // the HUD is the game's own; only the battle palette may have a size and a place of its own
-        const auto& u = gfx::tuning();
-        if ((u.ui_tilted_scale.load(std::memory_order_relaxed) != 1.0f || u.ui_tilted_left.load(std::memory_order_relaxed) != 0.0f ||
-             u.ui_tilted_right.load(std::memory_order_relaxed) != 0.0f) &&
-            !film && P.ncolor == 1 && hudless_is_window_texture(P.color[0].tex) && ui_perspective_layer_at(1.0f))
+        if (gfx::tuning().ui_tilted_placed() && !film && P.ncolor == 1 && hudless_is_window_texture(P.color[0].tex) && ui_perspective_layer_at(1.0f))
             ui_place_piece(1.0f);
         return 1.0f;
     }
@@ -1761,15 +1767,24 @@ float ui_squeeze_now() {
     // is narrowed about that viewport's centre by the matrix, which is not where the picture's centre is.
     const bool whole_vp = !S.nvp || (S.vp[0][0] == 0.0f && S.vp[0][2] * P.scale >= static_cast<float>(P.extent.width) - 1.0f);
     if (in_layer && k > 1.0f && whole_vp && ui_layer_is_identity()) {
-        g_cur_layer_x = 1.0f / k;
+        g_cur_layer = 1.0f / k;
         g_cur_sc_squeeze = k;
         return 1.0f;
+    }
+    if (k < 1.0f && gfx::tuning().ui_past_top.load(std::memory_order_relaxed)) {
+        const bool whole_h = !S.nvp || (S.vp[0][1] == 0.0f && S.vp[0][3] * P.scale >= static_cast<float>(P.extent.height) - 1.0f);
+        if (in_layer && whole_h && ui_layer_is_identity()) {
+            g_cur_layer = k;
+            g_cur_sc_squeeze = k;
+            return 1.0f;
+        }
     }
     return k;
 }
 float g_vp_squeeze = 1.0f;
 float g_vp_widen = 1.0f;
 float g_vp_shift = 0.0f;
+float g_vp_shift_y = 0.0f;
 
 void set_viewports_and_scissors() {
     VkCommandBuffer cb = F->cb;
@@ -1786,9 +1801,12 @@ void set_viewports_and_scissors() {
     g_vp_centered = center_ui;
     const float squeeze = ui_squeeze_now();
     const float sc_squeeze = g_cur_sc_squeeze;
+    const bool past_top = gfx::tuning().ui_past_top.load(std::memory_order_relaxed);
     const float widen = g_cur_widen;
     const float shift = g_cur_shift * static_cast<float>(P.extent.width);
     g_vp_shift = g_cur_shift;
+    const float shift_y = g_cur_shift_y * static_cast<float>(P.extent.height);
+    g_vp_shift_y = g_cur_shift_y;
     const UiPiece piece = g_cur_piece;
     g_vp_piece = piece;
     const float piece_x = piece.ax * static_cast<float>(P.extent.width), piece_y = piece.ay * static_cast<float>(P.extent.height);
@@ -1923,6 +1941,7 @@ void set_viewports_and_scissors() {
             h *= piece.scale;
         }
         x += shift;
+        y += shift_y;
         // Upper-left origin: window y is the image row from the top and NDC +y is the top edge of the rectangle (negative height).
         // Lower-left origin (the GL convention): window y 0 is memory row 0 and NDC -y is the first row, so no flip.
         const bool lower_left = S.window_origin == NVN_WINDOW_ORIGIN_MODE_LOWER_LEFT;
@@ -1938,7 +1957,7 @@ void set_viewports_and_scissors() {
                            : VkViewport{x, y + h, w, -h, S.dr[i][0], S.dr[i][1] == 0.0f && S.dr[i][0] == 0.0f ? 1.0f : S.dr[i][1]};
         if (i < S.nsc) {
             sc[i] = scissor_rect(S.sc[i]);
-            // Narrowed in the layer matrix (g_cur_layer_x): a scissor over the whole width stays whole, the game's own clips follow.
+            // Narrowed in the layer matrix (g_cur_layer): a scissor over the whole width stays whole, the game's own clips follow.
             const float sq = squeeze > 1.0f ? squeeze
                            : (sc_squeeze > 1.0f && !(sc[i].offset.x == 0 && sc[i].extent.width >= P.extent.width)) ? sc_squeeze : 1.0f;
             if (sq > 1.0f) {
@@ -1949,10 +1968,13 @@ void set_viewports_and_scissors() {
                 const int32_t x1 = static_cast<int32_t>(std::ceil(pad + right / sq - 0.001f));
                 sc[i].offset.x = std::max<int32_t>(0, x0);
                 sc[i].extent.width = static_cast<uint32_t>(std::max<int32_t>(0, std::min<int32_t>(x1, static_cast<int32_t>(P.extent.width)) - sc[i].offset.x));
-            } else if (squeeze < 1.0f) {
-                const float pad = static_cast<float>(P.extent.height) * (1.0f - squeeze) * 0.5f;
-                const float top = pad + static_cast<float>(sc[i].offset.y) * squeeze;
-                const float bottom = top + static_cast<float>(sc[i].extent.height) * squeeze;
+            } else if (const float sqy = std::min(squeeze, sc_squeeze);
+                       sqy < 1.0f && !(past_top && sc[i].offset.y == 0 && sc[i].extent.height >= P.extent.height)) {
+                const float pad = static_cast<float>(P.extent.height) * (1.0f - sqy) * 0.5f;
+                const float from = past_top ? static_cast<float>(S.sc[i][1]) * P.scale : static_cast<float>(sc[i].offset.y);
+                const float len = past_top ? static_cast<float>(S.sc[i][3]) * P.scale : static_cast<float>(sc[i].extent.height);
+                const float top = pad + from * sqy;
+                const float bottom = top + len * sqy;
                 sc[i].offset.y = std::max(0, static_cast<int32_t>(std::floor(top)));
                 const auto end = std::min(static_cast<int32_t>(P.extent.height), static_cast<int32_t>(std::ceil(bottom)));
                 sc[i].extent.height = static_cast<uint32_t>(std::max(0, end - sc[i].offset.y));
@@ -1974,6 +1996,13 @@ void set_viewports_and_scissors() {
                 const int32_t x1 = std::clamp<int32_t>(sc[i].offset.x + static_cast<int32_t>(sc[i].extent.width) + dx, x0, ext);
                 sc[i].offset.x = x0;
                 sc[i].extent.width = static_cast<uint32_t>(x1 - x0);
+            }
+            if (shift_y != 0.0f && !(sc[i].offset.y == 0 && sc[i].extent.height >= P.extent.height)) {
+                const int32_t ext = static_cast<int32_t>(P.extent.height), dy = static_cast<int32_t>(std::lround(shift_y));
+                const int32_t y0 = std::clamp<int32_t>(sc[i].offset.y + dy, 0, ext);
+                const int32_t y1 = std::clamp<int32_t>(sc[i].offset.y + static_cast<int32_t>(sc[i].extent.height) + dy, y0, ext);
+                sc[i].offset.y = y0;
+                sc[i].extent.height = static_cast<uint32_t>(y1 - y0);
             }
             if (center_ui) {
                 const int32_t pad_x_px = std::max<int32_t>(0, static_cast<int32_t>(std::lround(uw_pad_x)));
@@ -3644,7 +3673,7 @@ VkDescriptorSet build_set(const ProgLayout& pl, uint32_t set, PushSet0* out_push
                         constexpr VkDeviceSize kBlockSlack = 64;
                         const VkDeviceSize want = std::min<VkDeviceSize>((bind.size ? bind.size : 65536) + kBlockSlack, 65536);
                         bool bound_tsr = false;
-                        const bool ui_layer = d.nvn_stage == kVertex && idx == 1 && g_cur_layer_x != 1.0f && bind.size >= 64;   // ui_squeeze_now
+                        const bool ui_layer = d.nvn_stage == kVertex && idx == 1 && g_cur_layer != 1.0f && bind.size >= 64;   // ui_squeeze_now
                         if (br.ok && tsr && ufs == 1.0f) {
                             Texture* dtex = S.depth_tex.get();
                             const VkExtent3D de = (dtex && tex_gpu(dtex)) ? tex_image_extent(dtex, 0) : VkExtent3D{0, 0, 0};
@@ -3704,11 +3733,12 @@ VkDescriptorSet build_set(const ProgLayout& pl, uint32_t set, PushSet0* out_push
                                     v *= ufs;
                                     std::memcpy(static_cast<uint8_t*>(u.ptr) + i * 4, &v, 4);
                                 }
-                                if (ui_layer && n >= 16) {   // the flat HUD's layer matrix: x narrowed about the centre
+                                if (ui_layer && n >= 32) {   // the flat HUD's layer matrix: x narrowed about the centre, on a tall display y
                                     float row[4];
-                                    std::memcpy(row, u.ptr, sizeof row);
-                                    for (float& v : row) v *= g_cur_layer_x;
-                                    std::memcpy(u.ptr, row, sizeof row);
+                                    uint8_t* at = static_cast<uint8_t*>(u.ptr) + (nxrt::gfx::tuning().ui_squeeze.load(std::memory_order_relaxed) < 1.0f ? sizeof row : 0);
+                                    std::memcpy(row, at, sizeof row);
+                                    for (float& v : row) v *= g_cur_layer;
+                                    std::memcpy(at, row, sizeof row);
                                 }
                                 bi = {u.buffer, u.offset, n};
                             }
@@ -6054,9 +6084,9 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
     }
     rs_mark(kRsPipe);
     if (want_ultrawide_center_ui() != g_vp_centered) g_dirty |= kDynVp;
-    if (ui_squeeze_now() != g_vp_squeeze || g_cur_widen != g_vp_widen || g_cur_shift != g_vp_shift || !(g_cur_piece == g_vp_piece)) g_dirty |= kDynVp;
-    if (g_cur_layer_x != g_set_layer_x) {   // the layer matrix is bound from a narrowed copy, or no longer (build_set)
-        g_set_layer_x = g_cur_layer_x;
+    if (ui_squeeze_now() != g_vp_squeeze || g_cur_widen != g_vp_widen || g_cur_shift != g_vp_shift || g_cur_shift_y != g_vp_shift_y || !(g_cur_piece == g_vp_piece)) g_dirty |= kDynVp;
+    if (g_cur_layer != g_set_layer) {   // the layer matrix is bound from a narrowed copy, or no longer (build_set)
+        g_set_layer = g_cur_layer;
         g_dirty |= kDesc | kDynVp;
     }
     set_dynamic_state(g_dirty, topo, indexed, index_type);

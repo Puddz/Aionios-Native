@@ -156,6 +156,8 @@ public:
     // shoulders (X, Y, + and - are not passed on). Returns the buttons the game must not see: all while visible, then those still held from
     // the press that closed it until they are released.
     uint64_t set_menu_pad(uint64_t buttons, int lx, int ly);
+    // For a page that handles the pad by itself, with ImGui's navigation off (the HUD editor): X and Y are passed on too.
+    void set_pad_all_buttons(bool on);
 
     // Applies menu choices that cannot be made in the middle of a frame. Call before Renderer::begin_frame().
     void apply_pending();
