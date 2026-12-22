@@ -321,6 +321,7 @@ constexpr int kThreadSystemThreadInformation = 40;   // NtQueryInformationThread
 constexpr int kWatchPollMs = 4;
 constexpr int kAwayMinMs = 100;                      // away at least this long, then back once the core has been mostly idle for kCalmMs
 constexpr int kCalmMs = 50;
+constexpr uint64_t kRanShare = 10;                   // under a tenth of the time between two looks counts as not having run
 
 struct Watched {
     HANDLE h = nullptr;            // its own handle: keeps the thread id from being used again
@@ -328,6 +329,7 @@ struct Watched {
     uint64_t own = 0, pool = 0;
     std::string name;
     ULONG switches = 0;
+    ULONG64 cycles = 0, clock = 0;    // what it had run at the last look, and that look's time, both in the processor's clock
     int ready_polls = 0;
     bool away = false;
     uint64_t away_mask = 0;
@@ -379,8 +381,16 @@ void watch_loop(Watch* w) {
             ++i;
             if (!t.away) {
                 const bool ready = r.thread_state == kStateReady || r.thread_state == kStateStandby || r.thread_state == kStateDeferredReady;
-                t.ready_polls = !ready ? 0 : r.context_switches == t.switches ? t.ready_polls + 1 : 1;
+                // Whether it ran since the last look. The count of context switches alone does not say so: on some PCs it goes up every 2 ms
+                // for a thread that waits and gets no work done (seen on Windows 11 26300 with a core held for 400 ms).
+                ULONG64 cycles = 0;
+                const bool have = QueryThreadCycleTime(t.h, &cycles) && cycles && t.cycles;
+                const ULONG64 clock = __rdtsc();
+                const bool stood = r.context_switches == t.switches || (have && (cycles - t.cycles) * kRanShare < clock - t.clock);
+                t.ready_polls = !ready ? 0 : stood ? t.ready_polls + 1 : 1;
                 t.switches = r.context_switches;
+                t.cycles = cycles;
+                t.clock = clock;
                 if (t.ready_polls < 2) continue;
                 uint64_t others = 0;
                 for (const Watched& o : w->list) others |= o.own;

@@ -747,3 +747,6 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   lost. Regenerated runtime/docs/CONFIG.md.
 - 2026-12-22: Regenerated runtime/docs/CONFIG.md for `[xc3] blend_fast_turns` (fast camera turns that the game took for cuts,
   xc3/src/xc3_camera.cpp; GitHub issue #14). No runtime source changed.
+- 2026-12-22: In runtime/src/kernel/starvation_guard.cpp, the core watch (`[sched] core_escape`) also takes a thread for held up when it
+  ran less than a tenth of the time since the last look, by its cycle count: on some PCs the count of context switches goes up every
+  2 ms for a waiting thread that gets no work done, and the watch then never acted.
