@@ -65,6 +65,7 @@ void xc3_grass_install(uint64_t main_base);   // xc3_grass.cpp
 void xc3_rewards_init(uint64_t main_base);    // xc3_rewards.cpp
 void xc3_rewards_tick();
 void xc3_theater_install(uint64_t main_base);   // xc3_theater.cpp
+void xc3_camera_install(uint64_t main_base);   // xc3_camera.cpp
 void xc3_combat_ui_install(uint64_t main_base);   // xc3_combat_ui.cpp
 void xc3_field_ui_set(float left, float right);
 void xc3_release_delay_install(uint64_t main_base);   // xc3_release_delay.cpp
@@ -1706,6 +1707,7 @@ int main(int argc, char **argv) {
     xc3_rewards_init(main_base);    // [xc3] cheats + reward_*: battle reward multipliers, run from the frame gate below (xc3_rewards.cpp)
     xc3_combat_ui_install(main_base); // [xc3] combat_ui_scale: the HP bars, the palettes are done by the replay; field_ui_left, field_ui_right (xc3_combat_ui.cpp)
     xc3_theater_install(main_base); // [xc3] theater_outfits: an Event Theater outfit choice numbered as before the last outfit update (xc3_theater.cpp)
+    xc3_camera_install(main_base); // [xc3] blend_fast_turns: a fast camera turn is not taken for a cut (xc3_camera.cpp)
     xc3_release_delay_install(main_base); // [xc3] release_by_time: files given back by the clock, not by frames, above 60 fps (xc3_release_delay.cpp)
     xc3_ether_install(main_base);   // Ether Channels: never more orbs in the air than the game has room for (xc3_ether.cpp)
     xc3_music_install(main_base);   // [xc3] chain_attack_music, menu_music: play on instead of changing to that music (xc3_music.cpp)

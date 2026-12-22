@@ -745,3 +745,5 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   `field_ui_right`; GitHub issue #12). In runtime/src/gfx/nvn/nvn_replay.cpp (`set_viewports_and_scissors`), a clip that is narrowed with a
   centred HUD is narrowed from the game's own rectangle: it was cut to the target first, so what a piece draws past the HUD's edge was
   lost. Regenerated runtime/docs/CONFIG.md.
+- 2026-12-22: Regenerated runtime/docs/CONFIG.md for `[xc3] blend_fast_turns` (fast camera turns that the game took for cuts,
+  xc3/src/xc3_camera.cpp; GitHub issue #14). No runtime source changed.
