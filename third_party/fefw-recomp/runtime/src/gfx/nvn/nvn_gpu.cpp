@@ -34,6 +34,7 @@
 #include "nxrt/log.h"
 #include "nxrt/lowlat.h"
 #include "vk_gauges.h"
+#include "api_dlss.h"
 #include "nvn_gpu_internal.h"
 #include "nvn_submission_cache.h"
 #include "nvn_impl.h"
@@ -1855,8 +1856,16 @@ GameViewportInfo scale_viewport_info(const GameViewportInfo& gvi, float scene_sc
 }
 
 GameViewportInfo scaled_game_viewport_info() {
-    const GameViewportInfo gvi = game_viewport_info();
+    GameViewportInfo gvi = game_viewport_info();
     if (!be::gpu::active()) return gvi;
+    // A game module that does not report its sizes (Xenoblade 3): the ones the upscaler really worked with, already in image pixels. Without
+    // them the overlay took the window's size for both and showed 4K and 100% for a game that renders at 1080p.
+    uint32_t in[2], out_size[2];
+    if (!gvi.base_w && be::dlss_sizes_in_use(in, out_size)) {
+        gvi.render_w = in[0], gvi.render_h = in[1];
+        gvi.base_w = out_size[0], gvi.base_h = out_size[1];
+        return gvi;
+    }
     static const int out_min = static_cast<int>(nxrt::config_get_int("gfx", "output_min_width", 1920));
     // Call render_scale() first to ensure lazy init of scales, then read out_scale and quality_out_h.
     (void)be::gpu::render_scale();

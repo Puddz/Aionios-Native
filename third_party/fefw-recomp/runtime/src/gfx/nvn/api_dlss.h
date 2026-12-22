@@ -108,5 +108,7 @@ void dlss_replay(gpu::Frame& f, Obj* eval);
 void dlss_replay_shutdown();
 // The upscaler the last evaluation ran ("taau (built-in temporal)", "FSR 3", ...), nullptr before the first. Any thread (the F1 menu).
 const char* dlss_upscaler_in_use();
+// The sizes, in image pixels, the last evaluation read the 3D scene at and wrote it at. False before the first. Any thread (the overlay).
+bool dlss_sizes_in_use(uint32_t in[2], uint32_t out[2]);
 
 }  // namespace nxrt::nvn::be

@@ -184,6 +184,7 @@ const char* upscaler_name(Upscaler u) {
     }
 }
 
+std::atomic<uint64_t> g_sizes_in_use{0};   // dlss_sizes_in_use: input width, height, output width, height, 16 bits each; 0 = none yet
 std::atomic<int> g_in_use{-1};   // the Upscaler the last evaluation ran (dlss_upscaler_in_use, the F1 menu); -1 = none yet
 
 struct NetGpu;   // the per-network GPU objects (below)
@@ -764,6 +765,9 @@ void dlss_replay(gpu::Frame& f, Obj* o) {
     const VkExtent2D in_img{std::max(1u, static_cast<uint32_t>(std::lround(c.w * c.sc))), std::max(1u, static_cast<uint32_t>(std::lround(c.h * c.sc)))};
     const VkExtent2D out_img{std::max(1u, static_cast<uint32_t>(std::lround(ro.w * ro.sc))), std::max(1u, static_cast<uint32_t>(std::lround(ro.h * ro.sc)))};
 
+    g_sizes_in_use.store(uint64_t{in_img.width & 0xffffu} << 48 | uint64_t{in_img.height & 0xffffu} << 32 | (out_img.width & 0xffffu) << 16 | (out_img.height & 0xffffu),
+                         std::memory_order_relaxed);
+
     NetGpu& n = *net_gpu(net);
     History& h = n.hist;
 
@@ -951,6 +955,14 @@ void dlss_replay(gpu::Frame& f, Obj* o) {
     if (n.evals % 1800 == 0)
         NXLOG_I(kTag, "network %u: %llu evaluations, %llu history resets, %s %ux%u -> %ux%u", net.id, static_cast<unsigned long long>(n.evals),
                 static_cast<unsigned long long>(n.resets), upscaler_name(active), in_img.width, in_img.height, out_img.width, out_img.height);
+}
+
+bool dlss_sizes_in_use(uint32_t in[2], uint32_t out[2]) {
+    const uint64_t v = g_sizes_in_use.load(std::memory_order_relaxed);
+    if (!v) return false;
+    in[0] = static_cast<uint32_t>(v >> 48), in[1] = static_cast<uint32_t>(v >> 32) & 0xffffu;
+    out[0] = static_cast<uint32_t>(v >> 16) & 0xffffu, out[1] = static_cast<uint32_t>(v) & 0xffffu;
+    return true;
 }
 
 const char* dlss_upscaler_in_use() {

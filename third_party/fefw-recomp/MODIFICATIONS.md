@@ -772,3 +772,5 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2026-12-22: `[nvn] dither_per_pixel`: Xenoblade Chronicles 3's model dither follows the render scale (new runtime/src/gfx/nvn/nvn_spirv_dither.h,
   called in nvn_shaders.cpp `move_pool_arrays`, which also marks the support buffer as used). New runtime/tests/gfx/test_dither_per_pixel.cpp and
   dither_per_pixel_spirv.inc. Regenerated runtime/docs/CONFIG.md.
+- 2026-12-22: the performance overlay shows the real sizes of the game image and the 3D scene for a game module that does not report them:
+  `dlss_sizes_in_use` in runtime/src/gfx/nvn/api_dlss_replay.cpp and api_dlss.h, used by `scaled_game_viewport_info` in nvn_gpu.cpp.
