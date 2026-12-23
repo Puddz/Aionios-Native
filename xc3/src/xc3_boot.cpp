@@ -64,6 +64,7 @@ void xc3_vault_install(uint64_t main_base);   // xc3_vault.cpp
 void xc3_grass_install(uint64_t main_base);   // xc3_grass.cpp
 void xc3_rewards_init(uint64_t main_base);    // xc3_rewards.cpp
 void xc3_rewards_tick();
+void xc3_leader_install(uint64_t main_base);   // xc3_leader.cpp
 void xc3_theater_install(uint64_t main_base);   // xc3_theater.cpp
 void xc3_camera_install(uint64_t main_base);   // xc3_camera.cpp
 void xc3_hud_install(uint64_t main_base);   // xc3_hud.cpp
@@ -1716,6 +1717,7 @@ int main(int argc, char **argv) {
     xc3_grass_install(main_base);   // [xc3] grass_native: the grass instance build in native code (xc3_grass.cpp)
     xc3_rewards_init(main_base);    // [xc3] cheats + reward_*: battle reward multipliers, run from the frame gate below (xc3_rewards.cpp)
     xc3_hud_install(main_base);     // the HUD's parts at the player's size and place: [xc3] combat_ui_*, field_ui_*, hud_custom, hud_layout (xc3_hud.cpp)
+    xc3_leader_install(main_base);  // [xc3] hero_leader: ZL with L or R also switches to the hero in the party (xc3_leader.cpp)
     xc3_theater_install(main_base); // [xc3] theater_outfits: an Event Theater outfit choice numbered as before the last outfit update (xc3_theater.cpp)
     xc3_camera_install(main_base); // [xc3] blend_fast_turns: a fast camera turn is not taken for a cut (xc3_camera.cpp)
     xc3_release_delay_install(main_base); // [xc3] release_by_time: files given back by the clock, not by frames, above 60 fps (xc3_release_delay.cpp)

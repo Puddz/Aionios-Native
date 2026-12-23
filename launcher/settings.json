@@ -746,6 +746,14 @@
       ]
     },
     {
+      "id": "hero_leader", "label": "Play as heroes", "group": "Game", "in": "main", "key": "xc3/hero_leader", "default": "false",
+      "help": "On lets you take control of the hero travelling with you, in the field and in battle: hold ZL and press L or R until it is their turn. The game itself only offers the main six. Before you take a save to a console or an older version, switch back to one of the six. Applies live in the F1 menu.",
+      "choices": [
+        { "value": "false", "label": "Off" },
+        { "value": "true", "label": "On" }
+      ]
+    },
+    {
       "id": "save_backups", "label": "Save backups", "group": "Game", "in": "main", "key": "fs/save_backups", "default": "true",
       "help": "Before each save, the save folder as it was is copied into save_backups next to it: the last 10, plus one for each of the last 7 days you played.",
       "choices": [

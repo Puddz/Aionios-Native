@@ -826,3 +826,4 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   built the network again, which took a frame of about 35 ms and never gave the video memory of the old one back. The networks of an old output
   size or model preset are freed with `slFreeResources`.
 - 2026-12-23: the card Shadow quality (Display) in runtime/src/gfx/play/play_ui.cpp (GitHub issue #24).
+- 2026-12-23: the card Play as heroes (Game) in runtime/src/gfx/play/play_ui.cpp (GitHub issue #25).
