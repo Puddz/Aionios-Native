@@ -191,6 +191,7 @@ class Layout:
         self.lift = self.build / "lift"
         self.exefs_patched = self.build / "exefs-patched"  # a copy of exefs with the mods' code patches (stage_patch)
         self.mods = d / "mods"
+        self.mods_converted = d / "cache" / "mods"         # Switch 1 models of the mods, made usable (convert_mods)
         self.obj = self.build / "obj"
         self.shaders = d / "cache" / "shaders"
         self.spirv = self.shaders / "spirv"
@@ -1568,6 +1569,26 @@ def game_env(L, headless=False):
     return env
 
 
+def convert_mods(L, env, log):
+    """Models that mods bring for the Switch 1 version get this version's shaders before the game starts
+    (tools/mods/model_convert.py: beside this file in a release, in tools/mods of a checkout). The runtime reads the
+    results in place of the mod's files. Whatever goes wrong here, the game starts."""
+    env.pop("NXRT_MODS_CONVERTED", None)
+    try:
+        if not L.mods.is_dir() and not L.mods_converted.is_dir():
+            return
+        import importlib.util
+        here = Path(__file__).resolve().parent
+        p = next(p for p in (here / "model_convert.py", here.parent / "mods" / "model_convert.py") if p.is_file())
+        spec = importlib.util.spec_from_file_location("model_convert", p)
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        if tool.prepare(L.mods, L.dlc, L.mods_converted, L.ini if L.ini.is_file() else None, PROGRAM_ID, log):
+            env["NXRT_MODS_CONVERTED"] = str(L.mods_converted)
+    except Exception as exc:
+        log("mods: Switch 1 models could not be converted (%s: %s)" % (type(exc).__name__, exc))
+
+
 def configure_ffmpeg(L, env, log):
     # An inherited search path must never bypass verification or the user's choice.
     env.pop("XC3_FFMPEG_DIR", None)
@@ -1657,6 +1678,7 @@ def cmd_play(a):
     if not a.vault:
         combat_environment(L, env)
     configure_ffmpeg(L, env, Reporter(L.logs / "setup.log").log)
+    convert_mods(L, env, Reporter(L.logs / "setup.log").log)
     if not a.no_shaders:
         # A shader the game builds at run time is in no archive, so the runtime meets it untranslated. It runs this
         # command in the background when that happens and links the shader's program as soon as the result is there.
