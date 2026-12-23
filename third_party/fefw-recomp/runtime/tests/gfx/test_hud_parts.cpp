@@ -109,6 +109,22 @@ NXTEST(sample_only_while_the_editor_is_open) {
     CHECK(hud::sample() == -1);
 }
 
+// What stands over the world is where the game puts it: only its size, its opacity and hiding are the player's.
+NXTEST(a_pinned_part_has_no_place) {
+    static constexpr hud::Part kPinned[] = {{"marker", "", "Marker", false, false, 400, 200, 120, 130, 460, 260, true, false, true}};
+    hud::set_parts(kPinned, 1);
+    hud::set_enabled(true);
+    hud::set_place(0, {-3000.0f, 70.0f, 1.5f, false, 0.8f});
+    CHECK_EQ(hud::format(), std::string("marker 0 0 150 80%"));
+    const hud::Place far = hud::keep_in_view(0, {5000.0f, 0.0f, 1.0f, false});
+    CHECK(far.x == 5000.0f);
+    hud::parse("marker 90 -40 50");
+    CHECK_EQ(hud::format(), std::string("marker 0 0 50"));
+    const hud::Box b = hud::box(0);
+    CHECK(near(b.x, 430.0f) && near(b.y, 230.0f) && near(b.w, 60.0f));   // about its own point
+    start();
+}
+
 NXTEST(broken_text_is_harmless) {
     start();
     hud::parse("nothing 1 2 3, map 1 2, ,, list 7 8 9999 hidden, arts nan 0 100, map -99999 0 100, list");

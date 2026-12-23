@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -83,3 +84,5 @@ inline bool place_node(Ctx* c, uint64_t node, const nxrt::hud::Root& r) {
 void xc3_hud_menus_tick(Ctx* c, bool quarter, std::vector<xc3ui::Live>& live);
 // Is the group of that name drawn now, in the top of the layout?
 bool xc3_hud_group_drawn(const xc3ui::Live& v, const char* name);
+// Calls fn for each group right under a layout's root node, drawn or not.
+void xc3_hud_each_group(uint64_t root, const std::function<void(uint64_t group)>& fn);

@@ -83,6 +83,11 @@ Place piece_place(const State& s, const Piece& p) {
     return q;
 }
 
+Place on_its_spot(const Part& part, Place p) {
+    if (part.pinned) p.x = p.y = 0.0f;
+    return p;
+}
+
 int64_t now_ms() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 std::string format_of(const State& s) {
@@ -127,7 +132,7 @@ void parse_into(State& s, const std::string& text) {
             continue;
         }
         for (int i = 0; i < s.count; ++i)
-            if (!std::strcmp(s.parts[i].id, id)) s.places[static_cast<size_t>(i)] = p;
+            if (!std::strcmp(s.parts[i].id, id)) s.places[static_cast<size_t>(i)] = on_its_spot(s.parts[i], p);
     }
 }
 
@@ -191,7 +196,7 @@ void set_place(int i, const Place& p) {
     if (!std::isfinite(q.x) || !std::isfinite(q.y)) q.x = q.y = 0.0f;
     s.changed = true;
     if (!m) {
-        s.places[static_cast<size_t>(i)] = q;
+        s.places[static_cast<size_t>(i)] = on_its_spot(s.parts[i], q);
         return;
     }
     const bool own = q.own();
@@ -225,6 +230,7 @@ Box box_at(int i, const Place& p) {
 Box box(int i) { return box_at(i, enabled() ? place(i) : Place{}); }
 
 Place keep_in_view(int i, Place p) {
+    if (part(i).pinned) return p;
     const Box v = view(), b = box_at(i, p);
     p.x += push_in(b.x, b.w, v.x, v.x + v.w);
     p.y += push_in(b.y, b.h, v.y, v.y + v.h);

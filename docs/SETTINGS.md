@@ -203,8 +203,14 @@ them. **Undo changes** goes back to how it was when you opened the editor.
 The parts: the party's HP bars, the enemy's HP bar, Tactics with the left Arts, the Arts, the Sheathe prompt, the enemy counter, the
 minimap with the place and time, the gauge beside it, the objective with its button hints, the list of picked-up items, the
 Auto-Sold notice, the shortcuts that show while ZL is held and the line of button hints under them, and under **System** the subtitles: those of scenes and films and of the party's talk in the field. While the
-subtitles are selected the editor shows two sample lines in their place. In a film they stay on the film's picture. What stands over the world (the marker of a quest, names, damage numbers), the Chain Attack screens and other
-pop-ups stay the game's own. A part shows only when the game shows it.
+subtitles are selected the editor shows two sample lines in their place. In a film they stay on the film's picture. A part shows only
+when the game shows it.
+
+Three more parts under **System** stand over the world: the marker of a quest's destination with its distance, the icons over people with
+their names, and the balloons with what people say. The game puts them where they belong, so they can be sized, faded and hidden but not moved. Their frames in the editor
+hold samples; the real ones change along with them. A large quest marker comes in a little at the screen's edge, so that its distance
+stays readable. The markers of rest spots and other places, damage numbers, the Chain Attack screens and other pop-ups stay the game's
+own.
 
 **The menus.** Open the page you want to change in the game (the main menu, Characters, Items, Quests, ...), then the editor: it starts on
 **Menu**, with a frame round each panel of that page. The editor works the panels out from what is on the screen, so every page has its

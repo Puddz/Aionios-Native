@@ -23,7 +23,8 @@ Press **F1**, then **Display**, then **Edit HUD**. Every part of the HUD gets a 
 where you want it.
 
 - **Move, resize, fade or hide** each part: the party's and the enemy's HP bars, the Arts, Tactics, the minimap, the
-  objective, the subtitles and five more. Sizes go from 20 to 200 %, opacity from 0 to 100 %.
+  objective, the subtitles and seven more. Sizes go from 20 to 200 %, opacity from 0 to 100 %.
+- **Quest markers, the icons and names over people and their speech balloons** can be made smaller, larger or fainter too.
 - **The menus too**: open the main menu, Characters, Items, Quests or another page, then the editor, and every panel of that page
   can be moved. On an ultrawide screen the empty sides can be used.
 - Frames snap to the screen's edges, its middle and each other. Mouse, keyboard and controller all work.

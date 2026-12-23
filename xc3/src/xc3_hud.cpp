@@ -11,12 +11,17 @@
 // The Arts palette and the Tactics side are one layout on a perspective layer, so they are placed draw by draw in the replay
 // (ui_place_piece in nvn_replay.cpp), each side for itself; for them only the numbers go to gfx::tuning() here.
 //
-// The game's menus are done in xc3_hud_menus.cpp. Left alone on purpose: what stands over the world (the "!" marker, names, damage numbers).
+// The marker of a quest's destination, the icons and names over people and the balloons with what they say stand over the world: the game
+// moves their root nodes, so what is right under the root is sized (kPinned). The rest over the world is left alone: the markers of places,
+// the names of enemies, damage numbers.
+//
+// The game's menus are done in xc3_hud_menus.cpp.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -42,7 +47,8 @@ constexpr uint64_t kLayoutGone  = 0x7100f77c30ull;    // the layout's deleting d
 
 // The parts, in the order the editor walks them. The boxes were measured in pictures at 16:9, each at its largest (seven in the party, both
 // sets of Arts, a two-line place name).
-enum { kParty, kEnemy, kTactics, kArts, kSheathe, kCounter, kMap, kGauge, kGoal, kItems, kSold, kShortcuts, kHints, kSubtitles, kPartCount };
+enum { kParty, kEnemy, kTactics, kArts, kSheathe, kCounter, kMap, kGauge, kGoal, kItems, kSold, kShortcuts, kHints, kSubtitles,
+       kQuestMarker, kPeople, kSpeech, kPartCount };
 constexpr hud::Part kParts[kPartCount] = {
     {"party", "队伍 HP", "Party", true, true, 0, 12, 306, 680, 0, 0},
     {"enemy", "敌人 HP", "Enemy HP", true, true, 520, 24, 880, 116, 960, 0},
@@ -58,7 +64,16 @@ constexpr hud::Part kParts[kPartCount] = {
     {"shortcuts", "快捷菜单（按住 ZL）", "Shortcuts (hold ZL)", true, false, 1165, 830, 755, 172, 1920, 1080},
     {"shortcut_hints", "快捷菜单的按键提示", "Shortcut button hints", true, false, 860, 1018, 1035, 56, 1920, 1080},
     {"subtitles", "字幕", "Subtitles", false, false, 360, 900, 1200, 110, 960, 1010, true},   // in scenes, films and the party's talk in the field
+    {"quest_marker", "任务目的地标记", "Quest marker", false, false, 420, 240, 126, 132, 483, 303, true, false, true},   // where the editor draws samples of these three
+    {"npc_icons", "人物图标与名字", "NPC icons and names", false, false, 250, 480, 342, 108, 332, 564, true, false, true},
+    {"npc_speech", "对话气泡", "Speech balloons", false, false, 1340, 700, 480, 122, 1580, 822, true, false, true},
 };
+// Screens over the world, one for each marker, and the point of it that says where: the middle of the quest's hexagon, the tip of a
+// bubble's or balloon's tail. It stays put when the size changes. In the screen's own units, from its top left. `side`, `above`, `below`: how
+// far the drawing reaches from there, for one that the game keeps on the screen when what it marks is not (a quest's: it stops at the edge,
+// with an arrow).
+struct Pinned { int part; float x, y, side = 0.0f, above = 0.0f, below = 0.0f; };
+constexpr Pinned kPinned[] = {{kQuestMarker, 132.0f, 78.0f, 78.0f, 42.0f, 68.0f}, {kPeople, 140.0f, 180.0f}, {kSpeech, 466.0f, 557.0f}};
 constexpr int kArtsScreen = kPartCount;               // the layout of the Arts and Tactics: only looked at, for hud::set_battle
 // The menu of shortcuts that shows on the field while ZL is held. Its layout also holds the page where they are chosen, and the line of button
 // hints under it is one layout for this and for every menu page (a panel there, xc3_hud_menus.cpp): sort_shortcuts tells which it is.
@@ -71,6 +86,7 @@ constexpr Screen kScreens[] = {
     {"mnu420_cont01", kSheathe}, {"mnu303_cont01", kGoal},  {"mnu329_cont01", kGoal},   {"mnu330_cont01", kGoal},
     {"mnu316_cont01", kItems},   {"mnu318_cont01", kSold},   {"mnu702_cont01", kSubtitles},
     {"mnu417_cont01", kArtsScreen},
+    {"mnu304_cont01", kQuestMarker}, {"mnu308_cont01", kPeople}, {"mnu307_cont01", kSpeech},
 };
 
 std::mutex g_mu;            // layouts are made on the game's loading threads too
@@ -126,6 +142,25 @@ void place(Ctx* c, Live& v, const hud::Root& r) {
     if (!root || !nxrt::mem::is_mapped(root, kUserTransformAt + 8)) return;
     if (own && v.changed != root) { v.changed = 0; return; }
     if (place_node(c, root, r)) v.changed = root;
+}
+
+void place_pinned(Ctx* c, Live& v, const Pinned& p, const hud::Root& now) {
+    const bool own = now.scale == 1.0f && now.opacity == 1.0f && !now.hidden;
+    if (own && !v.changed) return;
+    const uint64_t root = at<uint64_t>(v.layout + kRootAt);
+    if (!root || !nxrt::mem::is_mapped(root, kUserTransformAt + 8)) return;
+    if (own && v.changed != root) { v.changed = 0; return; }
+    hud::Root r = now;
+    r.x = (1.0f - r.scale) * p.x;
+    r.y = (1.0f - r.scale) * p.y;
+    if (const uint64_t moved = at<uint64_t>(root + kUserTransformAt); r.scale > 1.0f && p.side > 0.0f && moved && nxrt::mem::is_mapped(moved, kColourAt)) {
+        const float x = at<float>(moved + kPositionAt) + p.x, y = at<float>(moved + kPositionAt + 4) + p.y;   // where it is: larger, it may need to come in a little
+        r.x += std::clamp(x, r.scale * p.side, hud::kWidth - r.scale * p.side) - x;
+        r.y += std::clamp(y, r.scale * p.above, hud::kHeight - r.scale * p.below) - y;
+    }
+    xc3_hud_each_group(root, [&](uint64_t group) {
+        if (place_node(c, group, r)) v.changed = root;
+    });
 }
 
 // Portraits, bars and the map are drawn in windows of their own. This works out a window's bounds, 0 to 1 across the HUD, and the game
@@ -276,7 +311,7 @@ void xc3_hud_tick(Ctx* c, bool quarter) {
             keep_on_film(roots[i]);
             if (hud::sample() == i) roots[i].opacity = 0.0f;   // the editor shows a sample in its place
         }
-        moved |= roots[i].x != 0.0f || roots[i].y != 0.0f || roots[i].scale != 1.0f;
+        if (!kParts[i].pinned) moved |= roots[i].x != 0.0f || roots[i].y != 0.0f || roots[i].scale != 1.0f;
     }
     moved |= hud::menu_moved();
     g_moved.store(moved, rlx);
@@ -285,7 +320,9 @@ void xc3_hud_tick(Ctx* c, bool quarter) {
     sort_shortcuts();
     bool battle = false;
     for (Live& v : g_live) {
+        const auto pin = std::find_if(std::begin(kPinned), std::end(kPinned), [&](const Pinned& p) { return p.part == v.part; });
         if (v.part == kArtsScreen) battle |= on_screen(v);
+        else if (pin != std::end(kPinned)) place_pinned(c, v, *pin, roots[v.part]);
         else if (v.part >= 0) place(c, v, roots[v.part]);
         else if (v.changed) place(c, v, hud::Root{});   // was a part a moment ago (sort_shortcuts)
     }

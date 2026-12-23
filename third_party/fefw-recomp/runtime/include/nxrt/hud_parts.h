@@ -29,6 +29,7 @@ struct Part {
     float ax, ay;               // the anchor: the point that stays put when the size changes
     bool system = false;        // neither of the field nor of a battle: it shows anywhere, and seldom (the subtitles). The editor draws a sample in it
     bool menu = false;          // a piece of the menu page that is on the screen (set_menu_parts)
+    bool pinned = false;        // it stands over something in the world, where the game puts it: no place of its own, only size, opacity and hiding
 };
 struct Place {
     float x = 0.0f, y = 0.0f;   // from where the part would stand without it
@@ -51,7 +52,7 @@ Root root(int part);
 int count();                                                 // the parts of set_parts, then the pieces of the menu page
 const Part& part(int i);
 Place place(int i);
-void set_place(int i, const Place& p);                       // size and opacity are kept in their ranges
+void set_place(int i, const Place& p);                       // size and opacity are kept in their ranges, and a pinned part where it is
 void reset();                                                // every part back to the game's place
 Box box(int i);                                              // where the part's box is shown now (hidden or not)
 Box box_at(int i, const Place& p);                           // the same with another Place
@@ -94,7 +95,7 @@ bool enabled();
 void edit_frame();
 bool editing();
 // The part the editor draws a sample in (a `system` one that is selected), -1 for none. The game module keeps the real thing out of sight
-// meanwhile, so that the two are not drawn over each other.
+// meanwhile, so that the two are not drawn over each other (not a pinned one: that is somewhere else, and shows the change on the spot).
 void set_sample(int part);
 int sample();
 // Set by the game module: the HUD of a battle is on the screen. The editor shows those parts first then.

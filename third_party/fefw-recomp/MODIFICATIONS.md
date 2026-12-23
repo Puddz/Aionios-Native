@@ -831,3 +831,6 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2026-12-23: the readings of the detailed performance overlay (processor, memory, video memory, card) are taken on a thread of their own, new
   files runtime/src/gfx/hw_telemetry.h and hw_telemetry.cpp, and no longer in runtime/src/gfx/overlay.cpp on the render thread (GitHub issue
   #16). A graphics driver that takes some milliseconds to answer made one frame late every half second. Test runtime/tests/gfx/test_hw_telemetry.cpp.
+- 2026-12-23: a part of the HUD can be pinned (`Part::pinned` in runtime/include/nxrt/hud_parts.h): it stands over something in the world, so the
+  editor (runtime/src/gfx/play/play_hud_edit.cpp) sizes, fades and hides it but does not move it, and draws a sample in its frame (GitHub issue
+  #12). runtime/docs/CONFIG.md names the three there are, `quest_marker`, `npc_icons` and `npc_speech`.

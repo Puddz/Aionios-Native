@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <string_view>
 
 #include "imgui.h"
 #include "nxrt/config.h"
@@ -66,7 +67,8 @@ Map map_now() {
     return m;
 }
 
-void put(int i, const hud::Place& p) {
+void put(int i, hud::Place p) {
+    if (hud::part(i).pinned) p.x = p.y = 0.0f;
     if (p == hud::place(i)) return;
     hud::set_place(i, p);
     E.unsaved = true;
@@ -198,7 +200,7 @@ void mouse(const Map& m, bool on_canvas, float grip) {
                 const hud::Root r = hud::root(over);
                 const ImVec2 g = grip_of(over, hud::box(over));
                 E.sel = over;
-                E.drag = on_grip ? Drag::Size : Drag::Move;
+                E.drag = on_grip ? Drag::Size : part.pinned ? Drag::None : Drag::Move;
                 E.from = hud::place(over);
                 E.mx = mx;
                 E.my = my;
@@ -280,6 +282,42 @@ bool keys() {
     return leave;
 }
 
+// Stand-ins for what the game puts over things in the world, about as it draws them (Xenoblade 3), in the units of the part's own box: the red
+// hexagon over a quest's destination with the distance under it, the bubble over a person with the name beside it, and the balloon with what
+// someone says.
+void pinned_sample(const Map& m, int i) {
+    const hud::Part& p = hud::part(i);
+    const hud::Box b = hud::box(i);
+    const float s = b.h / p.h, k = s * m.sy, opacity = hud::place(i).opacity;
+    const auto at = [&](float x, float y) { return m.px(b.x + s * x, b.y + s * y); };
+    const auto col = [&](int r, int g, int bl) { return IM_COL32(r, g, bl, static_cast<int>(std::lround(255.0f * opacity))); };
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const auto text = [&](float x, float y, float size, bool middle, const char* t, bool dark = false) {   // y: its middle
+        ImFont* font = ImGui::GetFont();
+        const ImVec2 wh = font->CalcTextSizeA(size * k, INFINITY, 0.0f, t), a = at(x, y);
+        const ImVec2 o(a.x - (middle ? 0.5f * wh.x : 0.0f), a.y - 0.5f * wh.y);
+        if (!dark) dl->AddText(font, size * k, ImVec2(o.x + 1.5f * k, o.y + 1.5f * k), col(30, 22, 16), t);
+        dl->AddText(font, size * k, o, dark ? col(52, 40, 34) : col(255, 250, 233), t);
+    };
+    if (std::string_view(p.id) == "quest_marker") {
+        dl->AddNgonFilled(at(63, 63), 38.0f * k, col(255, 226, 226), 6);
+        dl->AddNgonFilled(at(63, 63), 33.0f * k, col(186, 40, 34), 6);
+        dl->AddRectFilled(at(59, 44), at(67, 67), col(255, 250, 233));
+        dl->AddRectFilled(at(59, 72), at(67, 80), col(255, 250, 233));
+        text(63, 118, 27, true, "44m");
+    } else if (std::string_view(p.id) == "npc_speech") {
+        dl->AddRectFilled(at(0, 0), at(p.w, 100), col(236, 230, 226), 20.0f * k);
+        dl->AddTriangleFilled(at(0.5f * p.w - 11, 99), at(0.5f * p.w + 11, 99), at(0.5f * p.w, p.h), col(236, 230, 226));
+        text(0.5f * p.w, 50, 36, true, tr("人物说的话显示在这里。", "What people say."), true);
+    } else {
+        dl->AddTriangleFilled(at(62, 82), at(80, 68), at(82, 84), col(255, 208, 64));
+        dl->AddCircleFilled(at(54.5f, 54.5f), 31.0f * k, col(255, 208, 64));
+        dl->AddCircleFilled(at(54.5f, 54.5f), 28.0f * k, col(58, 46, 24));
+        for (float x : {42.5f, 54.5f, 66.5f}) dl->AddCircleFilled(at(x, 54.5f), 4.0f * k, col(255, 226, 120));
+        text(107, 58, 34, false, tr("人物名字", "Name"));
+    }
+}
+
 // Two lines of speech in the subtitles' frame, about as the game draws them there (Xenoblade 3: 46 units tall, 53 apart, 26 over the
 // frame's lower edge). There is seldom a real one on the screen while the editor is open.
 void sample(const Map& m, int i) {
@@ -316,16 +354,18 @@ void frames(const Map& m, float grip) {
             const ImU32 col = sel ? kGold : hidden ? kGrey : kFrame;
             dl->AddRectFilled(a, z, hidden ? IM_COL32(30, 34, 40, 150) : sel ? IM_COL32(240, 198, 92, 40) : IM_COL32(40, 120, 150, 45), 3.0f * line);
             dl->AddRect(a, z, col, 3.0f * line, 0, sel ? 2.5f * line : 1.5f * line);
-            if (hud::sample() == i) sample(m, i);
+            if (hud::part(i).pinned && !hidden) pinned_sample(m, i);
+            else if (hud::sample() == i) sample(m, i);
             char name[96];
             std::snprintf(name, sizeof name, hidden ? tr("%s（隐藏）", "%s (hidden)") : "%s", tr(hud::part(i).zh, hud::part(i).en));
             // The name inside the frame's top edge, or under it when the frame is off the top of the window. A menu's piece is full of text up to
-            // its edges, so its name goes above it, or below it at the top of the window.
+            // its edges, and a marker is small, so their names go above the frame, or below it at the top of the window.
             const float width = font->CalcTextSizeA(fs, INFINITY, 0.0f, name).x;
-            const bool menu = hud::part(i).menu, above = menu && a.y > 1.3f * fs, below = menu && !above && z.y + 1.4f * fs < ImGui::GetIO().DisplaySize.y;
+            const bool outside = hud::part(i).menu || hud::part(i).pinned, above = outside && a.y > 1.3f * fs;
+            const bool below = outside && !above && z.y + 1.4f * fs < ImGui::GetIO().DisplaySize.y;
             const ImVec2 at(std::clamp(a.x + 0.4f * fs, 2.0f, std::max(2.0f, ImGui::GetIO().DisplaySize.x - width - 2.0f)),
                             std::max(above ? a.y - 1.15f * fs : below ? z.y + 0.15f * fs : a.y + 0.2f * fs, 2.0f));
-            if (menu)
+            if (outside)
                 dl->AddRectFilled(ImVec2(at.x - 0.3f * fs, at.y - 0.05f * fs), ImVec2(at.x + width + 0.3f * fs, at.y + 1.15f * fs), IM_COL32(12, 18, 26, 190), 3.0f * line);
             dl->AddText(ImVec2(at.x + line, at.y + line), IM_COL32(0, 0, 0, 230), name);
             dl->AddText(at, col, name);
@@ -359,8 +399,11 @@ void controls(float em) {
     hud::Place p = hud::place(E.sel);
     int x = static_cast<int>(std::lround(p.x)), y = static_cast<int>(std::lround(p.y)), size = static_cast<int>(std::lround(p.scale * 100.0f));
     ImGui::PushItemWidth(-6.5f * em);
-    bool moved = ImGui::DragInt(tr("左右", "Left / right"), &x, 1.0f, -4000, 4000);
-    moved |= ImGui::DragInt(tr("上下", "Up / down"), &y, 1.0f, -4000, 4000);
+    bool moved = false;
+    if (!part.pinned) {
+        moved = ImGui::DragInt(tr("左右", "Left / right"), &x, 1.0f, -4000, 4000);
+        moved |= ImGui::DragInt(tr("上下", "Up / down"), &y, 1.0f, -4000, 4000);
+    }
     if (moved) {
         p.x = static_cast<float>(x);
         p.y = static_cast<float>(y);
@@ -379,6 +422,8 @@ void controls(float em) {
     }
     ImGui::SameLine();
     if (ImGui::Button(tr("重置此项", "Reset this part"))) put(E.sel, {});
+    if (part.pinned)
+        ImGui::TextWrapped("%s", tr("它显示在游戏世界中的目标上方，因此不能移动。方框中是示例。", "It stands over something in the world, so it can't be moved. The frame shows a sample."));
 }
 
 // The window with the numbers. True when the player is done.

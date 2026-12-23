@@ -247,6 +247,7 @@ NXTEST(hud_editor_with_mouse_keyboard_and_pad) {
         {"map", "", "Map", true, false, 1680, 0, 240, 240, 1920, 0},
         {"arts", "", "Arts", false, true, 1200, 720, 600, 240, 1920, 1080},
         {"speech", "", "Speech", false, false, 360, 900, 1200, 110, 960, 1010, true},
+        {"quest_marker", "", "Marker", false, false, 240, 240, 120, 132, 300, 300, true, false, true},
     };
     const auto ini = std::filesystem::temp_directory_path() / "nxrt_hud_edit_test.ini";
     { std::ofstream(ini) << "; kept\n[xc3]\nhud_custom = false\n"; }
@@ -254,7 +255,7 @@ NXTEST(hud_editor_with_mouse_keyboard_and_pad) {
     Rig rig;
     REQUIRE(rig.make(false));
     Overlay& o = *rig.overlay;
-    hud::set_parts(kParts, 4);
+    hud::set_parts(kParts, 5);
     hud::set_battle(false);
     hud::set_enabled(false);
     hud::set_picture(0, 0, 1, 1);
@@ -356,7 +357,7 @@ NXTEST(hud_editor_with_mouse_keyboard_and_pad) {
     button(false, 155, 181);
     std::printf("    sized: %s\n", hud::format().c_str());
     CHECK(hud::format().find("page/mc_D") != std::string::npos && hud::format().find("page/mc_E") == std::string::npos);
-    CHECK(hud::place(4).scale > 1.05f);
+    CHECK(hud::place(5).scale > 1.05f);
     pad(hid::kBtnX);
     CHECK_EQ(hud::format(), before);
     hud::set_menu_parts({});
@@ -389,6 +390,22 @@ NXTEST(hud_editor_with_mouse_keyboard_and_pad) {
     CHECK_EQ(hud::format(), std::string("list 1 0 101, arts 0 -10 99, speech 0 0 100 80%"));
     pad(hid::kBtnX);
     CHECK_EQ(hud::format(), std::string("list 1 0 101, arts 0 -10 99"));
+
+    // A part that stands over the world cannot be moved, by hand or by key. Its size can be changed.
+    pad(hid::kBtnR);
+    CHECK(hud::sample() == 4);
+    press(SDL_SCANCODE_RIGHT);
+    pad(hid::kBtnDown);
+    o.handle_event(motion(125, 125));
+    frames(3);
+    button(true, 125, 125);
+    o.handle_event(motion(165, 145));
+    frames(3);
+    button(false, 165, 145);
+    CHECK_EQ(hud::format(), std::string("list 1 0 101, arts 0 -10 99"));
+    pad(hid::kBtnZR);
+    CHECK_EQ(hud::format(), std::string("list 1 0 101, arts 0 -10 99, quest_marker 0 0 101"));
+    pad(hid::kBtnX);
 
     pad(hid::kBtnB);          // done: saved, X and Y no longer reach ImGui
     CHECK(!hud_edit_active());
