@@ -802,3 +802,7 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2026-12-23: the timestamps a game asks for reach its memory together at the end of the submission, and the time between them is the graphics
   card's own (`flush_stamps` in runtime/src/gfx/nvn/nvn_replay.cpp, `note_stamped` in nvn_gpu.cpp and nvn_gpu_internal.h). Xenoblade
   Chronicles 3 sets the size of its scene by them, and had taken a card with time to spare for an overloaded one.
+- 2026-12-23: a viewport over a whole target reaches the last row of an image whose scaled size had to be rounded (new
+  runtime/src/gfx/nvn/nvn_viewport_fit.h, used in nvn_replay.cpp `set_viewports_and_scissors`, with the pass's size in the game's pixels,
+  `Pass::game_extent`). Xenoblade Chronicles 3's ambient occlusion maps (240 x 135) kept a black last row at a scale of 1.5: a dark band along
+  the bottom of the picture (GitHub issue #19).

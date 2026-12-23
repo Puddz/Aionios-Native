@@ -43,6 +43,7 @@
 #include "nvn_tess_gen.h"
 #include "nvn_texture_layout.h"
 #include "nvn_view_range.h"
+#include "nvn_viewport_fit.h"
 #include "nxrt/lowlat.h"
 #include "extras/hdr_live.h"
 #include "extras/hdr_nvn.h"
@@ -135,6 +136,7 @@ struct Pass {
     Target color[8];
     Target depth;
     VkExtent2D extent = {0, 0};
+    VkExtent2D game_extent = {0, 0};   // the same in the game's pixels: what the attachments' size was before `scale`
     uint32_t layer_count = 1;
     VkFormat color_fmt[8] = {};
     VkFormat depth_fmt = VK_FORMAT_UNDEFINED;
@@ -1432,7 +1434,12 @@ bool ensure_pass(bool depth_ro = false, bool writes = false, bool depth_general 
     VkRenderingAttachmentInfo depth = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     VkRenderingAttachmentInfo stencil = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
     bool any = false;
-    VkExtent2D extent = {UINT32_MAX, UINT32_MAX};
+    VkExtent2D extent = {UINT32_MAX, UINT32_MAX}, game_extent = extent;
+    auto fits = [&](Texture* t, uint32_t level) {
+        const VkExtent3D e = tex_image_extent(t, level), g = tex_extent(t, level);
+        extent = {std::min(extent.width, e.width), std::min(extent.height, e.height)};
+        game_extent = {std::min(game_extent.width, g.width), std::min(game_extent.height, g.height)};
+    };
     P.ncolor = S.ncolor;
     for (uint32_t i = 0; i < S.ncolor; ++i) {
         colors[i] = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
@@ -1467,9 +1474,7 @@ bool ensure_pass(bool depth_ro = false, bool writes = false, bool depth_general 
         if (g_trace)
             TRACE("    pass color %u t%u requested %u resolved %u (image %u) mutable %d", i, t->id, static_cast<unsigned>(P.color[i].view_format),
                   static_cast<unsigned>(P.color_fmt[i]), static_cast<unsigned>(tex_vk_format(t)), t->gpu ? 1 : 0);
-        const VkExtent3D e = tex_image_extent(t, P.color[i].level);
-        extent.width = std::min(extent.width, e.width);
-        extent.height = std::min(extent.height, e.height);
+        fits(t, P.color[i].level);
         any = true;
     }
     Texture* dt = S.depth_tex.get();
@@ -1490,23 +1495,22 @@ bool ensure_pass(bool depth_ro = false, bool writes = false, bool depth_general 
             stencil.clearValue.depthStencil = {1.0f, 0};
             P.depth_fmt = tex_vk_format(dt);
             P.has_stencil = (tex_aspect(dt) & VK_IMAGE_ASPECT_STENCIL_BIT) != 0;
-            const VkExtent3D e = tex_image_extent(dt, P.depth.level);
-            extent.width = std::min(extent.width, e.width);
-            extent.height = std::min(extent.height, e.height);
+            fits(dt, P.depth.level);
             have_depth = true;
             any = true;
         }
     }
     if (!any && bare.width && bare.height) {
-        extent = bare;
+        extent = game_extent = bare;
         any = true;
     }
     if (!any && g_xfb_active && device().features().transform_feedback) {   // a stream-out pass without attachments
-        extent = {1, 1};
+        extent = game_extent = {1, 1};
         any = true;
     }
     if (!any || extent.width == UINT32_MAX) return false;
     P.extent = extent;
+    P.game_extent = game_extent;
     P.samples = std::max<uint32_t>(1, S.color_tex[0] ? static_cast<uint32_t>(S.color_tex[0]->b.samples) : 1);
     if (P.samples == 0) P.samples = 1;
     VkRenderingInfo ri = {VK_STRUCTURE_TYPE_RENDERING_INFO};
@@ -1915,7 +1919,10 @@ void set_viewports_and_scissors() {
     for (uint32_t i = 0; i < nvp; ++i) {
         float x = S.vp[i][0], y = S.vp[i][1], w = S.vp[i][2], h = S.vp[i][3];
         if (!S.nvp) { x = 0; y = 0; w = static_cast<float>(P.extent.width); h = static_cast<float>(P.extent.height); }
-        else if (P.scale != 1.0f) { x *= P.scale; y *= P.scale; w *= P.scale; h *= P.scale; }
+        else if (P.scale != 1.0f) {
+            scale_viewport_side(x, w, P.scale, P.game_extent.width, P.extent.width);
+            scale_viewport_side(y, h, P.scale, P.game_extent.height, P.extent.height);
+        }
         bool sub_vp_unscaled_x = false;
         bool sub_vp_unscaled_y = false;
         if (center_ui) {
