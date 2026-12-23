@@ -107,11 +107,13 @@ The Mods card writes `[mods] disabled` in `nxrt.ini`; the runtime's mod loader r
 ### What a mod folder can hold
 
 A mod is a folder in `recompdata/mods`, laid out as it would be for a console (`romfs/`, `exefs/`, `cheats/`, also under
-`atmosphere/contents/<title id>/` or `contents/<title id>/`).
+`atmosphere/contents/<title id>/`, `contents/<title id>/` or `<title id>/`; the title id may be the Switch 1 version's). A
+`romfs` folder is also found up to three folders down, as long as there is only one way to it. A download with several
+variants to choose from has more than one: keep the folder of the variant you want and remove the others.
 
 | part | what happens |
 |---|---|
-| `romfs/` | loose files the game opens by path are read from the mod instead. Files inside the game's `bf3.ard` archive are not replaced. |
+| `romfs/` | the mod's file is used instead of the game's file with the same path, also when that one is inside one of the game's archives (`bf3.ard` and the four of the DLC): models, textures, menu pictures, data tables. The log of the session (`logs/play-*.log`, lines with `mods:`) names every file the game took from a mod. See [Mods made for the Switch 1 version](#mods-made-for-the-switch-1-version). |
 | `exefs/*.ips`, `*.pchtxt` (code patches) | a recompiled game cannot be patched while it runs, so the setup builds the patch in: the next start of the game lifts and compiles the changed parts again (under a minute on the PC it was tried on) and says so. Taking the mod out or switching it off builds the plain game again the same way. New code a patch adds after the game's own (a code cave) must fit in the unused rest of the code's last page (about 2 KiB in 3.0.0); otherwise the start stops with a message naming the mod. |
 | `cheats/<build id>.txt` | see [Cheats](#cheats-f1-menu). |
 
@@ -119,6 +121,21 @@ Tried with [Xenoblade 3 Unburger](https://github.com/rsc-pl/Xenoblade-3-Unburger
 it into `recompdata/mods/Unburger` so that `romfs` and `exefs` sit directly in that folder, and **set the game language to
 Japanese** (Settings, Language): the mod replaces the Japanese text, and with another language the screen stays black, as
 it does on the console. Checked in an automated run only (title screen and field text); not played through.
+
+### Mods made for the Switch 1 version
+
+Most mods for this game were made before the Switch 2 Edition. What becomes of their files:
+
+| kind | what happens |
+|---|---|
+| models (`chr/**/*.wimdo`, `*.wismt`) | converted when the game starts. A model carries compiled shaders, and the Switch 1's do not run on the Switch 2's graphics chip, so the setup gives the model the shaders of the same model in your own copy of the game. The mod's folder is not changed; the results are in `cache/mods`. A model whose shaders match none of the game's is left out, and the game's own is shown. |
+| textures (`chr/tex/**`) | used as they are, also in another size than the game's. |
+| menu pictures (`menu/image/*.wilay`) | used as they are, but many are half as large as the Switch 2 Edition expects: icons come out small, and text can overlap them. |
+| data tables (`*.bdat`) | used as they are. One made from an older version of the game can lack entries this version needs, and the game may stop. |
+
+`logs/setup.log` says for each mod which models were converted and which files are not in this version of the game or are
+older than its own. Checked in automated runs with six published mods (hair, whole outfits, face and body textures, button
+icons) at Colony 9; not played through, and not on a graphics card from AMD or Intel.
 
 ## Who maintains what
 

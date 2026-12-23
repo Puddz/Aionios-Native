@@ -93,8 +93,9 @@ for more details.
 
 - Import Switch saves and keep automatic save backups.
 - Choose the game's language in the launcher, or let it follow Windows.
-- Manage mods in `recompdata\mods`. A mod folder can hold added game files, code patches (`.ips`, `.pchtxt`) and cheat
-  lists. Code patches are built into the game when you press Play, in under a minute, because a recompiled game cannot
+- Manage mods in `recompdata\mods`. A mod folder can hold game files that replace the game's own (models, textures, menu
+  pictures, data), code patches (`.ips`, `.pchtxt`) and cheat lists. Models made for the Switch 1 version are converted
+  when the game starts. Code patches are built into the game when you press Play, in under a minute, because a recompiled game cannot
   be patched while it runs. Tried with Unburger SW2 0.6.0. See
   [What a mod folder can hold](docs/SETTINGS.md#what-a-mod-folder-can-hold).
 - Enable [Heroes' Vault](docs/HEROES_VAULT.md) in the launcher's advanced settings to start missions directly

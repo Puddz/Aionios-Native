@@ -1,15 +1,13 @@
 # tools/mods — the mod path's own tools
 
-> **XC3 note.** These tools were written for Xenoblade Chronicles 2 and still name `bf2.ard` / `bf2.arh` in their
-> help text and defaults. XC3 uses the same `arh1` format under the names `bf3.ard` / `bf3.arh` (`arh_index.py`
-> decodes every path of the 3.0.0 `bf3.arh`), but **the runtime's mod loader does not reach XC3's archive yet**:
-> `apply_mods` in `fs_romfs.cpp` overlays only the program's own romfs, which holds just `dummy.bin`, and knows the
-> archive only as `bf2.ard` / `bf2.arh`. XC3 reads `bf3.ard` from add-on content `010074F013263009`. So a file mod
-> that replaces a file inside the archive has no effect in this port today. What does work: loose files the game opens by
-> path (a mod's `romfs/bdat/...`), code patches (`exefs_patch.py`, run by the setup when the game starts) and cheats
-> (`mods/<name>/cheats/`), which the F1 menu's Cheats tab switches
-> ([docs/SETTINGS.md](../../docs/SETTINGS.md#what-a-mod-folder-can-hold)). The tools below
-> have not been re-tested on XC3.
+> **XC3 note.** Most of these tools were written for Xenoblade Chronicles 2 and still name `bf2.ard` / `bf2.arh` in their
+> help text and defaults. XC3 uses the same `arh1` format, with one archive in each add-on: `bf3.*` in `010074F013263009`,
+> `bf3_dlc01.*` to `bf3_dlc04.*` in `...3001` to `...3004`. About 5,700 paths are in more than one of them. **An XC3 mod needs
+> none of the packing below**: the runtime (`fs_romfs.cpp`) puts the loose files of a mod's `romfs` in the place of every
+> copy in the archives, and before the game starts the setup runs `model_convert.py`, which gives Switch 1 models this
+> version's shaders. Code patches (`exefs_patch.py`) are built in by the setup too, and the F1 menu's Cheats tab switches
+> the cheats ([docs/SETTINGS.md](../../docs/SETTINGS.md#what-a-mod-folder-can-hold)). The other tools have not been tested
+> on XC3.
 
 Everything the mod work needs lives here, so a future round finds it in one place instead of across
 `tools/analysis` and `tools/shader`.
@@ -21,6 +19,7 @@ Everything the mod work needs lives here, so a future round finds it in one plac
 | `ard_pack.py` | **M2**: turns a mod file into the archive record the game expects (`<mod>/.ard/<name>.rec`) | works |
 | `arh_index.py` | **M2b**: decodes full untruncated `bf2.arh` paths (`arh1` trie) for `ard_pack.py` & append deltas | works |
 | `exefs_patch.py` | **M3 / M4c**: applies `.pchtxt`, `.ips` and enabled code cheats (code caves moved into the end of `.text`) onto `build/exefs-patched`; the setup lifts from there | works (XC3: Unburger 0.6.0, one code cheat) |
+| `model_convert.py` | XC3: Switch 1 models (`.wimdo` + `.wismt`) get the shaders of the player's own copy of the Switch 2 Edition; run by the setup before the game starts. Test: `tools/tests/test_model_convert.py` | works |
 | `mod_pack.py` | validates and packs a mod folder (manifest, path escapes, no game data) | not started |
 
 ## What it reads
