@@ -107,6 +107,7 @@ struct Node {
     std::wstring host;           // host path to open
     bool is_dir = false;
     bool is_blob = false;
+    uint64_t blob_ofs = 0;      // is_blob: where its bytes start in Layout::blob
     uint64_t size = 0;           // files only
     uint64_t src = 0;            // files: offset of the data in the host file (0, or the extent in a .nup)
     std::vector<Node> kids;      // sorted by name bytes
@@ -318,23 +319,24 @@ struct LooseModFile {
     std::string owner;
 };
 
-// The archive at the top of an image: bf2.arh/bf2.ard in Xenoblade 2, bf3.* in Xenoblade 3's main add-on and
-// bf3_dlc01.* to bf3_dlc04.* in the others. No image has more than one.
+// The archive in a folder of an image: at the top bf2.arh/bf2.ard in Xenoblade 2, bf3.* in Xenoblade 3's main add-on and
+// bf3_dlc01.* to bf3_dlc04.* in the others. That main add-on also holds dlc01/bf3_dlc01.* to dlc04/bf3_dlc04.*, the Switch 2
+// Edition's versions of the other add-ons' files, which the game takes first.
 struct ArchiveNames {
     std::string ard, arh;       // arh is empty when the index is missing
 };
 
-ArchiveNames archive_names(const Node& root) {
+ArchiveNames archive_names(const Node& folder) {
     ArchiveNames out;
     auto stem = [](const Node& n, const char* ext) {
         return !n.is_dir && n.name.size() > 4 && n.name.compare(n.name.size() - 4, 4, ext) == 0 ? n.name.substr(0, n.name.size() - 4)
                                                                                                 : std::string();
     };
-    for (const Node& k : root.kids) {
+    for (const Node& k : folder.kids) {
         const std::string s = stem(k, ".ard");
         if (s.empty() || !out.ard.empty()) continue;
         out.ard = k.name;
-        for (const Node& i : root.kids)
+        for (const Node& i : folder.kids)
             if (stem(i, ".arh") == s) out.arh = i.name;
     }
     return out;
@@ -980,6 +982,14 @@ struct FileRec {
     std::string path;            // path inside the image ("/a/b.bin"), for the first-read note
 };
 
+// What the mods add past the end of one archive.
+struct ArchiveTail {
+    std::string path;                   // the archive inside the image ("/bf3.ard")
+    uint64_t real_size = 0;             // its size on disk: the tail starts here
+    uint64_t size = 0;
+    std::vector<TailSlice> slices;      // M2b: concatenated <mod>/.ard/append.bin + loose romfs->ard slices, by offset
+};
+
 // Everything build() produces. Replaced as a whole.
 struct Layout {
     bool built = false;
@@ -987,16 +997,154 @@ struct Layout {
     RomfsImage::Stats stats;
     std::array<uint8_t, kHeaderSize> header{};
     std::vector<uint8_t> tables;        // dir hash, dir table, file hash, file table, in that order from dir_hash_table_ofs
-    std::vector<uint8_t> blob;          // the archive index with the mods' entries, when a mod changes any
+    std::vector<uint8_t> blob;          // the archive indexes with the mods' entries, one after the other, when a mod changes any
     std::string ard_name;               // the archive at the image's top ("bf3.ard"); empty when there is none
     std::vector<Segment> segs;          // contiguous, covering [0, size)
     std::vector<FileRec> files;         // in data order
     std::map<std::string, uint32_t> by_path;
     std::map<std::string, std::wstring> ard_recs;   // M2: lower-case name -> <mod>/.ard/<name>.rec
     std::map<uint64_t, std::pair<std::wstring, uint64_t>> ard_prebound;   // M2: exact record offset -> (.rec path, size)
-    std::vector<TailSlice> ard_tails;               // M2b: concatenated <mod>/.ard/append.bin + loose romfs->ard slices
-    uint64_t ard_tail_size = 0;
+    std::vector<ArchiveTail> tails;                 // one for each archive a mod adds to
 };
+
+// M2c (issue #71): loose romfs/<path> files that match an entry of the archive's index automatically override that
+// record via the virtual tail (no manual ard_pack or conflicting index needed).
+void bind_loose(const std::string& shown_name, uint64_t real_size, const std::map<std::string, LooseModFile>& loose,
+                const std::map<std::string, std::wstring>& recs, const std::map<std::string, ArhEntryInfo>& arh_map,
+                std::vector<uint8_t>& arh_blob, bool& dirty, std::vector<TailSlice>& tails, uint64_t& tail_size) {
+    if (loose.empty() || arh_map.empty() || arh_blob.size() < 0x24) return;
+    const uint32_t ent_off = uint32_t(arh_blob[0x1C]) | (uint32_t(arh_blob[0x1D]) << 8) |
+                             (uint32_t(arh_blob[0x1E]) << 16) | (uint32_t(arh_blob[0x1F]) << 24);
+    auto put32 = [&](size_t pos, uint32_t v) {
+        arh_blob[pos + 0] = static_cast<uint8_t>(v & 0xFFu);
+        arh_blob[pos + 1] = static_cast<uint8_t>((v >> 8) & 0xFFu);
+        arh_blob[pos + 2] = static_cast<uint8_t>((v >> 16) & 0xFFu);
+        arh_blob[pos + 3] = static_cast<uint8_t>((v >> 24) & 0xFFu);
+    };
+    auto put64 = [&](size_t pos, uint64_t v) {
+        put32(pos, static_cast<uint32_t>(v & 0xFFFFFFFFull));
+        put32(pos + 4, static_cast<uint32_t>(v >> 32));
+    };
+    // Every record of the games' own archives starts at a multiple of 16; so do these.
+    auto next_offset = [&] { return align_up(real_size + tail_size, 16) - real_size; };
+    std::map<std::string, uint32_t> per_mod;
+    uint32_t bound = 0;
+    for (const auto& kv : loose) {
+        if (recs.count(kv.first)) continue;   // explicit .rec takes precedence
+        auto hit = arh_map.find(kv.first);
+        if (hit == arh_map.end()) continue;
+        const ArhEntryInfo& ent = hit->second;
+        const LooseModFile& lf = kv.second;
+        if (lf.path.empty()) {
+            NXLOG_W("mods", "mods: %s: %s cannot be used in this version of the game (logs/setup.log says why): the game's own is",
+                    lf.owner.c_str(), kv.first.c_str());
+            continue;
+        }
+        if (lf.size > 0xFFFFFFFFull) continue;
+        std::array<uint8_t, 0x30> head;
+        if (!read_file_head(lf.path, head)) {
+            NXLOG_W("mods", "mods: %s: cannot read %s: the game's own is used", lf.owner.c_str(), kv.first.c_str());
+            continue;
+        }
+
+        TailSlice sl;
+        sl.path = lf.path;
+        sl.offset = next_offset();
+        sl.owner = lf.owner;
+        sl.name = kv.first;
+        uint32_t new_comp = 0;
+        uint32_t new_unc = static_cast<uint32_t>(lf.size);
+        const bool is_xbc1 = std::memcmp(head.data(), "xbc1", 4) == 0;
+        const bool raw_entry = ent.flags == 0 || is_xbc1;
+        if (raw_entry) {
+            sl.kind = TailSlice::Kind::RawFile;
+            sl.size = lf.size;
+            new_comp = static_cast<uint32_t>(lf.size);
+            if (ent.flags == 0) {
+                if (ent.unc == 0) new_unc = 0;      // Xenoblade 3 states no size for an uncompressed record
+            } else {
+                // A mod that ships the record itself: its sizes are the ones in its header.
+                const auto head32 = [&](size_t at) {
+                    return uint32_t(head[at]) | (uint32_t(head[at + 1]) << 8) | (uint32_t(head[at + 2]) << 16) |
+                           (uint32_t(head[at + 3]) << 24);
+                };
+                new_unc = head32(0x08);
+                new_comp = head32(0x0C);
+                if (uint64_t(new_comp) + 0x30 > lf.size) {
+                    NXLOG_W("mods", "mods: %s: %s is cut short: the game's own is used", lf.owner.c_str(), kv.first.c_str());
+                    continue;
+                }
+            }
+        } else {
+            // Wrap uncompressed loose file as xbc1 + stored-zlib (level 0): zero zlib dependency, zero extra RAM.
+            uint32_t adler = 1;
+            if (!compute_file_adler32(lf.path, &adler)) continue;
+            const uint64_t blocks = (lf.size == 0) ? 1ull : ((lf.size + 65534ull) / 65535ull);
+            const uint64_t comp64 = 2ull + blocks * 5ull + lf.size + 4ull;
+            if (comp64 > 0xFFFFFFFFull) continue;
+            new_comp = static_cast<uint32_t>(comp64);
+            sl.kind = TailSlice::Kind::StoredXbc1;
+            sl.raw_size = lf.size;
+            sl.adler32 = adler;
+            sl.size = 0x30ull + comp64;
+            sl.xbc1_hdr.fill(0);
+            std::memcpy(sl.xbc1_hdr.data(), "xbc1", 4);
+            auto hdr32 = [&](size_t off, uint32_t v) {
+                sl.xbc1_hdr[off + 0] = static_cast<uint8_t>(v & 0xFFu);
+                sl.xbc1_hdr[off + 1] = static_cast<uint8_t>((v >> 8) & 0xFFu);
+                sl.xbc1_hdr[off + 2] = static_cast<uint8_t>((v >> 16) & 0xFFu);
+                sl.xbc1_hdr[off + 3] = static_cast<uint8_t>((v >> 24) & 0xFFu);
+            };
+            hdr32(0x04, 1u);
+            hdr32(0x08, new_unc);
+            hdr32(0x0C, new_comp);
+            hdr32(0x10, 0u);
+            const size_t sp = kv.first.rfind('/');
+            const std::string base = (sp == std::string::npos) ? kv.first : kv.first.substr(sp + 1);
+            std::memcpy(sl.xbc1_hdr.data() + 0x14, base.data(), std::min<size_t>(base.size(), 27));
+        }
+        const uint64_t new_off = real_size + sl.offset;
+        const size_t epos = static_cast<size_t>(ent_off) + static_cast<size_t>(ent.idx) * 24;
+        if (epos + 24 <= arh_blob.size()) {
+            put64(epos + 0, new_off);
+            put32(epos + 8, new_comp);
+            put32(epos + 12, new_unc);
+            tail_size = sl.offset + sl.size;
+            tails.push_back(std::move(sl));
+            dirty = true;
+            per_mod[lf.owner]++;
+            if (bound++ < 40)
+                NXLOG_I("mods", "mods: %s: loose romfs/%s -> %s (+0x%llx, %llu bytes, %s)", lf.owner.c_str(), kv.first.c_str(),
+                        shown_name.c_str(), static_cast<unsigned long long>(new_off), static_cast<unsigned long long>(lf.size),
+                        raw_entry ? "raw" : "xbc1-stored");
+        }
+    }
+    if (bound) tail_size = next_offset() + 0x30;     // the games' own archives end in 48 spare bytes too
+    for (const auto& kv : per_mod)
+        NXLOG_I("mods", "mods: %s: %u file(s) replaced in %s", kv.first.c_str(), kv.second, shown_name.c_str());
+}
+
+// Puts what the mods changed into the image: the archive grows by the tail (the image is ours to build, so the bytes past the
+// real size come from the mods' slices and nothing copies 15 GB), and its index is the changed copy.
+void patch_archive(Layout& L, Node& folder, const ArchiveNames& arc, uint64_t real_size, bool index_changed,
+                   const std::vector<uint8_t>& index, std::vector<TailSlice>& tails, uint64_t tail_size) {
+    if (tail_size > 0 && !tails.empty()) {
+        if (Node* k = find_kid(folder, arc.ard)) {
+            k->size += tail_size;
+            NXLOG_I("mods", "mods: %s grown by %llu byte(s) across %zu tail slice(s)", k->path.c_str() + 1,
+                    static_cast<unsigned long long>(tail_size), tails.size());
+            L.tails.push_back(ArchiveTail{k->path, real_size, tail_size, std::move(tails)});
+        }
+    }
+    if (index_changed && !index.empty()) {
+        if (Node* k = find_kid(folder, arc.arh)) {
+            k->is_blob = true;
+            k->blob_ofs = L.blob.size();
+            k->size = index.size();
+            L.blob.insert(L.blob.end(), index.begin(), index.end());
+        }
+    }
+}
 
 // Lays out the host folder: entries sorted by full path in each table, file data in that order, 16-byte aligned.
 bool make_layout(const std::string& host_dir, Layout& L, std::string* err) {
@@ -1090,144 +1238,23 @@ bool make_layout(const std::string& host_dir, Layout& L, std::string* err) {
             for (auto& kv : extra_basenames) L.ard_recs.emplace(kv.first, std::move(kv.second));
         }
 
-        // M2c (issue #71): loose romfs/<path> files that match an entry of the archive's index automatically override that
-        // record via the virtual tail (no manual ard_pack or conflicting index needed).
-        if (!mr.loose.empty() && !arh_map.empty() && arh_blob.size() >= 0x24) {
-            const uint32_t ent_off = uint32_t(arh_blob[0x1C]) | (uint32_t(arh_blob[0x1D]) << 8) |
-                                     (uint32_t(arh_blob[0x1E]) << 16) | (uint32_t(arh_blob[0x1F]) << 24);
-            auto put32 = [&](size_t pos, uint32_t v) {
-                arh_blob[pos + 0] = static_cast<uint8_t>(v & 0xFFu);
-                arh_blob[pos + 1] = static_cast<uint8_t>((v >> 8) & 0xFFu);
-                arh_blob[pos + 2] = static_cast<uint8_t>((v >> 16) & 0xFFu);
-                arh_blob[pos + 3] = static_cast<uint8_t>((v >> 24) & 0xFFu);
-            };
-            auto put64 = [&](size_t pos, uint64_t v) {
-                put32(pos, static_cast<uint32_t>(v & 0xFFFFFFFFull));
-                put32(pos + 4, static_cast<uint32_t>(v >> 32));
-            };
-            // Every record of the games' own archives starts at a multiple of 16; so do these.
-            auto next_offset = [&] { return align_up(vanilla_ard_size + mr.tail_size, 16) - vanilla_ard_size; };
-            std::map<std::string, uint32_t> per_mod;
-            uint32_t bound = 0;
-            for (const auto& kv : mr.loose) {
-                if (L.ard_recs.count(kv.first)) continue;   // explicit .rec takes precedence
-                auto hit = arh_map.find(kv.first);
-                if (hit == arh_map.end()) continue;
-                const ArhEntryInfo& ent = hit->second;
-                const LooseModFile& lf = kv.second;
-                if (lf.path.empty()) {
-                    NXLOG_W("mods", "mods: %s: %s cannot be used in this version of the game (logs/setup.log says why): the game's own is",
-                            lf.owner.c_str(), kv.first.c_str());
-                    continue;
-                }
-                if (lf.size > 0xFFFFFFFFull) continue;
-                std::array<uint8_t, 0x30> head;
-                if (!read_file_head(lf.path, head)) {
-                    NXLOG_W("mods", "mods: %s: cannot read %s: the game's own is used", lf.owner.c_str(), kv.first.c_str());
-                    continue;
-                }
+        bind_loose(arc.ard, vanilla_ard_size, mr.loose, L.ard_recs, arh_map, arh_blob, arh_blob_dirty, mr.tails, mr.tail_size);
+        patch_archive(L, root, arc, vanilla_ard_size, arh_blob_dirty, arh_blob, mr.tails, mr.tail_size);
 
-                TailSlice sl;
-                sl.path = lf.path;
-                sl.offset = next_offset();
-                sl.owner = lf.owner;
-                sl.name = kv.first;
-                uint32_t new_comp = 0;
-                uint32_t new_unc = static_cast<uint32_t>(lf.size);
-                const bool is_xbc1 = std::memcmp(head.data(), "xbc1", 4) == 0;
-                const bool raw_entry = ent.flags == 0 || is_xbc1;
-                if (raw_entry) {
-                    sl.kind = TailSlice::Kind::RawFile;
-                    sl.size = lf.size;
-                    new_comp = static_cast<uint32_t>(lf.size);
-                    if (ent.flags == 0) {
-                        if (ent.unc == 0) new_unc = 0;      // Xenoblade 3 states no size for an uncompressed record
-                    } else {
-                        // A mod that ships the record itself: its sizes are the ones in its header.
-                        const auto head32 = [&](size_t at) {
-                            return uint32_t(head[at]) | (uint32_t(head[at + 1]) << 8) | (uint32_t(head[at + 2]) << 16) |
-                                   (uint32_t(head[at + 3]) << 24);
-                        };
-                        new_unc = head32(0x08);
-                        new_comp = head32(0x0C);
-                        if (uint64_t(new_comp) + 0x30 > lf.size) {
-                            NXLOG_W("mods", "mods: %s: %s is cut short: the game's own is used", lf.owner.c_str(), kv.first.c_str());
-                            continue;
-                        }
-                    }
-                } else {
-                    // Wrap uncompressed loose file as xbc1 + stored-zlib (level 0): zero zlib dependency, zero extra RAM.
-                    uint32_t adler = 1;
-                    if (!compute_file_adler32(lf.path, &adler)) continue;
-                    const uint64_t blocks = (lf.size == 0) ? 1ull : ((lf.size + 65534ull) / 65535ull);
-                    const uint64_t comp64 = 2ull + blocks * 5ull + lf.size + 4ull;
-                    if (comp64 > 0xFFFFFFFFull) continue;
-                    new_comp = static_cast<uint32_t>(comp64);
-                    sl.kind = TailSlice::Kind::StoredXbc1;
-                    sl.raw_size = lf.size;
-                    sl.adler32 = adler;
-                    sl.size = 0x30ull + comp64;
-                    sl.xbc1_hdr.fill(0);
-                    std::memcpy(sl.xbc1_hdr.data(), "xbc1", 4);
-                    auto hdr32 = [&](size_t off, uint32_t v) {
-                        sl.xbc1_hdr[off + 0] = static_cast<uint8_t>(v & 0xFFu);
-                        sl.xbc1_hdr[off + 1] = static_cast<uint8_t>((v >> 8) & 0xFFu);
-                        sl.xbc1_hdr[off + 2] = static_cast<uint8_t>((v >> 16) & 0xFFu);
-                        sl.xbc1_hdr[off + 3] = static_cast<uint8_t>((v >> 24) & 0xFFu);
-                    };
-                    hdr32(0x04, 1u);
-                    hdr32(0x08, new_unc);
-                    hdr32(0x0C, new_comp);
-                    hdr32(0x10, 0u);
-                    const size_t sp = kv.first.rfind('/');
-                    const std::string base = (sp == std::string::npos) ? kv.first : kv.first.substr(sp + 1);
-                    std::memcpy(sl.xbc1_hdr.data() + 0x14, base.data(), std::min<size_t>(base.size(), 27));
-                }
-                const uint64_t new_off = vanilla_ard_size + sl.offset;
-                const size_t epos = static_cast<size_t>(ent_off) + static_cast<size_t>(ent.idx) * 24;
-                if (epos + 24 <= arh_blob.size()) {
-                    put64(epos + 0, new_off);
-                    put32(epos + 8, new_comp);
-                    put32(epos + 12, new_unc);
-                    mr.tail_size = sl.offset + sl.size;
-                    mr.tails.push_back(std::move(sl));
-                    arh_blob_dirty = true;
-                    per_mod[lf.owner]++;
-                    if (bound++ < 40)
-                        NXLOG_I("mods", "mods: %s: loose romfs/%s -> %s (+0x%llx, %llu bytes, %s)", lf.owner.c_str(), kv.first.c_str(),
-                                arc.ard.c_str(), static_cast<unsigned long long>(new_off), static_cast<unsigned long long>(lf.size),
-                                raw_entry ? "raw" : "xbc1-stored");
-                }
-            }
-            if (bound) mr.tail_size = next_offset() + 0x30;     // the games' own archives end in 48 spare bytes too
-            for (const auto& kv : per_mod)
-                NXLOG_I("mods", "mods: %s: %u file(s) replaced in %s", kv.first.c_str(), kv.second, arc.ard.c_str());
-        }
-
-        if (!mr.tails.empty() && mr.tail_size > 0) {
-            // The image is ours to build, so the archive file can simply be longer than the archive: the bytes past the
-            // real size come from each mod's append.bin / loose-override slice in order. Nothing copies 15 GB.
-            bool grew = false;
-            for (Node& k : root.kids) {
-                if (k.is_dir || k.name != arc.ard) continue;
-                k.size += mr.tail_size;
-                L.ard_tails = std::move(mr.tails);
-                L.ard_tail_size = mr.tail_size;
-                grew = true;
-                NXLOG_I("mods", "mods: %s grown by %llu byte(s) across %zu tail slice(s)",
-                        arc.ard.c_str(), static_cast<unsigned long long>(mr.tail_size), L.ard_tails.size());
-                break;
-            }
-            if (!grew) NXLOG_W("mods", "mods: append.bin present (%zu slice(s)) but this romfs has no archive", mr.tails.size());
-        }
-        if (arh_blob_dirty && !arh_blob.empty()) {
-            L.blob = std::move(arh_blob);
-            for (Node& k : root.kids) {
-                if (k.is_dir || k.name != arc.arh) continue;
-                k.is_blob = true;
-                k.size = L.blob.size();
-                break;
-            }
+        // The archives one folder down take the mods' loose files only.
+        for (Node& folder : root.kids) {
+            const ArchiveNames in = folder.is_dir && !mr.loose.empty() ? archive_names(folder) : ArchiveNames{};
+            if (in.ard.empty() || in.arh.empty()) continue;
+            const Node* ard = find_kid(folder, in.ard);
+            const Node* arh = find_kid(folder, in.arh);
+            std::vector<uint8_t> index;
+            if (!ard || !arh || !read_whole_host_file(arh->host, index)) continue;
+            const uint64_t real_size = ard->size;
+            bool dirty = false;
+            std::vector<TailSlice> tails;
+            uint64_t tail_size = 0;
+            bind_loose(folder.name + "/" + in.ard, real_size, mr.loose, {}, decode_arh_path_map(index), index, dirty, tails, tail_size);
+            patch_archive(L, folder, in, real_size, dirty, index, tails, tail_size);
         }
     }
 
@@ -1347,7 +1374,7 @@ bool make_layout(const std::string& host_dir, Layout& L, std::string* err) {
         L.files.push_back({f->host, f->size, img, f->src, f->path});
         if (f->size > 0) {
             const Segment::Kind sk = f->is_blob ? Segment::Kind::kBlob : Segment::Kind::kFile;
-            L.segs.push_back({img, f->size, sk, f->is_blob ? 0 : f->src, idx});
+            L.segs.push_back({img, f->size, sk, f->is_blob ? f->blob_ofs : f->src, idx});
         }
         L.by_path[f->path] = idx;
         cursor = img + f->size;
@@ -1457,10 +1484,17 @@ struct RomfsImage::Impl {
     size_t ard_index = static_cast<size_t>(-1);          // the file index of the archive, when the romfs holds one
     std::map<std::string, std::wstring> ard_recs;         // lower-case logical name -> <mod>/.ard/<name>.rec
     mutable std::map<uint64_t, ArdRec> ard_at;            // record offset -> .rec + byte size, learned when its header is read
-    std::vector<TailSlice> ard_tails;                     // sorted by .offset, served past the real archive
-    uint64_t ard_tail_size = 0;
-    mutable std::vector<uint8_t> tail_seen;               // per slice: read at least once (guarded by ard_mu)
-    uint64_t ard_real_size = 0;                          // the on-disk archive size, before growning for the tail
+    struct Tail {
+        uint32_t file = kNone;                            // the archive's file index
+        ArchiveTail t;
+        mutable std::vector<uint8_t> seen;                // per slice: read at least once (guarded by ard_mu)
+    };
+    std::vector<Tail> tails;
+    const Tail* tail_of(uint32_t file) const {
+        for (const Tail& t : tails)
+            if (t.file == file) return &t;
+        return nullptr;
+    }
     mutable std::mutex ard_mu;
 
     bool read_stored_xbc1(const TailSlice& sl, uint64_t at, uint8_t* dst, uint64_t len) const {
@@ -1518,26 +1552,27 @@ struct RomfsImage::Impl {
     }
 
     // One line per file the game takes from a mod, the first time it does: a report then says what a mod really changed.
-    void note_tail(size_t i) const {
+    void note_tail(const Tail& tail, size_t i) const {
         std::lock_guard<std::mutex> lk(ard_mu);
-        if (i >= tail_seen.size() || tail_seen[i]) return;
-        tail_seen[i] = 1;
+        if (i >= tail.seen.size() || tail.seen[i]) return;
+        tail.seen[i] = 1;
+        const TailSlice& sl = tail.t.slices[i];
         static std::atomic<uint32_t> logged{0};
         if (logged.fetch_add(1, std::memory_order_relaxed) < 300)
-            NXLOG_I("mods", "mods: the game reads %s from %s", ard_tails[i].name.empty() ? "an appended record" : ard_tails[i].name.c_str(),
-                    ard_tails[i].owner.c_str());
+            NXLOG_I("mods", "mods: the game reads %s from %s", sl.name.empty() ? "an appended record" : sl.name.c_str(), sl.owner.c_str());
     }
 
-    bool read_tail(uint64_t at, uint8_t* dst, uint64_t len) const {
-        if (at > ard_tail_size || len > ard_tail_size - at || ard_tails.empty()) return false;
+    bool read_tail(const Tail& tail, uint64_t at, uint8_t* dst, uint64_t len) const {
+        const std::vector<TailSlice>& slices = tail.t.slices;
+        if (at > tail.t.size || len > tail.t.size - at || slices.empty()) return false;
         while (len > 0) {
-            auto it = std::upper_bound(ard_tails.begin(), ard_tails.end(), at,
+            auto it = std::upper_bound(slices.begin(), slices.end(), at,
                                        [](uint64_t v, const TailSlice& s) { return v < s.offset; });
-            if (it == ard_tails.begin()) return false;
+            if (it == slices.begin()) return false;
             --it;
             const uint64_t in_slice = at - it->offset;
             if (in_slice >= it->size) {     // the padding up to the next record, or after the last one
-                const uint64_t next = it + 1 != ard_tails.end() ? (it + 1)->offset : ard_tail_size;
+                const uint64_t next = it + 1 != slices.end() ? (it + 1)->offset : tail.t.size;
                 const uint64_t n = std::min(len, next - at);
                 if (n == 0) return false;
                 std::memset(dst, 0, static_cast<size_t>(n));
@@ -1547,7 +1582,7 @@ struct RomfsImage::Impl {
                 continue;
             }
             const uint64_t chunk = std::min(len, it->size - in_slice);
-            note_tail(static_cast<size_t>(it - ard_tails.begin()));
+            note_tail(tail, static_cast<size_t>(it - slices.begin()));
             const bool ok = (it->kind == TailSlice::Kind::StoredXbc1)
                 ? read_stored_xbc1(*it, in_slice, dst, chunk)
                 : read_rec(it->path, in_slice, dst, chunk);
@@ -1634,11 +1669,17 @@ bool RomfsImage::build(const std::string& host_dir, std::string* err) {
     p_->l = ok ? std::move(fresh) : Layout{};
     p_->read_seen.assign(p_->l.files.size(), 0);
     p_->ard_recs = std::move(p_->l.ard_recs);
-    p_->ard_tails = std::move(p_->l.ard_tails);
-    p_->ard_tail_size = p_->l.ard_tail_size;
-    p_->tail_seen.assign(p_->ard_tails.size(), 0);
+    p_->tails.clear();
+    for (ArchiveTail& t : p_->l.tails) {
+        const auto it = p_->l.by_path.find(t.path);
+        if (it == p_->l.by_path.end()) continue;
+        Impl::Tail& to = p_->tails.emplace_back();
+        to.file = it->second;
+        to.seen.assign(t.slices.size(), 0);
+        to.t = std::move(t);
+    }
+    p_->l.tails.clear();
     p_->ard_index = static_cast<size_t>(-1);
-    p_->ard_real_size = 0;
     {
         std::lock_guard<std::mutex> ard_lk(p_->ard_mu);
         p_->ard_at.clear();
@@ -1648,11 +1689,7 @@ bool RomfsImage::build(const std::string& host_dir, std::string* err) {
     }
     if (ok) {
         auto it = p_->l.ard_name.empty() ? p_->l.by_path.end() : p_->l.by_path.find("/" + p_->l.ard_name);
-        if (it != p_->l.by_path.end()) {
-            p_->ard_index = it->second;
-            // The real size is the grown size minus the tail; the on-disk file stops there.
-            p_->ard_real_size = p_->l.files[p_->ard_index].size - p_->ard_tail_size;
-        }
+        if (it != p_->l.by_path.end()) p_->ard_index = it->second;
     }
     return ok;
 }
@@ -1700,15 +1737,14 @@ bool RomfsImage::read(uint64_t offset, void* dst, uint64_t len) const {
                 break;
             case Segment::Kind::kFile:
                 p_->note_read(g.file);
-                if (g.file == p_->ard_index && p_->ard_tail_size > 0) {
+                if (const Impl::Tail* tail = p_->tail_of(g.file)) {
                     const uint64_t file_off = g.src + within;
-                    if (file_off >= p_->ard_real_size) {
-                        const uint64_t at = file_off - p_->ard_real_size;
-                        if (!p_->read_tail(at, out, n)) return false;
+                    if (file_off >= tail->t.real_size) {    // past the end of the file on disk
+                        if (!p_->read_tail(*tail, file_off - tail->t.real_size, out, n)) return false;
                         break;
                     }
-                    if (file_off + n > p_->ard_real_size) {
-                        n = p_->ard_real_size - file_off;
+                    if (file_off + n > tail->t.real_size) {
+                        n = tail->t.real_size - file_off;
                         advance = false;
                     }
                 }

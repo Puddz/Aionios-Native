@@ -254,8 +254,7 @@ class Game:
 
     def _load(self):
         self.index = {}
-        # The later add-ons carry newer copies of some of the files, the main archive (id ...009) the first ones.
-        for arh in sorted(self.dlc.glob("*/romfs/*.arh"), key=lambda p: (p.stem == "bf3", p.stem), reverse=True):
+        for arh in self.archives():
             ard = arh.with_suffix(".ard")
             if not ard.is_file():
                 continue
@@ -266,8 +265,16 @@ class Game:
                 if f.is_file() and f.suffix not in (".arh", ".ard"):
                     self.index[f.relative_to(romfs).as_posix().lower()] = (f, 0, f.stat().st_size, 0)
 
+    def archives(self):
+        """The archives' indexes, the ones the game prefers last: the main archive, the other add-ons by number, then the
+        main add-on's dlc01 to dlc04, which hold this version's copies of the other add-ons' files."""
+        def order(p):
+            return p.parent.name != "romfs", p.stem != "bf3", p.stem
+        return sorted([*self.dlc.glob("*/romfs/*.arh"), *self.dlc.glob("*/romfs/*/*.arh")], key=order)
+
     def stamp(self):
-        return [[p.parent.parent.name, p.name, p.stat().st_size] for p in sorted(self.dlc.glob("*/romfs/*.ar[dh]"))]
+        return [[p.relative_to(self.dlc).as_posix(), p.stat().st_size, p.with_suffix(".ard").stat().st_size]
+                for p in self.archives() if p.with_suffix(".ard").is_file()]
 
     def paths(self):
         if self.index is None:

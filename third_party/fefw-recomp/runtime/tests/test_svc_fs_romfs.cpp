@@ -1068,6 +1068,12 @@ NXTEST(romfs_mods_reach_the_archives_of_addons) {
     put(pack / "bf3_dlc09.arh", make_arh1({{"chr/ch/A.wismt", 0, 64, 0, 0}, {"bdat/b.bdat", 64, 16, 100, 2},
                                          {"menu/m.wilay", 128, 16, 100, 2}, {"object/o.wismt", 192, 32, 0, 0}}));
     put(pack / "movie" / "film.webm", pattern(20, 9));
+    // The main add-on also holds an archive one folder down, with its own version of some files.
+    std::vector<uint8_t> low = pattern(48, 41);
+    const std::vector<uint8_t> low1 = make_xbc1("b", 100, 16, pattern(16, 42));
+    low.insert(low.end(), low1.begin(), low1.end());
+    put(pack / "dlc09" / "bf3_dlc09.ard", low);
+    put(pack / "dlc09" / "bf3_dlc09.arh", make_arh1({{"chr/ch/A.wismt", 0, 48, 0, 0}, {"bdat/b.bdat", 48, 16, 100, 2}}));
 
     const std::vector<uint8_t> model = pattern(77, 21), table = pattern(50, 22), film = pattern(33, 24);
     const std::vector<uint8_t> menu = make_xbc1("own", 300, 40, pattern(40, 23));     // the mod ships the record itself
@@ -1131,6 +1137,13 @@ NXTEST(romfs_mods_reach_the_archives_of_addons) {
     CHECK_EQ(e2.unc, 300u);
     CHECK(part(a, e2.off, menu.size()) == menu);
     CHECK_EQ(e3.off, 192ull);           // a mod that is off, and a folder for another game
+    const std::vector<uint8_t> la = file(img, "/dlc09/bf3_dlc09.ard"), lh = file(img, "/dlc09/bf3_dlc09.arh");
+    REQUIRE(la.size() > low.size() && !lh.empty());
+    CHECK(part(la, 0, low.size()) == low);
+    CHECK(part(la, entry(lh, 0).off, model.size()) == model);
+    CHECK_EQ(entry(lh, 0).comp, 77u);
+    CHECK_EQ(entry(lh, 1).unc, 50u);
+    CHECK(part(la, entry(lh, 1).off + 0x30 + 2 + 5, 50) == table);
     CHECK(file(img, "/movie/film.webm") == film);
     CHECK(file(img, "/movie/new.webm").empty());     // a pack gets no new files ...
     RomfsImage own;
@@ -1158,4 +1171,5 @@ NXTEST(romfs_mods_reach_the_archives_of_addons) {
     RomfsImage plain;
     REQUIRE(build_from(pack, plain));
     CHECK(file(plain, "/bf3_dlc09.ard") == ard);
+    CHECK(file(plain, "/dlc09/bf3_dlc09.ard") == low);
 }

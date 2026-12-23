@@ -2,7 +2,8 @@
 
 > **XC3 note.** Most of these tools were written for Xenoblade Chronicles 2 and still name `bf2.ard` / `bf2.arh` in their
 > help text and defaults. XC3 uses the same `arh1` format, with one archive in each add-on: `bf3.*` in `010074F013263009`,
-> `bf3_dlc01.*` to `bf3_dlc04.*` in `...3001` to `...3004`. About 5,700 paths are in more than one of them. **An XC3 mod needs
+> `bf3_dlc01.*` to `bf3_dlc04.*` in `...3001` to `...3004`. `...3009` also has `dlc01/bf3_dlc01.*` to `dlc04/bf3_dlc04.*`, the
+> Switch 2 versions of files of those four, which the game takes first. About 5,700 paths are in more than one archive. **An XC3 mod needs
 > none of the packing below**: the runtime (`fs_romfs.cpp`) puts the loose files of a mod's `romfs` in the place of every
 > copy in the archives, and before the game starts the setup runs `model_convert.py`, which gives Switch 1 models this
 > version's shaders. Code patches (`exefs_patch.py`) are built in by the setup too, and the F1 menu's Cheats tab switches

@@ -813,3 +813,6 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   of a mod whose title id belongs to the game, the Switch 1 version's id among them, and finds one that lies a few folders down. New key
   `[mods] converted`. The log names each file the game takes from a mod. New test in runtime/tests/test_svc_fs_romfs.cpp. Regenerated
   runtime/docs/CONFIG.md.
+- 2026-12-23: a mod's files also take the place of those in the archives one folder down in an image: Xenoblade Chronicles 3's main add-on holds
+  dlc01/bf3_dlc01.* to dlc04/bf3_dlc04.*, the Switch 2 versions of the other add-ons' files, which the game takes first (`ArchiveTail`,
+  `bind_loose` and `patch_archive` in runtime/src/services/fs_romfs.cpp). More of the add-on test in runtime/tests/test_svc_fs_romfs.cpp.

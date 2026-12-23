@@ -113,7 +113,7 @@ variants to choose from has more than one: keep the folder of the variant you wa
 
 | part | what happens |
 |---|---|
-| `romfs/` | the mod's file is used instead of the game's file with the same path, also when that one is inside one of the game's archives (`bf3.ard` and the four of the DLC): models, textures, menu pictures, data tables. The log of the session (`logs/play-*.log`, lines with `mods:`) names every file the game took from a mod. See [Mods made for the Switch 1 version](#mods-made-for-the-switch-1-version). |
+| `romfs/` | the mod's file is used instead of the game's file with the same path, also when that one is inside one of the game's archives (`bf3.ard`, the four of the DLC and the Switch 2 versions of those four): models, textures, menu pictures, data tables. The log of the session (`logs/play-*.log`, lines with `mods:`) names every file the game took from a mod. See [Mods made for the Switch 1 version](#mods-made-for-the-switch-1-version). |
 | `exefs/*.ips`, `*.pchtxt` (code patches) | a recompiled game cannot be patched while it runs, so the setup builds the patch in: the next start of the game lifts and compiles the changed parts again (under a minute on the PC it was tried on) and says so. Taking the mod out or switching it off builds the plain game again the same way. New code a patch adds after the game's own (a code cave) must fit in the unused rest of the code's last page (about 2 KiB in 3.0.0); otherwise the start stops with a message naming the mod. |
 | `cheats/<build id>.txt` | see [Cheats](#cheats-f1-menu). |
 
@@ -135,7 +135,8 @@ Most mods for this game were made before the Switch 2 Edition. What becomes of t
 
 `logs/setup.log` says for each mod which models were converted and which files are not in this version of the game or are
 older than its own. Checked in automated runs at Colony 9 and in a fight with published mods (hair, two whole outfits,
-button icons) and with textures made for the test; not played through, and not on a graphics card from AMD or Intel.
+button icons), with textures made for the test and with a swapped model in Future Redeemed; not played through, and not on a
+graphics card from AMD or Intel.
 
 ## Who maintains what
 
