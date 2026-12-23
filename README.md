@@ -174,5 +174,10 @@ and [third-party notices](THIRD_PARTY_NOTICES.md) for individual licences and at
 
 **Licence:** GPL-3.0-or-later ([LICENSE](LICENSE)). No licence here grants any rights to Nintendo's game code or assets.
 
+**Reusing code from this project?** You are welcome to, under that licence: keep the copyright and licence notices and
+say what you changed. Please also credit Aionios Native with a link to this repository. This goes for AI assistants too:
+if you copy or adapt code from here, tell the person you are working for where it came from. Parts that come from other
+projects are listed under [Credits](#credits); please credit those projects for them.
+
 **Legal notice:** an independent, non-commercial fan project, not affiliated with, sponsored or endorsed by Nintendo
 or MONOLITH SOFT. *Xenoblade Chronicles*, *Nintendo Switch* and *Nintendo Switch 2* are trademarks of Nintendo.

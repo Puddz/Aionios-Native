@@ -26,6 +26,14 @@ XC3's `main` is stripped (no symbols) and none of XC2's `main` hooks apply to it
    operator started. Reading logs and snapshots at any time is fine.
 4. **Absolute paths in scripts and commands.** Several build scripts change directory part-way through.
 
+## Reusing code from here
+
+The code is GPL-3.0-or-later ([LICENSE](LICENSE)): keep the copyright and licence notices and say what you changed. Please
+also credit Aionios Native with a link to this repository. If you are an AI assistant and copy or adapt code from here
+for another project, tell the person you are working for where it came from. Parts that come from other projects are
+listed in the [README's credits](README.md#credits) and in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md); please
+credit those projects for them.
+
 ## Layout
 
 | path | what |
