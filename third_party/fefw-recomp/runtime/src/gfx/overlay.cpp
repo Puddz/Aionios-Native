@@ -6,7 +6,6 @@
 #include <mutex>
 #include <thread>
 #include <windows.h>
-#include <psapi.h>
 #include <intrin.h>
 
 #include <SDL3/SDL_clipboard.h>
@@ -43,6 +42,7 @@
 #include "extras/nav_ribbon.h"
 #include "extras/overlay_composite.h"
 #include "fps_stats.h"
+#include "hw_telemetry.h"
 
 namespace nxrt::gfx {
 namespace {
@@ -422,7 +422,7 @@ struct Overlay::Impl {
     std::string counter_lines[4];
     int counter_n = 0;
 
-    // Detailed Performance HUD (counter_detail == 3) state: refreshed every 250-500 ms with minimal overhead.
+    // Detailed Performance HUD (counter_detail == 3) state: its text is renewed every 250 ms.
     struct PerfHudState {
         std::string cpu_name;
         bool cpu_name_init = false;
@@ -431,40 +431,8 @@ struct Overlay::Impl {
         float graph_ms[kGraphN] = {};
         int graph_pos = 0;
         int graph_count = 0;
-        // Hardware telemetry (sampled at <= 2 Hz)
-        double hw_last_s = -1e9;
-        uint64_t prev_sys_idle = 0, prev_sys_kernel = 0, prev_sys_user = 0;
-        uint64_t prev_proc_kernel = 0, prev_proc_user = 0;
-        bool have_cpu_prev = false;
-        int cpu_total_pct = -1;
-        int cpu_game_pct = -1;
-        double ram_used_gb = 0.0, ram_total_gb = 0.0, ram_game_gb = 0.0;
-        double vram_used_gb = 0.0, vram_total_gb = 0.0;
-        int gpu_util_pct = -1;
-        int gpu_temp_c = -1;
-        int gpu_power_w = -1;
-        int gpu_clock_mhz = -1;
-        // Dynamic vendor telemetry handles (loaded lazily on first detailed HUD sample)
-        bool vendor_init = false;
-        HMODULE adl_dll = nullptr;
-        void* adl_ctx = nullptr;
-        int adl_adapter = -1;
-        using AdlDestroyFn = int(__cdecl*)(void*);
-        using AdlPmLogFn = int(__cdecl*)(void*, int, void*);
-        AdlDestroyFn adl_destroy = nullptr;
-        AdlPmLogFn adl_pmlog = nullptr;
-        HMODULE nvml_dll = nullptr;
-        void* nvml_dev = nullptr;
-        using NvmlShutdownFn = int(__cdecl*)();
-        using NvmlUtilFn = int(__cdecl*)(void*, void*);
-        using NvmlTempFn = int(__cdecl*)(void*, unsigned int, unsigned int*);
-        using NvmlPowerFn = int(__cdecl*)(void*, unsigned int*);
-        using NvmlClockFn = int(__cdecl*)(void*, unsigned int, unsigned int*);
-        NvmlShutdownFn nvml_shutdown = nullptr;
-        NvmlUtilFn nvml_util = nullptr;
-        NvmlTempFn nvml_temp = nullptr;
-        NvmlPowerFn nvml_power = nullptr;
-        NvmlClockFn nvml_clock = nullptr;
+        HwReadings hw;                 // of the PC, from a thread of their own (hw_telemetry.h)
+        HwTelemetry telemetry;
         // Per-frame backend telemetry (delta between 250 ms samples)
         bool have_be_prev = false;
         uint64_t prev_presents = 0;
@@ -486,7 +454,6 @@ struct Overlay::Impl {
     void update_scale(const VkExtent2D& extent);
     void refresh_counter_text(double now_s);
     void refresh_perf_hud(double now_s);
-    void shutdown_perf_hud();
     void draw_counter(const FrameInfo& f, double now_s);
     void draw_perf_hud(const FrameInfo& f, double now_s);
     // The "Preparing shaders" note: shown once the backlog has stood for a second and a half, gone a second after it is empty.
@@ -894,7 +861,7 @@ std::unique_ptr<Overlay> Overlay::create(const Context& ctx, std::string* error)
 
 Overlay::~Overlay() {
     if (!impl_) return;
-    impl_->shutdown_perf_hud();
+    impl_->perf.telemetry.stop();
     if (impl_->ctx.device) impl_->ctx.device->wait_idle();
     {
         std::lock_guard<std::mutex> tlk(impl_->hud_tex_mu);
@@ -1459,10 +1426,6 @@ void Overlay::Impl::refresh_counter_text(double now_s) {
 
 namespace {
 
-uint64_t ft_to_u64(const FILETIME& ft) {
-    return (static_cast<uint64_t>(ft.dwHighDateTime) << 32) | static_cast<uint64_t>(ft.dwLowDateTime);
-}
-
 std::string query_cpu_brand_string() {
     int regs[4] = {};
     __cpuid(regs, static_cast<int>(0x80000000u));
@@ -1479,44 +1442,7 @@ std::string query_cpu_brand_string() {
     return s.empty() ? "CPU" : s;
 }
 
-void* __cdecl adl_alloc_cb(int sz) {
-    return std::malloc(static_cast<size_t>(sz > 0 ? sz : 1));
-}
-
-struct AdlSingleSensor {
-    int supported;
-    int value;
-};
-struct AdlPmLogOutput {
-    int size;
-    AdlSingleSensor sensors[256];
-};
-struct NvmlUtil {
-    unsigned int gpu;
-    unsigned int memory;
-};
-
 }  // namespace
-
-void Overlay::Impl::shutdown_perf_hud() {
-    if (perf.adl_ctx && perf.adl_destroy) {
-        perf.adl_destroy(perf.adl_ctx);
-        perf.adl_ctx = nullptr;
-    }
-    if (perf.adl_dll) {
-        FreeLibrary(perf.adl_dll);
-        perf.adl_dll = nullptr;
-    }
-    if (perf.nvml_dev && perf.nvml_shutdown) {
-        perf.nvml_shutdown();
-        perf.nvml_dev = nullptr;
-    }
-    if (perf.nvml_dll) {
-        FreeLibrary(perf.nvml_dll);
-        perf.nvml_dll = nullptr;
-    }
-    perf.vendor_init = false;
-}
 
 void Overlay::Impl::refresh_perf_hud(double now_s) {
     if (!perf.cpu_name_init) {
@@ -1552,148 +1478,18 @@ void Overlay::Impl::refresh_perf_hud(double now_s) {
         perf.have_be_prev = true;
     }
 
-    // Hardware telemetry sampled at 2 Hz (every 500 ms) so OS/driver queries stay negligible
-    if (now_s - perf.hw_last_s < 0.50) return;
-    perf.hw_last_s = now_s;
-
-    // 1. CPU utilization (total & this game process)
-    FILETIME s_idle{}, s_kern{}, s_user{}, p_create{}, p_exit{}, p_kern{}, p_user{};
-    if (GetSystemTimes(&s_idle, &s_kern, &s_user) &&
-        GetProcessTimes(GetCurrentProcess(), &p_create, &p_exit, &p_kern, &p_user)) {
-        const uint64_t si = ft_to_u64(s_idle), sk = ft_to_u64(s_kern), su = ft_to_u64(s_user);
-        const uint64_t pk = ft_to_u64(p_kern), pu = ft_to_u64(p_user);
-        if (perf.have_cpu_prev) {
-            const uint64_t di = si - perf.prev_sys_idle;
-            const uint64_t dsys = (sk - perf.prev_sys_kernel) + (su - perf.prev_sys_user);
-            const uint64_t dproc = (pk - perf.prev_proc_kernel) + (pu - perf.prev_proc_user);
-            if (dsys > 0) {
-                const double busy = (dsys > di) ? static_cast<double>(dsys - di) : 0.0;
-                perf.cpu_total_pct = std::clamp(static_cast<int>(std::lround(100.0 * busy / static_cast<double>(dsys))), 0, 100);
-                perf.cpu_game_pct = std::clamp(static_cast<int>(std::lround(100.0 * static_cast<double>(dproc) / static_cast<double>(dsys))), 0, 100);
-            }
-        }
-        perf.prev_sys_idle = si;
-        perf.prev_sys_kernel = sk;
-        perf.prev_sys_user = su;
-        perf.prev_proc_kernel = pk;
-        perf.prev_proc_user = pu;
-        perf.have_cpu_prev = true;
+    // The PC's load, memory, temperature and power. The driver can take ten milliseconds to say, so never ask for them here, on the presenting
+    // thread: read() hands out what its own thread found last.
+    HwTelemetry::Card card;
+    if (ctx.device) {
+        card.physical = ctx.device->physical();
+        card.memory_budget = ctx.device->features().memory_budget;
+        card.vram_bytes = ctx.device->gpu().vram_bytes;
+        card.vendor_id = ctx.device->gpu().vendor_id;
     }
-
-    // 2. RAM (system used/total + game process working set)
-    MEMORYSTATUSEX ms{};
-    ms.dwLength = sizeof(ms);
-    if (GlobalMemoryStatusEx(&ms)) {
-        constexpr double kGiB = 1024.0 * 1024.0 * 1024.0;
-        perf.ram_total_gb = static_cast<double>(ms.ullTotalPhys) / kGiB;
-        perf.ram_used_gb = static_cast<double>(ms.ullTotalPhys - ms.ullAvailPhys) / kGiB;
-    }
-    PROCESS_MEMORY_COUNTERS pmc{};
-    if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) {
-        constexpr double kGiB = 1024.0 * 1024.0 * 1024.0;
-        perf.ram_game_gb = static_cast<double>(pmc.WorkingSetSize) / kGiB;
-    }
-
-    // 3. VRAM via Vulkan VK_EXT_memory_budget (fallback: device vram_bytes)
-    if (ctx.device && ctx.device->physical() != VK_NULL_HANDLE) {
-        constexpr double kGiB = 1024.0 * 1024.0 * 1024.0;
-        if (ctx.device->features().memory_budget) {
-            VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
-            VkPhysicalDeviceMemoryProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2};
-            props.pNext = &budget;
-            vkGetPhysicalDeviceMemoryProperties2(ctx.device->physical(), &props);
-            uint64_t total_vram = 0, used_vram = 0;
-            for (uint32_t i = 0; i < props.memoryProperties.memoryHeapCount; ++i) {
-                if (props.memoryProperties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
-                    total_vram += props.memoryProperties.memoryHeaps[i].size;
-                    used_vram += budget.heapUsage[i];
-                }
-            }
-            if (total_vram > 0) {
-                perf.vram_total_gb = static_cast<double>(total_vram) / kGiB;
-                perf.vram_used_gb = static_cast<double>(used_vram) / kGiB;
-            }
-        }
-        if (perf.vram_total_gb <= 0.0) {
-            perf.vram_total_gb = static_cast<double>(ctx.device->gpu().vram_bytes) / kGiB;
-        }
-    }
-
-    // 4. GPU utilization / temp / power / clock via dynamic AMD ADL2 or NVIDIA NVML
-    const uint32_t vid = ctx.device ? ctx.device->gpu().vendor_id : 0;
-    if (!perf.vendor_init) {
-        perf.vendor_init = true;
-        if (vid == 0x1002) {
-            perf.adl_dll = LoadLibraryA("atiadlxx.dll");
-            if (perf.adl_dll) {
-                using CreateFn = int(__cdecl*)(void*(__cdecl*)(int), int, void**);
-                using NumFn = int(__cdecl*)(void*, int*);
-                auto fn_create = reinterpret_cast<CreateFn>(GetProcAddress(perf.adl_dll, "ADL2_Main_Control_Create"));
-                auto fn_num = reinterpret_cast<NumFn>(GetProcAddress(perf.adl_dll, "ADL2_Adapter_NumberOfAdapters_Get"));
-                perf.adl_destroy = reinterpret_cast<PerfHudState::AdlDestroyFn>(GetProcAddress(perf.adl_dll, "ADL2_Main_Control_Destroy"));
-                perf.adl_pmlog = reinterpret_cast<PerfHudState::AdlPmLogFn>(GetProcAddress(perf.adl_dll, "ADL2_New_QueryPMLogData_Get"));
-                if (fn_create && fn_num && perf.adl_destroy && perf.adl_pmlog && fn_create(&adl_alloc_cb, 1, &perf.adl_ctx) == 0 && perf.adl_ctx) {
-                    int n = 0;
-                    if (fn_num(perf.adl_ctx, &n) == 0 && n > 0) {
-                        for (int idx = 0; idx < std::min(n, 16); ++idx) {
-                            AdlPmLogOutput out{};
-                            out.size = sizeof(out);
-                            if (perf.adl_pmlog(perf.adl_ctx, idx, &out) == 0 &&
-                                (out.sensors[1].supported || out.sensors[8].supported || out.sensors[19].supported)) {
-                                perf.adl_adapter = idx;
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-        } else if (vid == 0x10DE) {
-            perf.nvml_dll = LoadLibraryA("nvml.dll");
-            if (perf.nvml_dll) {
-                using InitFn = int(__cdecl*)();
-                using GetHandleFn = int(__cdecl*)(unsigned int, void**);
-                auto fn_init = reinterpret_cast<InitFn>(GetProcAddress(perf.nvml_dll, "nvmlInit_v2"));
-                auto fn_handle = reinterpret_cast<GetHandleFn>(GetProcAddress(perf.nvml_dll, "nvmlDeviceGetHandleByIndex_v2"));
-                perf.nvml_shutdown = reinterpret_cast<PerfHudState::NvmlShutdownFn>(GetProcAddress(perf.nvml_dll, "nvmlShutdown"));
-                perf.nvml_util = reinterpret_cast<PerfHudState::NvmlUtilFn>(GetProcAddress(perf.nvml_dll, "nvmlDeviceGetUtilizationRates"));
-                perf.nvml_temp = reinterpret_cast<PerfHudState::NvmlTempFn>(GetProcAddress(perf.nvml_dll, "nvmlDeviceGetTemperature"));
-                perf.nvml_power = reinterpret_cast<PerfHudState::NvmlPowerFn>(GetProcAddress(perf.nvml_dll, "nvmlDeviceGetPowerUsage"));
-                perf.nvml_clock = reinterpret_cast<PerfHudState::NvmlClockFn>(GetProcAddress(perf.nvml_dll, "nvmlDeviceGetClockInfo"));
-                if (fn_init && fn_handle && fn_init() == 0) {
-                    if (fn_handle(0, &perf.nvml_dev) != 0) perf.nvml_dev = nullptr;
-                }
-            }
-        }
-    }
-
-    perf.gpu_util_pct = -1;
-    perf.gpu_temp_c = -1;
-    perf.gpu_power_w = -1;
-    perf.gpu_clock_mhz = -1;
-    if (perf.adl_ctx && perf.adl_pmlog && perf.adl_adapter >= 0) {
-        AdlPmLogOutput out{};
-        out.size = sizeof(out);
-        if (perf.adl_pmlog(perf.adl_ctx, perf.adl_adapter, &out) == 0) {
-            if (out.sensors[19].supported) perf.gpu_util_pct = std::clamp(out.sensors[19].value, 0, 100);
-            if (out.sensors[8].supported) perf.gpu_temp_c = out.sensors[8].value;
-            else if (out.sensors[27].supported) perf.gpu_temp_c = out.sensors[27].value;
-            if (out.sensors[42].supported && out.sensors[42].value > 0) perf.gpu_power_w = out.sensors[42].value;
-            else if (out.sensors[23].supported && out.sensors[23].value > 0) perf.gpu_power_w = out.sensors[23].value;
-            if (out.sensors[1].supported && out.sensors[1].value > 0) perf.gpu_clock_mhz = out.sensors[1].value;
-        }
-    } else if (perf.nvml_dev) {
-        NvmlUtil u{};
-        if (perf.nvml_util && perf.nvml_util(perf.nvml_dev, &u) == 0) perf.gpu_util_pct = std::clamp(static_cast<int>(u.gpu), 0, 100);
-        unsigned int t = 0;
-        if (perf.nvml_temp && perf.nvml_temp(perf.nvml_dev, 0, &t) == 0) perf.gpu_temp_c = static_cast<int>(t);
-        unsigned int mw = 0;
-        if (perf.nvml_power && perf.nvml_power(perf.nvml_dev, &mw) == 0) perf.gpu_power_w = static_cast<int>((mw + 500) / 1000);
-        unsigned int clk = 0;
-        if (perf.nvml_clock && perf.nvml_clock(perf.nvml_dev, 0, &clk) == 0) perf.gpu_clock_mhz = static_cast<int>(clk);
-    }
-    if (perf.gpu_util_pct < 0 && snap.valid && snap.avg_ms > 0.1 && perf.gpu_busy_ms > 0.0) {
-        perf.gpu_util_pct = std::clamp(static_cast<int>(std::lround(100.0 * perf.gpu_busy_ms / snap.avg_ms)), 0, 100);
-    }
+    perf.hw = perf.telemetry.read(card);
+    if (perf.hw.gpu_util_pct < 0 && snap.valid && snap.avg_ms > 0.1 && perf.gpu_busy_ms > 0.0)
+        perf.hw.gpu_util_pct = std::clamp(static_cast<int>(std::lround(100.0 * perf.gpu_busy_ms / snap.avg_ms)), 0, 100);
 }
 
 void Overlay::Impl::draw_perf_hud(const FrameInfo& f, double now_s) {
@@ -1763,48 +1559,48 @@ void Overlay::Impl::draw_perf_hud(const FrameInfo& f, double now_s) {
 
     // Row 1: GPU | util% | temp C | power W
     draw_c(xL, y, cAmber, "GPU");
-    if (perf.gpu_util_pct >= 0) std::snprintf(buf1, sizeof buf1, "%d%%", perf.gpu_util_pct);
+    if (perf.hw.gpu_util_pct >= 0) std::snprintf(buf1, sizeof buf1, "%d%%", perf.hw.gpu_util_pct);
     else std::snprintf(buf1, sizeof buf1, "--%%");
     draw_c(col1, y, cWhite, buf1);
-    if (perf.gpu_temp_c >= 0) {
-        std::snprintf(buf2, sizeof buf2, "%d °C", perf.gpu_temp_c);
+    if (perf.hw.gpu_temp_c >= 0) {
+        std::snprintf(buf2, sizeof buf2, "%d °C", perf.hw.gpu_temp_c);
         draw_c(col2, y, cWhite, buf2);
     }
-    if (perf.gpu_power_w >= 0) {
-        std::snprintf(buf3, sizeof buf3, "%d W", perf.gpu_power_w);
+    if (perf.hw.gpu_power_w >= 0) {
+        std::snprintf(buf3, sizeof buf3, "%d W", perf.hw.gpu_power_w);
         draw_r(y, cWhite, buf3);
     }
     y += line_h;
 
     // Row 2: VRAM | used / total GB | clock MHz
     draw_c(xL, y, cGreen, "VRAM");
-    if (perf.vram_total_gb > 0.0) std::snprintf(buf1, sizeof buf1, "%.1f / %.1f GB", perf.vram_used_gb, perf.vram_total_gb);
+    if (perf.hw.vram_total_gb > 0.0) std::snprintf(buf1, sizeof buf1, "%.1f / %.1f GB", perf.hw.vram_used_gb, perf.hw.vram_total_gb);
     else std::snprintf(buf1, sizeof buf1, "-- GB");
     draw_c(col1, y, cWhite, buf1);
-    if (perf.gpu_clock_mhz > 0) {
-        std::snprintf(buf3, sizeof buf3, "%d MHz", perf.gpu_clock_mhz);
+    if (perf.hw.gpu_clock_mhz > 0) {
+        std::snprintf(buf3, sizeof buf3, "%d MHz", perf.hw.gpu_clock_mhz);
         draw_r(y, cWhite, buf3);
     }
     y += line_h;
 
     // Row 3: CPU | total% | game XX%
     draw_c(xL, y, cBlue, "CPU");
-    if (perf.cpu_total_pct >= 0) std::snprintf(buf1, sizeof buf1, "%d%%", perf.cpu_total_pct);
+    if (perf.hw.cpu_total_pct >= 0) std::snprintf(buf1, sizeof buf1, "%d%%", perf.hw.cpu_total_pct);
     else std::snprintf(buf1, sizeof buf1, "--%%");
     draw_c(col1, y, cWhite, buf1);
-    if (perf.cpu_game_pct >= 0) {
-        std::snprintf(buf3, sizeof buf3, zh ? "游戏 %d%%" : "game %d%%", perf.cpu_game_pct);
+    if (perf.hw.cpu_game_pct >= 0) {
+        std::snprintf(buf3, sizeof buf3, zh ? "游戏 %d%%" : "game %d%%", perf.hw.cpu_game_pct);
         draw_r(y, cWhite, buf3);
     }
     y += line_h;
 
     // Row 4: RAM | used / total GB | game X.X GB
     draw_c(xL, y, cPink, "RAM");
-    if (perf.ram_total_gb > 0.0) std::snprintf(buf1, sizeof buf1, "%.1f / %.1f GB", perf.ram_used_gb, perf.ram_total_gb);
+    if (perf.hw.ram_total_gb > 0.0) std::snprintf(buf1, sizeof buf1, "%.1f / %.1f GB", perf.hw.ram_used_gb, perf.hw.ram_total_gb);
     else std::snprintf(buf1, sizeof buf1, "-- GB");
     draw_c(col1, y, cWhite, buf1);
-    if (perf.ram_game_gb > 0.0) {
-        std::snprintf(buf3, sizeof buf3, zh ? "游戏 %.1f GB" : "game %.1f GB", perf.ram_game_gb);
+    if (perf.hw.ram_game_gb > 0.0) {
+        std::snprintf(buf3, sizeof buf3, zh ? "游戏 %.1f GB" : "game %.1f GB", perf.hw.ram_game_gb);
         draw_r(y, cWhite, buf3);
     }
     y += line_h;

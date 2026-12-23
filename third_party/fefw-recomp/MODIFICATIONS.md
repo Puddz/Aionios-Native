@@ -828,3 +828,6 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2026-12-23: the card Shadow quality (Display) in runtime/src/gfx/play/play_ui.cpp (GitHub issue #24).
 - 2026-12-23: the card Play as heroes (Game) in runtime/src/gfx/play/play_ui.cpp (GitHub issue #25).
 - 2026-12-23: runtime/docs/CONFIG.md names two more parts of the HUD editor, `shortcuts` and `shortcut_hints` (GitHub issue #12).
+- 2026-12-23: the readings of the detailed performance overlay (processor, memory, video memory, card) are taken on a thread of their own, new
+  files runtime/src/gfx/hw_telemetry.h and hw_telemetry.cpp, and no longer in runtime/src/gfx/overlay.cpp on the render thread (GitHub issue
+  #16). A graphics driver that takes some milliseconds to answer made one frame late every half second. Test runtime/tests/gfx/test_hw_telemetry.cpp.
