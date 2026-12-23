@@ -163,40 +163,40 @@ void place_pinned(Ctx* c, Live& v, const Pinned& p, const hud::Root& now) {
     });
 }
 
-// Portraits, bars and the map are drawn in windows of their own. This works out a window's bounds, 0 to 1 across the HUD, and the game
-// leaves out a window that is wholly outside them. Beside a centred HUD such a window is on the screen, so the bounds kept for that
-// test reach further out by the empty side. The window itself (+0x570) is worked out before and stays the game's own.
-constexpr uint64_t kWindowBounds = 0x71011623b0ull, kBoundRightAt = 0x400, kBoundBottomAt = 0x404, kBoundLeftAt = 0x408, kBoundTopAt = 0x40c;
-void window_bounds(Ctx* c) {
+// The game does not draw what is wholly outside the HUD's own area: neither a window (portraits, bars and the map are drawn in windows of their
+// own) nor a node of a list (the map's sheets, the markers on it and at its rim, the names and levels over people and enemies). It tests
+// their bounds, 0 to 1 across that area. Beside a centred HUD the screen goes on, so the bounds it looks at reach further out by the empty
+// side; over and under one only once a part was moved, because until then the picture of the HUD ends there (ui_past_top).
+constexpr uint64_t kWindowBounds = 0x71011623b0ull, kDrawList = 0x7101169440ull;   // (window): works its bounds out; (list): draws its nodes
+constexpr uint64_t kBoundsAt = 0x400, kFirstInListAt = 0x578, kNextInListAt = 0x10;
+struct Bounds {   // as they lie in a node
+    float right, bottom, left, top;
+    bool operator==(const Bounds&) const = default;
+};
+struct Beyond {   // how far the screen goes on past the HUD's area
+    float x = empty_side(), y = g_moved.load(std::memory_order_relaxed) ? empty_top() : 0.0f;
+    bool any() const { return x > 0.0f || y > 0.0f; }
+    Bounds operator()(const Bounds& b) const { return {b.right + x, b.bottom + y, b.left - x, b.top - y}; }
+};
+
+void window_bounds(Ctx* c) {   // the window itself (+0x570) is worked out before and stays the game's own
     const uint64_t window = c->x[0];
     g_window_bounds(c);
-    if (!window || !g_moved.load(std::memory_order_relaxed)) return;
-    if (const float side = empty_side(); side > 0.0f) {
-        at<float>(window + kBoundRightAt) += side;
-        at<float>(window + kBoundLeftAt) -= side;
-    }
-    if (const float top = empty_top(); top > 0.0f) {
-        at<float>(window + kBoundBottomAt) += top;
-        at<float>(window + kBoundTopAt) -= top;
-    }
+    if (const Beyond wider; window && wider.any()) at<Bounds>(window + kBoundsAt) = wider(at<Bounds>(window + kBoundsAt));
 }
 
-// What is inside such a window (the map's sheets and markers) hangs in a list, and drawing a list leaves out each node of it that is wholly
-// outside the HUD. For the nodes in a window the bounds reach further out while it does that. Nodes in no window keep the game's rule.
-constexpr uint64_t kDrawList = 0x7101169440ull, kFirstInListAt = 0x578, kNextInListAt = 0x10, kWindowOfNodeAt = 0x540;
-struct Bounds { float right, bottom, left, top; };   // as they lie in a node, from kBoundRightAt on
 void draw_list(Ctx* c) {
-    const float side = empty_side(), top = empty_top();
-    if (!g_moved.load(std::memory_order_relaxed) || (side <= 0.0f && top <= 0.0f)) return g_draw_list(c);
+    const Beyond wider;
+    if (!wider.any()) return g_draw_list(c);
     std::vector<std::pair<uint64_t, Bounds>> own;
     for (uint64_t node = at<uint64_t>(c->x[0] + kFirstInListAt); node; node = at<uint64_t>(node + kNextInListAt)) {
-        if (!at<uint64_t>(node + kWindowOfNodeAt)) continue;
-        Bounds& b = at<Bounds>(node + kBoundRightAt);
+        Bounds& b = at<Bounds>(node + kBoundsAt);
         own.emplace_back(node, b);
-        b = {b.right + side, b.bottom + top, b.left - side, b.top - top};
+        b = wider(b);
     }
     g_draw_list(c);
-    for (const auto& [node, b] : own) at<Bounds>(node + kBoundRightAt) = b;
+    for (const auto& [node, was] : own)   // unless the game's main thread has worked them out anew meanwhile
+        if (Bounds& b = at<Bounds>(node + kBoundsAt); b == wider(was)) b = was;
 }
 
 float setting(const char* key, double def, double lo, double hi) {
