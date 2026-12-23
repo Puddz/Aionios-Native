@@ -94,7 +94,13 @@ if(XC3_PGO STREQUAL "generate")
     link_libraries(clang_rt.profile-x86_64.lib)
     message(STATUS "xc3 PGO: instrumented build")
 elseif(_pgo_use)
-    file(TO_CMAKE_PATH "${XC3_PGO_PROFILE}" _pgo_fwd)
+    # Ninja does not know that an object depends on the profile, and objects made with two profiles do not link. A copy named after its
+    # content gives every object a new command line when the profile changes.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${XC3_PGO_PROFILE}")
+    file(SHA256 "${XC3_PGO_PROFILE}" _pgo_id)
+    string(SUBSTRING "${_pgo_id}" 0 12 _pgo_id)
+    set(_pgo_fwd "${CMAKE_BINARY_DIR}/xc3_rt-${_pgo_id}.profdata")
+    configure_file("${XC3_PGO_PROFILE}" "${_pgo_fwd}" COPYONLY)
     # A function changed since the profile was made is compiled without one; that is not worth a warning per function.
     add_compile_options("/clang:-fprofile-use=${_pgo_fwd}" -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date -Wno-backend-plugin)
     message(STATUS "xc3 PGO: optimising with ${XC3_PGO_PROFILE}")
