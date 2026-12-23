@@ -17,7 +17,7 @@ failure printed last, before a non-zero exit. Nothing is written outside --data.
 
 The folder --data holds everything the build makes:
 
-    cache/game/exefs, cache/game/romfs, cache/game/dlc/<title id>/romfs     unpacked from the .nup
+    cache/game/exefs, cache/game/romfs, cache/game/dlc/<title id>/romfs     unpacked from the .nup; unpacked.json lists them
     cache/build/lift, cache/build/obj                                        lifted C++ and its objects
     cache/shaders/{index,blocks,stage,spirv,missing}                         the translated shader cache
     cache/shaders/programs/, programs.bin, prepare.state                     which shaders form a program; what was prepared
@@ -249,6 +249,14 @@ def file_sig(p):
         return None
 
 
+def file_size(p):
+    """A file's size, or None when it is not there."""
+    try:
+        return Path(p).stat().st_size
+    except OSError:
+        return None
+
+
 def tree_hash(paths):
     """A short hash over files' names, sizes and times: enough to notice a release that changed them."""
     h = hashlib.sha1()
@@ -473,6 +481,45 @@ def run(cmd, r, cwd=None, on_line=None, env=None):
     return rc
 
 
+UNPACKED = "unpacked.json"         # in cache/game: every file the setup unpacked there, with its size
+
+
+def note_unpacked(L, files):
+    tmp = L.game / (UNPACKED + ".tmp")
+    tmp.write_text(json.dumps({"files": files}, indent=1, sort_keys=True), encoding="utf-8")
+    replace_file(tmp, L.game / UNPACKED)
+
+
+def kept_game(L, state):
+    """The build id of the game an earlier setup unpacked into the data folder. With all of it there no stage needs the
+    .nup. Raises ValueError with what is wrong; files are compared by size, as in stage_extract."""
+    main = L.exefs / "main"
+    if not main.is_file():
+        raise ValueError("no .nup given")
+    with open(main, "rb") as f:
+        bid = nso_build_id(f.read(0x60))
+    if bid not in SUPPORTED:
+        raise ValueError("the game files unpacked earlier are not of a supported version: the .nup is needed again")
+    try:
+        files = json.loads((L.game / UNPACKED).read_text(encoding="utf-8"))["files"]
+        gone = [n for n, size in files.items() if file_size(L.game / n) != size]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        # Unpacked by a release before v0.1.97, which kept no list. `lift` in the build's state says that the unpacking
+        # once came to its end: the translation starts after it.
+        base = L.dlc / DATA_ADDON / "romfs"
+        gone = [n for n in ("bf3.ard", "bf3.arh") if not file_size(base / n)]
+        gone += [m for m in MODULES if not file_size(L.exefs / m)]
+        gone += [p.name for p in L.game.rglob("*.part")]
+        if not state.get("lift"):
+            raise ValueError("the game was never unpacked to the end: the .nup is needed again")
+        if not gone:
+            note_unpacked(L, {p.relative_to(L.game).as_posix(): p.stat().st_size for p in L.game.rglob("*") if p.is_file()})
+    if gone:
+        raise ValueError("the .nup is needed again: %d of the game files unpacked earlier are missing or cut short (%s)"
+                         % (len(gone), ", ".join(gone[:3]) + (", ..." if len(gone) > 3 else "")))
+    return bid
+
+
 def stage_extract(L, r, nup, program, addons):
     jobs = []      # (entry, destination)
     d = nup.part(program, "exefs")
@@ -503,9 +550,12 @@ def stage_extract(L, r, nup, program, addons):
         done[0] += n
         r.progress(done[0] / total, "Unpacking the game (%.1f of %.1f GB)" % (done[0] / 1e9, total / 1e9))
 
+    if todo:
+        (L.game / UNPACKED).unlink(missing_ok=True)
     # One file at a time on purpose: with 4 or 8 writers the same 32 GB took longer (the drive is the limit).
     for e, dst in todo:
         nup.extract(e, dst, tick)
+    note_unpacked(L, {dst.relative_to(L.game).as_posix(): e["size"] for e, dst in jobs})
 
 
 def content_hash(paths, root=None):
@@ -1174,33 +1224,44 @@ def cmd_prepare(a):
         return rebuild_code(L, a)
 
     r.begin("check")
+    nup = None
     if game is None or not game.is_file():
         if built and not a.force:
             r.done("Already built")
             return EXIT_OK
-        r.wrong_input("game", "choose your Xenoblade Chronicles 3 - Nintendo Switch 2 Edition .nup file")
-        return r.fail("no .nup given", EXIT_INPUT)
-    try:
-        nup, program, addons, bid = inspect_nup(game)
-    except (ValueError, OSError) as e:
-        r.wrong_input("game", str(e))
-        return r.fail(str(e), EXIT_INPUT)
-    game_key = {"build_id": bid, "size": game.stat().st_size}
-    if built and state.get("game", {}).get("key") == game_key and not a.force:
-        r.done("Already built")
-        return EXIT_OK
-    r.log("game: %s (version %s, main %s), %d add-on(s)" % (game.name, SUPPORTED[bid], bid[:16], len(addons)))
+        # The .nup was moved or deleted after the first build: everything after the unpacking works from cache/game.
+        try:
+            bid = kept_game(L, state)
+        except (ValueError, OSError) as e:
+            r.wrong_input("game", "choose your Xenoblade Chronicles 3 - Nintendo Switch 2 Edition .nup file")
+            return r.fail(str(e), EXIT_INPUT)
+        game_key = state.get("game", {}).get("key") or {}
+        if game_key.get("build_id") != bid:
+            game_key = {"build_id": bid, "size": 0}
+        r.log("game: the files unpacked earlier (version %s, main %s), without the .nup" % (SUPPORTED[bid], bid[:16]))
+    else:
+        try:
+            nup, program, addons, bid = inspect_nup(game)
+        except (ValueError, OSError) as e:
+            r.wrong_input("game", str(e))
+            return r.fail(str(e), EXIT_INPUT)
+        game_key = {"build_id": bid, "size": game.stat().st_size}
+        if built and state.get("game", {}).get("key") == game_key and not a.force:
+            r.done("Already built")
+            return EXIT_OK
+        r.log("game: %s (version %s, main %s), %d add-on(s)" % (game.name, SUPPORTED[bid], bid[:16], len(addons)))
 
     # The build is only "done" once every stage has finished: drop the marker first.
     state.pop("complete", None)
-    state["game"] = {"key": game_key, "path": str(game)}
+    state["game"] = {"key": game_key, "path": str(game) if game else state.get("game", {}).get("path")}
     L.save_state(state)
     try:
         r.begin("tools")
         ensure_zig(L, r, a.fetch_zig)
-        r.begin("extract")
-        stage_extract(L, r, nup, program, addons)
-        nup.close()
+        if nup:
+            r.begin("extract")
+            stage_extract(L, r, nup, program, addons)
+            nup.close()
         stage_patch(L, r, state)
         L.save_state(state)
         r.begin("lift")
@@ -1566,7 +1627,8 @@ def cmd_play(a):
     # A release unpacked over this folder by hand, with no setup run after it: the build in <data> is still the old
     # release's, and the game would start with the old runtime. RecompLauncher runs the setup itself after an update
     # it installs; a copied-over folder (its Developer tools, or no launcher at all) gets it here. Only what the new
-    # release changed is built again. Nothing is downloaded: without the compiler or the .nup this stops and says so.
+    # release changed is built again. Nothing is downloaded: without the compiler, or with neither the .nup nor the files
+    # unpacked from it, this stops and says so.
     if L.load_state().get("complete") != recipe_key(L):
         print("this release is newer than the build: building again before the game starts", flush=True)
         a.game, a.force, a.fetch_zig = None, False, False

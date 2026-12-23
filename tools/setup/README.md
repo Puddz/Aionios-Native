@@ -31,7 +31,7 @@ runtime DLL rebuilds what changed. Output follows RecompLauncher's protocol: `pr
 
 `play` checks the same `complete` mark first. When the release in the app folder is not the one the build was made
 from (a newer zip unpacked over the folder, with no setup run after it), it runs `prepare` itself before starting
-the game, from the remembered `.nup` and without downloading anything. If that cannot finish, it exits with code 4
+the game, from the remembered `.nup` or the files unpacked from it, and without downloading anything. If that cannot finish, it exits with code 4
 and the game does not start on the old build.
 
 | stage | what it does | output |
@@ -44,6 +44,11 @@ and the game does not start on the old build.
 | link | Zig: the stub + every object + `xc3_rt.lib`; the runtime DLLs go beside it | `bin/xc3_boot.exe` |
 | shaders | `tools/shader/cache` on `bf3.ard` and the four DLC archives | `cache/shaders/spirv` |
 | config | `nxrt.ini`, `save/`, `logs/` | `nxrt.ini` |
+
+Only `check` and `extract` read the `.nup`. When it is not where it was, `prepare` uses what it unpacked before: every
+file named in `cache/game/unpacked.json` must be there with its size, and `exefs/main` must have the right build id. A
+folder unpacked by a release before v0.1.97 has no such list; it is made then, if the build's state shows that the
+unpacking had finished. RecompLauncher is told so with `"keeps_copy": true` in `recomplauncher.json`.
 
 About 400 of the game's shaders are built at run time and exist in no file. The runtime dumps them while it runs
 (`[nvn] dump_missing`), and `play` has them translated while the game runs: it hands the runtime its own

@@ -180,7 +180,8 @@ The runtime decodes Opus in software and hands it to the host's audio device. If
 `xc3_setup.py prepare` (what `Aionios.exe --prepare` runs) prints the reason last, before a non-zero exit, and a
 `wrong-input game <reason>` line when the `.nup` cannot be used: it must be version 3.0.0 (`main` build id
 `d93b70bcb9347c11c815f29b6f18bda0c4acbef1`) and carry the data add-on `010074F013263009`. A stopped build continues
-where it left off on the next run. See [tools/setup/README.md](../tools/setup/README.md) for the stages.
+where it left off on the next run. After the first build the `.nup` is not needed again; "the .nup is needed again" means that
+files are missing in `recompdata\cache\game`, and the setup unpacks just those once you choose it. See [tools/setup/README.md](../tools/setup/README.md) for the stages.
 
 ## The game will not start
 

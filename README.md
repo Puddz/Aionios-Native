@@ -64,7 +64,8 @@ Using [RecompLauncher](https://github.com/elripalda/RecompLauncher)? Add the gam
 and press **Play**. It runs the same setup.
 
 Your saves live in `recompdata\save` and logs in `recompdata\logs`. When updating, extract the new release over
-the existing install. The next launch rebuilds what changed. See the [package guide](tools/build/PACKAGE-README.txt)
+the existing install. The next launch rebuilds what changed. The `.nup` is only needed for the first build: updates
+use the files unpacked in `recompdata\cache\game`, so you can move it off this PC (keep a copy of it). See the [package guide](tools/build/PACKAGE-README.txt)
 for more details.
 
 ## Features

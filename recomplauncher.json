@@ -65,7 +65,8 @@
     "done": [
       "{data}/bin/xc3_boot.exe",
       "{data}/nxrt.ini"
-    ]
+    ],
+    "keeps_copy": true
   },
   "start": {
     "program": [
@@ -2450,6 +2451,11 @@
     }
   ],
   "folders": {
+    "game": [
+      {
+        "path": "{data}/cache/game"
+      }
+    ],
     "logs": [
       {
         "path": "{data}/logs"

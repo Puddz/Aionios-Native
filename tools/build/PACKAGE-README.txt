@@ -21,6 +21,9 @@ On your own
    If you close it, the next Build continues where it stopped.
 4. Press Play. In game, F1 opens the overlay (window size, HDR, controls).
 
+The .nup is only needed for the first build. A later release builds from the files unpacked in recompdata\cache\game,
+so you can move the .nup off this PC. Keep a copy: it is needed again if that folder is deleted.
+
 The first minutes in a new area can stutter while the game meets shaders it builds at run time. They are
 translated when you quit, so the next session is smooth.
 
