@@ -14,8 +14,9 @@
 //
 // A fight has a second list, in the battle object (0x7101b27b68): the fighters' slots, one byte each at +0x3e8, how
 // many at +0x3f8, made once a fight and again when the party changes (0x71001b7e20, +0x566 says it is made). Again only
-// the main six are put in. ZL with L or R uses it in a fight (0x71001b8460), and so does the game when the leader is
-// knocked out and someone else has to take over. The hero is added at the end, the place the hero has in the party.
+// the main six are put in. ZL with L or R uses it in a fight (0x71001b8460), also while the leader is knocked out: the
+// game leaves the lead with someone who is down, hero or not, until they are revived or the player switches. The hero
+// is added at the end, the place the hero has in the party.
 //
 // The two functions that use the first list (0x7100e56220 every frame, 0x7100e57cf0 for a button) are called through a
 // table, so they are wrapped and no lifter site is needed. Future Redeemed has a list of its own, which holds all six
