@@ -92,7 +92,8 @@ for more details.
 
 ### Launcher, saves and mods
 
-- Play as the hero travelling with your party, in the field and in battle (**Play as heroes**, off by default).
+- Play as the hero travelling with your party, in the field and in battle, also in Future Redeemed (**Play as heroes**, off by
+  default).
 - Import Switch saves and keep automatic save backups.
 - Choose the game's language in the launcher, or let it follow Windows.
 - Manage mods in `recompdata\mods`. A mod folder can hold game files that replace the game's own (models, textures, menu

@@ -85,7 +85,7 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Contrast, saturation, black level, gamma (advanced) | `controls.ini` | `[picture] contrast`, `saturation`, `black`, `gamma` | `1`, `1`, `0`, `1` |
 | Console mode, language | `nxrt.ini` | `[am] operation_mode`, `[system] language` | `docked`, `auto` |
 | Menu language | `controls.ini` | `[fps] menu_lang` | `en`; `zh` |
-| Play as heroes | `nxrt.ini` | `[xc3] hero_leader` | `false`. `true`: ZL with L or R also switches to the hero travelling with the party, in the field and in battle. A save made while a hero leads loads anywhere, but on a console or in a version before this setting L and R cannot switch away from the hero: switch back to one of the six before taking a save there. Future Redeemed is not affected |
+| Play as heroes | `nxrt.ini` | `[xc3] hero_leader` | `false`. `true`: ZL with L or R also switches to the hero travelling with the party, in the field and in battle. A save made while a hero leads loads anywhere, but on a console or in a version before this setting L and R cannot switch away from the hero: switch back to one of the six before taking a save there. In Future Redeemed it is the seventh member of the party |
 | Save backups | `nxrt.ini` | `[fs] save_backups` | `true` |
 | Volume, output device | `controls.ini` | `[audio] volume`, `device` | `1`, `default` |
 | Speakers | `nxrt.ini` | `[audio] channels` | `2` |

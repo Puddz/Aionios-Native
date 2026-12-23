@@ -1913,8 +1913,8 @@ void tab_gameplay(const LiveStatus& live, Page& p, float bottom_h) {
         static constexpr const char* kHeroZh[] = {"关", "开"};
         static constexpr const char* kHeroEn[] = {"Off", "On"};
         card_ini_choice(p, "hero_leader", "操控英雄", "Play as heroes",
-                        "开启后，可以在原野和战斗中操控同行的英雄：按住 ZL，再按 L 或 R 切换到该英雄。游戏本身只能操控六名主角。把存档带到主机或旧版本之前，请先切换回六名主角之一。实时生效。",
-                        "On lets you take control of the hero travelling with you, in the field and in battle: hold ZL and press L or R until it is their turn. The game itself only offers the main six. Before you take a save to a console or an older version, switch back to one of the six. Applies live.",
+                        "开启后，可以在原野和战斗中操控同行的英雄：按住 ZL，再按 L 或 R 切换到该英雄。游戏本身只能操控六名主角。在 Future Redeemed 中也有效。把存档带到主机或旧版本之前，请先切换回六名主角之一。实时生效。",
+                        "On lets you take control of the hero travelling with you, in the field and in battle: hold ZL and press L or R until it is their turn. The game itself only offers the main six. Works in Future Redeemed too. Before you take a save to a console or an older version, switch back to one of the six. Applies live.",
                         "xc3", "hero_leader", "false", kHero, kHeroZh, kHeroEn, 2, false);
     }
     {   // [am] operation_mode and [system] language in nxrt.ini, the launcher's Console mode and Language

@@ -2076,7 +2076,7 @@
     {
       "id": "hero_leader",
       "label": "Play as heroes",
-      "help": "On lets you take control of the hero travelling with you, in the field and in battle: hold ZL and press L or R until it is their turn. The game itself only offers the main six. Before you take a save to a console or an older version, switch back to one of the six. Applies live in the F1 menu.",
+      "help": "On lets you take control of the hero travelling with you, in the field and in battle: hold ZL and press L or R until it is their turn. The game itself only offers the main six. Works in Future Redeemed too. Before you take a save to a console or an older version, switch back to one of the six. Applies live in the F1 menu.",
       "in": "main",
       "choices": [
         {

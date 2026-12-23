@@ -18,9 +18,11 @@
 // game leaves the lead with someone who is down, hero or not, until they are revived or the player switches. The hero
 // is added at the end, the place the hero has in the party.
 //
+// Future Redeemed has a first list of its own (0x7101b3f188: 0x24 to 0x29, its main six) and the same second one. The
+// one hero there is Na'el, the seventh of the party.
+//
 // The two functions that use the first list (0x7100e56220 every frame, 0x7100e57cf0 for a button) are called through a
-// table, so they are wrapped and no lifter site is needed. Future Redeemed has a list of its own, which holds all six
-// of its party; it is left alone. Runs on the game's main thread.
+// table, so they are wrapped and no lifter site is needed. Runs on the game's main thread.
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -40,15 +42,20 @@ constexpr uint64_t kPartyIn = 0x7100f93420ull;   // (&world) -> what holds the p
 constexpr uint64_t kIdAt    = 0x7100d048b0ull;   // (party, index) -> object number
 constexpr uint64_t kObject  = 0x7100ce89e0ull;   // (world, object number) -> character
 constexpr uint64_t kIsHero  = 0x7100370120ull;   // (character number) -> bit 0: a hero (CHR_PC)
-constexpr uint64_t kNext    = 0x7100e56ee0ull;   // (control, step, 0) -> the next leader; its first call fills the list
-constexpr uint64_t kListMade = 0x7101b3f160ull;  // bit 0: the list below is filled
-constexpr uint64_t kList     = 0x7101b3f170ull;  // six u32
+constexpr uint64_t kNext    = 0x7100e56ee0ull;   // (control, step, 0) -> the next leader; its first call fills both lists
 constexpr uint64_t kMember   = 0x7101a92160ull;  // function table of a party member (Ouroboros forms are in the party list too, with another)
 constexpr uint64_t kRedeemed = 0x7100e71140ull;  // (world) -> bit 0: Future Redeemed
 constexpr uint64_t kBattle   = 0x7101b27b68ull;  // -> the battle object
 constexpr uint64_t kFighters = 0x7101ace1e0ull;  // -> -> what holds all fighters
 constexpr uint64_t kFighter  = 0x7100217940ull;  // (that, object number) -> fighter
 constexpr uint32_t kPlaces = 6, kNobody = 0xffffff;
+
+struct List {
+    uint64_t made, at;   // bit 0: the list is filled; six u32
+    uint32_t first;      // the game's own: this character number and the five after it
+    bool main(uint32_t number) const { return number - first < kPlaces; }
+};
+constexpr List kGame = {0x7101b3f160ull, 0x7101b3f170ull, 1}, kExpansion = {0x7101b3f168ull, 0x7101b3f188ull, 0x24};
 
 uint64_t g_base = 0;
 nxrt::GuestFn g_update = nullptr, g_button = nullptr;
@@ -88,7 +95,8 @@ void fill(Ctx* c) {
     const bool on = switched_on();
     const uint64_t control = c->x[0];
     const uint64_t world = gcall(c, at(kWorldOf), control);
-    if (!world || (gcall(c, at(kRedeemed), world) & 1)) return;
+    if (!world) return;
+    const List& own = gcall(c, at(kRedeemed), world) & 1 ? kExpansion : kGame;
     const uint64_t holder = gcall(c, at(kPartyIn), reinterpret_cast<uintptr_t>(&world));
     const uint64_t list_at = holder ? rd<uint64_t>(holder + 0x40) : 0;
     if (!list_at) return;
@@ -101,14 +109,15 @@ void fill(Ctx* c) {
         const uint64_t who = gcall(c, at(kObject), world, gcall(c, at(kIdAt), party, i) & 0xffffffffu);
         if (!who || rd<uint64_t>(who) != at(kMember)) return 0;
         const uint32_t n = rd<uint16_t>(who + 0xc4);
-        if (n >= 1 && n <= kPlaces) return n;
+        if (own.main(n)) return n;
         return (on || i == static_cast<uint32_t>(leader)) && (gcall(c, at(kIsHero), n) & 1) ? n : 0;
     };
 
     const uint64_t battle = rd<uint64_t>(at(kBattle));
     if (battle && (rd<uint8_t>(battle + 0x566) & 1)) {
         for (uint32_t i = 0; i < count; ++i) {
-            if (number_of(i) <= kPlaces) continue;
+            const uint32_t number = number_of(i);
+            if (!number || own.main(number)) continue;
             const uint64_t all = rd<uint64_t>(rd<uint64_t>(at(kFighters)));
             const uint64_t who = all ? gcall(c, at(kFighter), all, gcall(c, at(kIdAt), party, i) & 0xffffffffu) : 0;
             if (!who) continue;
@@ -121,15 +130,16 @@ void fill(Ctx* c) {
         }
     }
 
-    uint32_t list[kPlaces] = {1, 2, 3, 4, 5, 6};
-    if (on || number_of(static_cast<uint32_t>(leader)) > kPlaces) {
+    uint32_t list[kPlaces];
+    for (uint32_t k = 0; k < kPlaces; ++k) list[k] = own.first + k;
+    if (on || !own.main(number_of(static_cast<uint32_t>(leader)))) {
         uint32_t who[16], n = 0, self = 0;
         bool hero = false, found = false;
         for (uint32_t i = 0; i < count && n < 16; ++i) {
             const uint32_t v = number_of(i);
             if (!v) continue;
             if (i == static_cast<uint32_t>(leader)) { self = n; found = true; }
-            hero = hero || v > kPlaces;
+            hero = hero || !own.main(v);
             who[n++] = v;
         }
         if (hero && found) {
@@ -143,8 +153,8 @@ void fill(Ctx* c) {
             }
         }
     }
-    if (!(rd<uint8_t>(at(kListMade)) & 1)) gcall(c, at(kNext), control, 1, 0);
-    std::memcpy(reinterpret_cast<void*>(static_cast<uintptr_t>(at(kList))), list, sizeof list);
+    if (!(rd<uint8_t>(at(own.made)) & 1)) gcall(c, at(kNext), control, 1, 0);
+    std::memcpy(reinterpret_cast<void*>(static_cast<uintptr_t>(at(own.at))), list, sizeof list);
 }
 
 void update(Ctx* c) { fill(c); g_update(c); }
