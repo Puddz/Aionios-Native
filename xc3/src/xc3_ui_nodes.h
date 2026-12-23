@@ -81,3 +81,5 @@ inline bool place_node(Ctx* c, uint64_t node, const nxrt::hud::Root& r) {
 
 // xc3_hud_menus.cpp: the player's places for the pieces of the game's menus, and the list of those pieces for the HUD editor.
 void xc3_hud_menus_tick(Ctx* c, bool quarter, std::vector<xc3ui::Live>& live);
+// Is the group of that name drawn now, in the top of the layout?
+bool xc3_hud_group_drawn(const xc3ui::Live& v, const char* name);

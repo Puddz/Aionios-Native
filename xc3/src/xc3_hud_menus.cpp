@@ -416,6 +416,13 @@ private:
 };
 }  // namespace
 
+bool xc3_hud_group_drawn(const xc3ui::Live& v, const char* name) {
+    const uint64_t root = at<uint64_t>(v.layout + kRootAt);
+    bool drawn = false;
+    if (is_group(root)) each_drawn(root, [&](uint64_t, std::string_view n) { drawn |= n == name; });
+    return drawn;
+}
+
 void xc3_hud_menus_tick(Ctx* c, bool quarter, std::vector<xc3ui::Live>& live) {
     static std::vector<hud::MenuRoot> saved;
     static uint64_t version = 0;

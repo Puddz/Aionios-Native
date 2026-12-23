@@ -14,6 +14,7 @@
 // The game's menus are done in xc3_hud_menus.cpp. Left alone on purpose: what stands over the world (the "!" marker, names, damage numbers).
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <mutex>
@@ -41,7 +42,7 @@ constexpr uint64_t kLayoutGone  = 0x7100f77c30ull;    // the layout's deleting d
 
 // The parts, in the order the editor walks them. The boxes were measured in pictures at 16:9, each at its largest (seven in the party, both
 // sets of Arts, a two-line place name).
-enum { kParty, kEnemy, kTactics, kArts, kSheathe, kCounter, kMap, kGauge, kGoal, kItems, kSold, kSubtitles, kPartCount };
+enum { kParty, kEnemy, kTactics, kArts, kSheathe, kCounter, kMap, kGauge, kGoal, kItems, kSold, kShortcuts, kHints, kSubtitles, kPartCount };
 constexpr hud::Part kParts[kPartCount] = {
     {"party", "队伍 HP", "Party", true, true, 0, 12, 306, 680, 0, 0},
     {"enemy", "敌人 HP", "Enemy HP", true, true, 520, 24, 880, 116, 960, 0},
@@ -54,9 +55,16 @@ constexpr hud::Part kParts[kPartCount] = {
     {"objective", "目标", "Objective", true, false, 1275, 705, 645, 365, 1920, 1080},
     {"items", "获得的道具", "Picked-up items", true, true, 1065, 430, 400, 280, 1065, 570},
     {"auto_sold", "自动出售提示", "Auto-Sold notice", true, true, 1440, 478, 480, 100, 1920, 528},
+    {"shortcuts", "快捷菜单（按住 ZL）", "Shortcuts (hold ZL)", true, false, 1165, 830, 755, 172, 1920, 1080},
+    {"shortcut_hints", "快捷菜单的按键提示", "Shortcut button hints", true, false, 860, 1018, 1035, 56, 1920, 1080},
     {"subtitles", "字幕", "Subtitles", false, false, 360, 900, 1200, 110, 960, 1010, true},   // in scenes, films and the party's talk in the field
 };
 constexpr int kArtsScreen = kPartCount;               // the layout of the Arts and Tactics: only looked at, for hud::set_battle
+// The menu of shortcuts that shows on the field while ZL is held. Its layout also holds the page where they are chosen, and the line of button
+// hints under it is one layout for this and for every menu page (a panel there, xc3_hud_menus.cpp): sort_shortcuts tells which it is.
+constexpr const char* kShortcutsScreen = "mnu501_cont01";
+constexpr const char* kShortcutsPage = "mc_Edit";
+constexpr const char* kHintsScreen = "mnu619_cont01";
 struct Screen { const char* name; int part; };
 constexpr Screen kScreens[] = {
     {"mnu402_cont01", kParty},   {"mnu401_cont01", kEnemy}, {"mnu426_cont01", kCounter}, {"mnu302_cont01", kMap}, {"mnu609_cont02", kGauge},
@@ -209,6 +217,24 @@ void note_layout() {   // the log's line about the player's layout, once it has 
     }
 }
 
+// The shortcuts and their hints are parts of the HUD while they show on the field, and nothing of it on the page where they are chosen or on
+// any other. Let go, the hints fade out a moment after the shortcuts are gone.
+void sort_shortcuts() {
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point seen{};
+    const Clock::time_point now = Clock::now();
+    for (Live& v : g_live) {
+        if (v.name != kShortcutsScreen) continue;
+        const bool showing = on_screen(v), page = showing && xc3_hud_group_drawn(v, kShortcutsPage);
+        v.part = page ? -1 : kShortcuts;
+        if (page) seen = {};
+        else if (showing) seen = now;
+    }
+    const bool hints = seen != Clock::time_point{} && now - seen < std::chrono::milliseconds(300);
+    for (Live& v : g_live)
+        if (v.name == kHintsScreen) v.part = hints ? kHints : -1;
+}
+
 bool wrap(uint64_t fn, nxrt::GuestFn& orig, nxrt::GuestFn with) {
     const uint64_t a = g_base + (fn - 0x7100000000ull);
     orig = nxrt::fn_lookup(a);
@@ -256,10 +282,12 @@ void xc3_hud_tick(Ctx* c, bool quarter) {
     g_moved.store(moved, rlx);
     t.ui_past_top.store(moved && hud::enabled(), rlx);
     std::lock_guard<std::mutex> lk(g_mu);
+    sort_shortcuts();
     bool battle = false;
     for (Live& v : g_live) {
         if (v.part == kArtsScreen) battle |= on_screen(v);
         else if (v.part >= 0) place(c, v, roots[v.part]);
+        else if (v.changed) place(c, v, hud::Root{});   // was a part a moment ago (sort_shortcuts)
     }
     hud::set_battle(battle);
     t.ui_tilted_shown.store(battle, rlx);   // the Characters page has panels turned like the palette

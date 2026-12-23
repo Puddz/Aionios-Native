@@ -827,3 +827,4 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   size or model preset are freed with `slFreeResources`.
 - 2026-12-23: the card Shadow quality (Display) in runtime/src/gfx/play/play_ui.cpp (GitHub issue #24).
 - 2026-12-23: the card Play as heroes (Game) in runtime/src/gfx/play/play_ui.cpp (GitHub issue #25).
+- 2026-12-23: runtime/docs/CONFIG.md names two more parts of the HUD editor, `shortcuts` and `shortcut_hints` (GitHub issue #12).
