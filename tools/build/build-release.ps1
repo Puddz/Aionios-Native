@@ -198,6 +198,10 @@ $flags = @('-target', 'x86_64-windows-gnu', "-mcpu=$($variants[$Cpu].mcpu)", '-s
 $queryHeader = Get-Item -LiteralPath (Join-Path $root 'src\xc3_query.h') -ErrorAction Stop
 $vectorHeader = Get-Item -LiteralPath (Join-Path $root 'src\xc3_vector.h') -ErrorAction Stop
 $occlusionHeader = Get-Item -LiteralPath (Join-Path $root 'src\xc3_occlusion.h') -ErrorAction Stop
+# Every object depends on the helper headers and on the flags.
+$shared = (Get-ChildItem (Join-Path $inc 'nxrecomp') -Filter '*.h' | Measure-Object LastWriteTime -Maximum).Maximum
+$flagsFile = Join-Path $objRoot 'flags.txt'
+if (-not (Test-Path $flagsFile) -or (Get-Content -Raw $flagsFile) -ne ($flags -join ' ')) { $shared = Get-Date }
 $todo = @()
 foreach ($m in $modules) {
     $dir = Join-Path $LiftDir $m
@@ -208,7 +212,7 @@ foreach ($m in $modules) {
         $o = Join-Path $od ($s.BaseName + '.o')
         # Match xc3_setup.py's flags for the specialised main units.
         $extra = @()
-        $changed = $s.LastWriteTime
+        $changed = if ($shared -gt $s.LastWriteTime) { $shared } else { $s.LastWriteTime }
         if ($m -eq 'main' -and $s.BaseName -eq 'c_016c') {
             $extra = @('-O3', '-include', $queryHeader.FullName)
             if ($queryHeader.LastWriteTime -gt $changed) { $changed = $queryHeader.LastWriteTime }
@@ -256,6 +260,7 @@ if ($todo.Count) {
     }
     if ($bad.Count) { throw 'the lift did not compile' }
 }
+Set-Content -NoNewline -LiteralPath $flagsFile -Value ($flags -join ' ')
 
 # ---- 3. link the exe: the stub + every lifted object + the DLL's import library ---------------------------
 $objs = Get-ChildItem $objRoot -Recurse -Filter '*.o' | ForEach-Object { $_.FullName }
