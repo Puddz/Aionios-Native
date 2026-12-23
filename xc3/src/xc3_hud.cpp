@@ -18,6 +18,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "nxrt/abi.h"
@@ -66,7 +67,7 @@ constexpr Screen kScreens[] = {
 
 std::mutex g_mu;            // layouts are made on the game's loading threads too
 std::vector<Live> g_live;
-nxrt::GuestFn g_made = nullptr, g_gone = nullptr, g_window_bounds = nullptr;
+nxrt::GuestFn g_made = nullptr, g_gone = nullptr, g_window_bounds = nullptr, g_draw_list = nullptr;
 std::atomic<bool> g_moved{false};   // some part stands elsewhere than the game puts it
 
 void made(Ctx* c) {
@@ -137,6 +138,24 @@ void window_bounds(Ctx* c) {
     }
 }
 
+// What is inside such a window (the map's sheets and markers) hangs in a list, and drawing a list leaves out each node of it that is wholly
+// outside the HUD. For the nodes in a window the bounds reach further out while it does that. Nodes in no window keep the game's rule.
+constexpr uint64_t kDrawList = 0x7101169440ull, kFirstInListAt = 0x578, kNextInListAt = 0x10, kWindowOfNodeAt = 0x540;
+struct Bounds { float right, bottom, left, top; };   // as they lie in a node, from kBoundRightAt on
+void draw_list(Ctx* c) {
+    const float side = empty_side(), top = empty_top();
+    if (!g_moved.load(std::memory_order_relaxed) || (side <= 0.0f && top <= 0.0f)) return g_draw_list(c);
+    std::vector<std::pair<uint64_t, Bounds>> own;
+    for (uint64_t node = at<uint64_t>(c->x[0] + kFirstInListAt); node; node = at<uint64_t>(node + kNextInListAt)) {
+        if (!at<uint64_t>(node + kWindowOfNodeAt)) continue;
+        Bounds& b = at<Bounds>(node + kBoundRightAt);
+        own.emplace_back(node, b);
+        b = {b.right + side, b.bottom + top, b.left - side, b.top - top};
+    }
+    g_draw_list(c);
+    for (const auto& [node, b] : own) at<Bounds>(node + kBoundRightAt) = b;
+}
+
 float setting(const char* key, double def, double lo, double hi) {
     const double v = nxrt::config_get_double("xc3", key, def);
     return static_cast<float>(v >= lo && v <= hi ? v : v > hi ? hi : v < lo ? lo : def);   // def for a value that is not a number
@@ -205,6 +224,7 @@ void xc3_hud_install(uint64_t main_base) {
     if (!wrap(kLayoutGone, g_gone, gone)) return;   // without it a layout that is gone would stay in the list
     wrap(kLayoutMade, g_made, made);
     wrap(kWindowBounds, g_window_bounds, window_bounds);
+    wrap(kDrawList, g_draw_list, draw_list);
 }
 
 // Each presented frame, on the game's main thread. `quarter`: a quarter of a second has passed, time to read the settings again.
