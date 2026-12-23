@@ -19,6 +19,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -292,9 +293,16 @@ std::vector<std::filesystem::path> mod_romfs_roots(const std::filesystem::path& 
         if (!r.empty()) below.push_back(std::move(r));
     }
     if (below.size() == 1) return below[0];
-    if (below.size() > 1 && depth == 0)
-        NXLOG_W("mods", "mods: %s holds %zu variants: keep one of its folders, the others are not for the game to choose from",
-                mod.filename().string().c_str(), below.size());
+    if (below.size() > 1) {
+        // Once per folder: this runs again for every add-on's image.
+        static std::mutex mu;
+        static std::set<std::filesystem::path> said;
+        std::lock_guard<std::mutex> lk(mu);
+        std::string name;
+        if (said.insert(mod).second && to_utf8(mod.filename().wstring(), name))
+            NXLOG_W("mods", "mods: %s holds %zu variants: keep the folder of the one you want and remove the others", name.c_str(),
+                    below.size());
+    }
     return out;
 }
 

@@ -376,6 +376,11 @@ def romfs_roots(mod, app_id, depth=0):
     return below[0] if len(below) == 1 else []
 
 
+def variants(mod, app_id):
+    """How many romfs folders a mod holds that nothing tells apart: a download with several versions to choose from."""
+    return 0 if romfs_roots(mod, app_id) else sum(1 for _ in mod.rglob("romfs") if _.is_dir())
+
+
 def enabled_mods(mods, ini):
     off = set()
     if ini and Path(ini).is_file():
@@ -492,6 +497,10 @@ def prepare(mods, dlc, out, ini=None, app_id="", log=print):
     for mod in enabled_mods(mods, ini) if mods.is_dir() else []:
         files = mod_files(mods, mod, app_id)
         if not files:
+            n = variants(mod, app_id)
+            if n > 1:
+                log("mods: %s: holds %d variants and is not used: keep the folder of the one you want and remove the others"
+                    % (mod.name, n))
             continue
         key = [[p, f.stat().st_size, f.stat().st_mtime_ns] for p, f in sorted(files.items())]
         old = before.get(mod.name)

@@ -273,6 +273,13 @@ class PrepareTests(unittest.TestCase):
         self.assertEqual(self.run_it(), 0)
         self.assertFalse(self.out.exists())
 
+    def test_a_download_with_variants_says_so(self):
+        for v in ("Blue", "Red"):
+            self.put("Pack/Pack 1.2/%s/romfs/chr/ch/own.wimdo" % v, b"x")
+        self.assertEqual(self.run_it(), 0)
+        self.assertEqual(self.log, ["mods: Pack: holds 2 variants and is not used: keep the folder of the one you want and "
+                                    "remove the others"])
+
     def test_folder_layouts(self):
         for name, layout, want in (("a", "romfs", 1), ("b", "010074F013263004/romfs", 1), ("c", "contents/040074f013262001/romfs", 1),
                                    ("d", "x/y/romfs", 1), ("e", "w/x/y/z/romfs", 0), ("f", "0100E95004038001/romfs", 1)):
