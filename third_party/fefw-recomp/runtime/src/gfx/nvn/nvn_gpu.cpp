@@ -80,6 +80,7 @@ struct Slot {
     std::vector<gfx::Buffer> extra;       // one-off staging buffers (> 16 MiB) / adopted texprep buffers of the submission
     uint64_t serial = 0;                  // last submission that used the slot
     bool timed = false;                   // frame trace: the submission wrote GPU timestamps (query pair index = slot index * 2)
+    bool stamped = false;                 // the submission held timestamp reports of the game (note_stamped)
     uint64_t cpu_t0 = 0;
     uint64_t sets_live = 0;               // descriptor sets allocated from this slot's pools since the last reset (vk.descriptor_sets)
     uint32_t gp_n = 0;                    // GPU pass profiler: timestamps written by the submission
@@ -136,6 +137,7 @@ struct Gpu {
     Slot slots[kSlots];
     std::vector<gfx::Buffer> upload_pool;   // render-thread pool of reusable kUploadBytes chunks (eliminates per-frame vkAllocateMemory/vkFreeMemory)
     VkQueryPool qpool = VK_NULL_HANDLE;   // frame trace: two timestamps per slot
+    uint64_t stamped_ns = 0;              // the card's time for the last finished submission with timestamp reports (render thread)
     VkQueryPool gpool = VK_NULL_HANDLE;   // GPU pass profiler ([prof] gpu_passes): kGpMax timestamps per slot
     uint32_t next_slot = 0;
     Counters ctr;
@@ -476,6 +478,7 @@ Slot& acquire_slot() {
         if (vkGetQueryPoolResults(g->dev->device(), g->qpool, idx, 2, sizeof ts, ts, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS && ts[1] >= ts[0]) {
             const double ns = static_cast<double>(ts[1] - ts[0]) * g->dev->properties().limits.timestampPeriod;
             g->ctr.gpu_busy_ns.fetch_add(static_cast<uint64_t>(ns), std::memory_order_relaxed);
+            if (s.stamped) g->stamped_ns = static_cast<uint64_t>(ns);
             if (ft::on()) {
                 static const uint16_t z = ft::zone_id("gpu.exec");
                 ft::event(z, s.cpu_t0, s.cpu_t0 + static_cast<uint64_t>(ns), static_cast<uint32_t>(s.serial));
@@ -1027,6 +1030,7 @@ uint64_t submit_on_render_thread(const std::function<void(Frame&)>& record, uint
         vkCmdResetQueryPool(s.cb, g->qpool, qi, 2);
         vkCmdWriteTimestamp(s.cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g->qpool, qi);
         s.timed = true;
+        s.stamped = false;
         s.cpu_t0 = ft::now_ns();
     }
     bool aborted = false;
@@ -1557,6 +1561,12 @@ extras::OutputPass* output_pass() { return g && g->output_ok ? &g->output : null
 bool keep_aspect() { return g && g->keep_aspect.load(std::memory_order_relaxed); }
 void set_keep_aspect_live(bool on) {
     if (g) g->keep_aspect.store(on, std::memory_order_relaxed);
+}
+
+uint64_t note_stamped(Frame& f) {
+    if (!g || !f.slot) return 0;
+    static_cast<Slot*>(f.slot)->stamped = true;
+    return g->stamped_ns;
 }
 
 uint64_t timestamp_ns() {

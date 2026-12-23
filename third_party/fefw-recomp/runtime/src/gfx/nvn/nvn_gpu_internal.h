@@ -81,6 +81,11 @@ struct UploadAlloc {
     explicit operator bool() const { return buffer != VK_NULL_HANDLE; }
 };
 
+struct Frame;
+// The submission holds timestamp reports of the game: its time on the card is kept. Returns that of the last one that finished, in
+// nanoseconds (0: none yet, or the card has no timestamps).
+uint64_t note_stamped(Frame& f);
+
 struct Frame {
     VkCommandBuffer cb = VK_NULL_HANDLE;
     uint64_t serial = 0;          // the timeline value this submission signals when the GPU has run it

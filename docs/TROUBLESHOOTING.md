@@ -94,6 +94,13 @@ the DLL and a release ships it for this reason.
 **Well under 60 everywhere.** `[gfx] log_fps = 1` shows the frame time; `[nvn] replay_stats = 60` shows whether the
 cost is on the CPU side (replay) or the GPU side.
 
+**The picture gets softer for a while (render quality Native).** XC3 draws its scene at 88 or 75 % of the size when the graphics card
+needs more than about 15 ms for a frame, as on the console, and goes back once the card has time again; the log says
+`mip bias` with the new size. Up to v0.1.95 it also did that with a fast card, above 60 fps or on a slow processor, because
+the port let it read half-written measurements; every change of size cost a frame of about 35 ms with DLSS. If the card is
+the limit above 60 fps, the scene now keeps the size you chose, so the frame rate can be lower than before: a lower render
+quality gives it back.
+
 **Stutters, not a low average.** The first minutes in a new area can stutter while the game meets shaders it builds
 at run time. They are dumped and translated in the background while it runs (`xc3_setup.py play` sets
 `[nvn] translate_cmd`; the log says `translation in play` and `program linked in play`), and once more when it exits;

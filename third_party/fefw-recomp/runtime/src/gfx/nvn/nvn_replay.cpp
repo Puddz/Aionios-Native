@@ -7390,6 +7390,8 @@ struct PendingReport {
     bool needed = false;
 };
 std::vector<PendingReport> g_pending_reports;
+struct Stamp { uint64_t address, timestamp; };
+std::vector<Stamp> g_stamps;   // timestamp reports of the submission being recorded (flush_stamps)
 uint64_t g_pending_rep_lo = UINT64_MAX;
 uint64_t g_pending_rep_hi = 0;
 
@@ -8892,7 +8894,8 @@ void run_list(const CmdList& list, int depth, const CounterCaller* caller,
                 if (!stamp) note_unsupported("statistics counters other than samples passed, primitives generated and feedback primitives written are reported as non-zero");
                 if (stamp) rep.counter = 0;
                 note_report(p.address, rep.counter);
-                if (p.address) do_write_memory(p.address, &rep, sizeof rep);
+                if (stamp && p.address) g_stamps.push_back({p.address, rep.timestamp});   // written together: flush_stamps
+                else if (p.address) do_write_memory(p.address, &rep, sizeof rep);
                 break;
             }
             case Op::ReportValue: {
@@ -9316,6 +9319,7 @@ void replay_begin_submit(Frame& f) {
     g_pending_write_mem = false;
     g_wm_last_addr = g_wm_last_size = 0;
     g_pending_reports.clear();
+    g_stamps.clear();
     g_rt_cpu_readback.clear();
     g_img_cpu_readback.clear();
     g_pending_rep_lo = UINT64_MAX;
@@ -9465,6 +9469,24 @@ void fb_sweep(uint64_t serial) {
     g_fb_clone_n.store(static_cast<int64_t>(g_fb_clone.size()), std::memory_order_relaxed);
 }
 
+// The timestamps of a submission reach the game's memory side by side at its end, not each where the card gets to it. XC3 takes the time
+// between a stamp at the start and one at the end of a frame, two frames later, as the card's load, and draws its scene smaller when that
+// is over about 15 ms. While the card was still inside that frame it read the new start and the end of two frames before: a time below
+// zero, taken as a huge one. A game more than a frame ahead of the card met that in every tenth frame and fell to 75 % of its size with
+// the card half idle. The span is the card's own, as on the console (of the last frame it finished): the stamps are taken while this
+// thread records, so without that a slow processor would make the scene smaller, which does not help it.
+static void flush_stamps(Frame& f) {
+    if (g_stamps.empty()) return;
+    const uint64_t card = note_stamped(f), first = g_stamps.front().timestamp, span = g_stamps.back().timestamp - first;
+    for (const Stamp& s : g_stamps) {
+        uint64_t at = s.timestamp;
+        if (card && span) at = first + static_cast<uint64_t>(static_cast<double>(s.timestamp - first) / static_cast<double>(span) * static_cast<double>(card));
+        const struct { uint64_t counter, timestamp; } rep = {0, at};
+        do_write_memory(s.address, &rep, sizeof rep);
+    }
+    g_stamps.clear();
+}
+
 void replay_end_submit(Frame& f) {
     F = &f;
     if (out_any()) {         // every compute result is in game memory, or held and guarded, before the submission's serial signals
@@ -9472,6 +9494,7 @@ void replay_end_submit(Frame& f) {
         out_end_submit(F->cb, F->serial);
     }
     flush_pending_reports();
+    flush_stamps(f);
     end_pass();
     flush_rt_cpu_readback();
     flush_img_cpu_readback();
@@ -9529,6 +9552,7 @@ void replay_abort_submit() {
     g_pending_write_mem = false;
     g_wm_last_addr = g_wm_last_size = 0;
     g_pending_reports.clear();
+    g_stamps.clear();
     g_rt_cpu_readback.clear();
     g_img_cpu_readback.clear();
     g_pending_rep_lo = UINT64_MAX;

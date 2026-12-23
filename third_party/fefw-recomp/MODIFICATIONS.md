@@ -799,3 +799,6 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   `cpu_wrote_lately`, `cap_note_gfx_vb_subpage`): what is known about the pages of Xenoblade Chronicles 3's 100 MiB skinning buffers is kept
   from one binding to the next. `valid_losses` in runtime/include/nxrt/write_watch.h and src/mem/write_watch.cpp tells when it no longer
   holds. In nvn_replay.cpp one object per setting that lists fragment shaders (`FsList`, in place of `fs_list_matches`).
+- 2026-12-23: the timestamps a game asks for reach its memory together at the end of the submission, and the time between them is the graphics
+  card's own (`flush_stamps` in runtime/src/gfx/nvn/nvn_replay.cpp, `note_stamped` in nvn_gpu.cpp and nvn_gpu_internal.h). Xenoblade
+  Chronicles 3 sets the size of its scene by them, and had taken a card with time to spare for an overloaded one.
