@@ -806,3 +806,10 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   runtime/src/gfx/nvn/nvn_viewport_fit.h, used in nvn_replay.cpp `set_viewports_and_scissors`, with the pass's size in the game's pixels,
   `Pass::game_extent`). Xenoblade Chronicles 3's ambient occlusion maps (240 x 135) kept a black last row at a scale of 1.5: a dark band along
   the bottom of the picture (GitHub issue #19).
+- 2026-12-23: mods reach the files inside Xenoblade Chronicles 3's archives (GitHub issue #21). In runtime/src/services/fs_romfs.cpp, the loose-file
+  overrides written for `bf2.ard` now work for the archive of any image (`archive_names`), the add-ons' too: a file of a mod takes the place of
+  every copy the archives hold, and of a file that lies loose in an add-on. Appended records start at a multiple of 16, a mod's own `xbc1`
+  record keeps the sizes in its header, and the archive ends in 48 spare bytes as the original does. `mod_romfs_roots` takes every romfs folder
+  of a mod whose title id belongs to the game, the Switch 1 version's id among them, and finds one that lies a few folders down. New key
+  `[mods] converted`. The log names each file the game takes from a mod. New test in runtime/tests/test_svc_fs_romfs.cpp. Regenerated
+  runtime/docs/CONFIG.md.

@@ -997,3 +997,165 @@ NXTEST(romfs_mods_m4_option_layers_and_pending_rebuild) {
     REQUIRE(build_from(rom, img));
     CHECK_EQ(read_txt("/c.txt"), "code-c");
 }
+
+namespace {
+// An archive index with one path per entry; the first letters of the paths must differ (one trie level is enough here).
+struct ArhItem {
+    std::string path;
+    uint64_t off;
+    uint32_t comp, unc, flags;
+};
+std::vector<uint8_t> make_arh1(const std::vector<ArhItem>& items) {
+    constexpr uint32_t kKey = 0x1234ABCDu, kBase = 0x80;
+    std::vector<uint8_t> str(4, 0), trie(256 * 8, 0), b(0x28, 0);
+    auto w32 = [](std::vector<uint8_t>& v, size_t o, uint32_t x) { for (int i = 0; i < 4; i++) v[o + i] = static_cast<uint8_t>(x >> (8 * i)); };
+    w32(trie, 0, static_cast<uint32_t>(-static_cast<int32_t>(kBase) - 1));
+    w32(trie, 4, 0x7FFFFFFF);
+    for (size_t n = 1; n < 256; n++) w32(trie, n * 8 + 4, 0x7FFFFFFF);     // unused nodes have no parent
+    for (size_t i = 0; i < items.size(); i++) {
+        const size_t node = kBase ^ static_cast<uint8_t>(items[i].path[0]);
+        w32(trie, node * 8, static_cast<uint32_t>(str.size() - 1));
+        w32(trie, node * 8 + 4, static_cast<uint32_t>(-1));
+        str.insert(str.end(), items[i].path.begin() + 1, items[i].path.end());
+        str.insert(str.end(), 5, 0);
+        w32(str, str.size() - 4, static_cast<uint32_t>(i));
+    }
+    while (str.size() % 4) str.push_back(0);
+    auto x = [](std::vector<uint8_t>& v, uint32_t k) { for (size_t i = 0; i < v.size(); i++) v[i] ^= static_cast<uint8_t>(k >> (8 * (i & 3))); };
+    x(str, kKey ^ 0x0C0CACACu ^ 0xFFFFFFFFu);
+    x(trie, kKey ^ 0x0C0CACACu);
+    std::memcpy(b.data(), "arh1", 4);
+    w32(b, 0x0C, 0x28);
+    w32(b, 0x10, static_cast<uint32_t>(str.size()));
+    w32(b, 0x14, static_cast<uint32_t>(0x28 + str.size()));
+    w32(b, 0x18, static_cast<uint32_t>(trie.size()));
+    w32(b, 0x1C, static_cast<uint32_t>(0x28 + str.size() + trie.size()));
+    w32(b, 0x20, static_cast<uint32_t>(items.size()));
+    w32(b, 0x24, kKey);
+    b.insert(b.end(), str.begin(), str.end());
+    b.insert(b.end(), trie.begin(), trie.end());
+    for (const ArhItem& it : items) {
+        const size_t o = b.size();
+        b.resize(o + 24, 0);
+        w32(b, o, static_cast<uint32_t>(it.off));
+        w32(b, o + 4, static_cast<uint32_t>(it.off >> 32));
+        w32(b, o + 8, it.comp);
+        w32(b, o + 12, it.unc);
+        w32(b, o + 16, it.flags);
+    }
+    return b;
+}
+}  // namespace
+
+// Xenoblade 3 keeps its files in an archive per add-on (bf3.ard, bf3_dlc01.ard, ...) and none in the program's own romfs.
+NXTEST(romfs_mods_reach_the_archives_of_addons) {
+    TempTree t;
+    const auto prog = t.root / "prog", pack = t.root / "pack", mods = t.root / "mods", conv = t.root / "conv";
+    auto put = [](const std::filesystem::path& p, const std::vector<uint8_t>& d) {
+        std::error_code ec;
+        std::filesystem::create_directories(p.parent_path(), ec);
+        std::ofstream(long_path(p), std::ios::binary).write(reinterpret_cast<const char*>(d.data()), static_cast<std::streamsize>(d.size()));
+    };
+    put(prog / "dummy.bin", pattern(4, 1));
+    // Four records: 0 uncompressed, 1 and 2 xbc1, 3 uncompressed.
+    std::vector<uint8_t> ard = pattern(64, 5);
+    const std::vector<uint8_t> van1 = make_xbc1("b", 100, 16, pattern(16, 6)), van2 = make_xbc1("m", 100, 16, pattern(16, 7));
+    ard.insert(ard.end(), van1.begin(), van1.end());
+    ard.insert(ard.end(), van2.begin(), van2.end());
+    const std::vector<uint8_t> van3 = pattern(32, 8);
+    ard.insert(ard.end(), van3.begin(), van3.end());
+    put(pack / "bf3_dlc09.ard", ard);
+    put(pack / "bf3_dlc09.arh", make_arh1({{"chr/ch/A.wismt", 0, 64, 0, 0}, {"bdat/b.bdat", 64, 16, 100, 2},
+                                         {"menu/m.wilay", 128, 16, 100, 2}, {"object/o.wismt", 192, 32, 0, 0}}));
+    put(pack / "movie" / "film.webm", pattern(20, 9));
+
+    const std::vector<uint8_t> model = pattern(77, 21), table = pattern(50, 22), film = pattern(33, 24);
+    const std::vector<uint8_t> menu = make_xbc1("own", 300, 40, pattern(40, 23));     // the mod ships the record itself
+    put(mods / "One" / "atmosphere" / "contents" / "010074F013262000" / "romfs" / "chr" / "ch" / "a.wismt", model);
+    put(mods / "One" / "atmosphere" / "contents" / "010074F013263004" / "romfs" / "bdat" / "b.bdat", table);
+    put(mods / "One" / "atmosphere" / "contents" / "0100000000010000" / "romfs" / "object" / "o.wismt", pattern(9, 1));   // another game
+    put(mods / "Two" / "unpacked here" / "romfs" / "menu" / "m.wilay", menu);
+    put(mods / "Two" / "unpacked here" / "romfs" / "movie" / "film.webm", film);
+    put(mods / "Two" / "unpacked here" / "romfs" / "movie" / "new.webm", film);
+    put(mods / "Off" / "romfs" / "object" / "o.wismt", pattern(11, 2));
+
+    struct ConfigGuard {
+        ~ConfigGuard() { nxrt::config_clear(); }
+    } cg;
+    nxrt::config_set("process", "program_id", "0x040074F013262001");
+    nxrt::config_set("fs", "romfs", utf8(prog).c_str());
+    nxrt::config_set("fs", "mods", utf8(mods).c_str());
+    nxrt::config_set("mods", "disabled", "Off");
+
+    auto file = [](RomfsImage& img, const char* path) {
+        uint64_t off = 0, sz = 0;
+        std::vector<uint8_t> d;
+        if (!img.file_extent(path, &off, &sz)) return d;
+        d.resize(static_cast<size_t>(sz));
+        if (!img.read(off, d.data(), sz)) d.clear();
+        return d;
+    };
+    struct Entry {
+        uint64_t off;
+        uint32_t comp, unc, flags;
+    };
+    auto entry = [](const std::vector<uint8_t>& arh, size_t i) {
+        auto r32 = [&](size_t o) { return uint32_t(arh[o]) | (uint32_t(arh[o + 1]) << 8) | (uint32_t(arh[o + 2]) << 16) | (uint32_t(arh[o + 3]) << 24); };
+        const size_t o = r32(0x1C) + i * 24;
+        return Entry{uint64_t(r32(o)) | (uint64_t(r32(o + 4)) << 32), r32(o + 8), r32(o + 12), r32(o + 16)};
+    };
+    auto part = [](const std::vector<uint8_t>& v, uint64_t off, size_t n) {
+        return off + n <= v.size() ? std::vector<uint8_t>(v.begin() + static_cast<ptrdiff_t>(off), v.begin() + static_cast<ptrdiff_t>(off + n))
+                                   : std::vector<uint8_t>();
+    };
+
+    RomfsImage img;
+    REQUIRE(build_from(pack, img));
+    std::vector<uint8_t> a = file(img, "/bf3_dlc09.ard"), h = file(img, "/bf3_dlc09.arh");
+    REQUIRE(a.size() > ard.size() && !h.empty());
+    CHECK(part(a, 0, ard.size()) == ard);
+
+    const Entry e0 = entry(h, 0), e1 = entry(h, 1), e2 = entry(h, 2), e3 = entry(h, 3);
+    CHECK_EQ(e0.off % 16, 0ull);
+    CHECK_EQ(e1.off % 16, 0ull);
+    CHECK_EQ(e2.off % 16, 0ull);
+    CHECK_EQ(e0.comp, 77u);
+    CHECK_EQ(e0.unc, 0u);               // as the game's own uncompressed records
+    CHECK(part(a, e0.off, model.size()) == model);
+    CHECK_EQ(e1.unc, 50u);              // wrapped into a stored xbc1 record
+    const std::vector<uint8_t> rec = part(a, e1.off, 0x30 + e1.comp);
+    REQUIRE(rec.size() == 0x30u + 2 + 5 + 50 + 4);
+    CHECK(std::memcmp(rec.data(), "xbc1", 4) == 0);
+    CHECK(part(rec, 0x30 + 2 + 5, 50) == table);
+    CHECK_EQ(e2.comp, 40u);             // the header's sizes, not the file's
+    CHECK_EQ(e2.unc, 300u);
+    CHECK(part(a, e2.off, menu.size()) == menu);
+    CHECK_EQ(e3.off, 192ull);           // a mod that is off, and a folder for another game
+    CHECK(file(img, "/movie/film.webm") == film);
+    CHECK(file(img, "/movie/new.webm").empty());     // a pack gets no new files ...
+    RomfsImage own;
+    REQUIRE(build_from(prog, own));
+    CHECK(file(own, "/movie/new.webm") == film);     // ... the program does
+    CHECK(file(own, "/chr/ch/a.wismt") == model);
+
+    // The setup's converted copy takes the file's place; an empty one leaves the game's own in.
+    const std::vector<uint8_t> converted = pattern(90, 31);
+    put(conv / "One" / "chr" / "ch" / "a.wismt", converted);
+    put(conv / "One" / "bdat" / "b.bdat", {});
+    nxrt::config_set("mods", "converted", utf8(conv).c_str());
+    RomfsImage again;
+    REQUIRE(build_from(pack, again));
+    a = file(again, "/bf3_dlc09.ard");
+    h = file(again, "/bf3_dlc09.arh");
+    REQUIRE(!a.empty() && !h.empty());
+    CHECK(part(a, entry(h, 0).off, converted.size()) == converted);
+    CHECK_EQ(entry(h, 0).comp, 90u);
+    CHECK_EQ(entry(h, 1).off, 64ull);
+    CHECK_EQ(entry(h, 1).comp, 16u);
+
+    // No mod touches it: the archive is the game's own, byte for byte.
+    nxrt::config_set("mods", "disabled", "Off, One, Two");
+    RomfsImage plain;
+    REQUIRE(build_from(pack, plain));
+    CHECK(file(plain, "/bf3_dlc09.ard") == ard);
+}
