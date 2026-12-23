@@ -134,8 +134,8 @@ Most mods for this game were made before the Switch 2 Edition. What becomes of t
 | data tables (`*.bdat`) | used as they are. One made from an older version of the game can lack entries this version needs, and the game may stop. |
 
 `logs/setup.log` says for each mod which models were converted and which files are not in this version of the game or are
-older than its own. Checked in automated runs with six published mods (hair, whole outfits, face and body textures, button
-icons) at Colony 9; not played through, and not on a graphics card from AMD or Intel.
+older than its own. Checked in automated runs at Colony 9 and in a fight with published mods (hair, two whole outfits,
+button icons) and with textures made for the test; not played through, and not on a graphics card from AMD or Intel.
 
 ## Who maintains what
 
