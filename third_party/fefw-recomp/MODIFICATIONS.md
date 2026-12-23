@@ -821,3 +821,7 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2026-12-23: a mod's files also take the place of those in the archives one folder down in an image: Xenoblade Chronicles 3's main add-on holds
   dlc01/bf3_dlc01.* to dlc04/bf3_dlc04.*, the Switch 2 versions of the other add-ons' files, which the game takes first (`ArchiveTail`,
   `bind_loose` and `patch_archive` in runtime/src/services/fs_romfs.cpp). More of the add-on test in runtime/tests/test_svc_fs_romfs.cpp.
+- 2026-12-23: DLSS keeps one network for each of its modes, on a Streamline viewport of its own, in place of one whose mode is changed (GitHub
+  issue #23; `Network`, `network_for`, `retire_networks` and `free_retired` in runtime/src/gfx/extras/temporal_dlss.cpp). Every change of mode had
+  built the network again, which took a frame of about 35 ms and never gave the video memory of the old one back. The networks of an old output
+  size or model preset are freed with `slFreeResources`.

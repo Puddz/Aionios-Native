@@ -81,6 +81,7 @@ struct Sl {
     PFun_slGetFeatureFunction* feature_fn = nullptr;
     PFun_slDLSSSetOptions* set_options = nullptr;
     PFun_slDLSSGetOptimalSettings* optimal = nullptr;
+    PFun_slFreeResources* free_resources = nullptr;   // optional
 };
 Sl& sl_state() {
     static Sl s;
@@ -159,27 +160,25 @@ public:
     bool evaluate(VkCommandBuffer cb, const TemporalFrame& f) override {
         Sl& s = sl_state();
         if (failed_) return false;
-        // DLSS-G consumes viewport 0 at present; keep SR tags/constants separate.
-        const sl::ViewportHandle vp(framegen_dlss() ? 1u : 0u);
         sl::FrameToken* frame = static_cast<sl::FrameToken*>(sl_frame_token());
         if (!frame) return fail("slGetNewFrameToken");
         // The mode: kept while the input size stays in its dynamic range (the game may change its render size per frame), else the one
         // whose scale is nearest the actual ratio and whose range holds the input (DLAA at the same size).
         const bool same_out = f.out.width == last_out_.width && f.out.height == last_out_.height;
+        ++evals_;
+        free_retired(s);
         const uint32_t epoch = g_dlss_preset_epoch.load(std::memory_order_acquire);
-        if (epoch != preset_epoch_ && last_mode_ != sl::DLSSMode::eCount && same_out && in_range(range_, f.render)) {   // [dlss] preset changed live
-            preset_epoch_ = epoch;
-            if (s.set_options(vp, options(last_mode_, f.out)) != sl::Result::eOk) return fail("slDLSSSetOptions");
+        if (!same_out || epoch != preset_epoch_) retire_networks();
+        if (epoch != preset_epoch_ && last_mode_ != sl::DLSSMode::eCount && same_out && in_range(range_, f.render))   // [dlss] preset changed live
             NXLOG_I(kTag, "%s: model preset %s (mode %s)", name(), dlss_preset_in_mode(last_mode_).c_str(), mode_name(last_mode_));
-        }
+        preset_epoch_ = epoch;
         // Quality can accept native dimensions too. Return to DLAA after a sustained
-        // native stretch, without recreating the feature on transient dynamic-size spikes.
+        // native stretch, without changing the network (its history starts again) on transient dynamic-size spikes.
         const bool native = f.render.width == f.out.width && f.render.height == f.out.height;
         constexpr float kRestoreMs = 1500.0f;
         native_ms_ = native && same_out ? std::min(native_ms_ + f.frame_ms, kRestoreMs) : 0.0f;
         const bool restore_dlaa = native_ms_ >= kRestoreMs && last_mode_ != sl::DLSSMode::eDLAA;
         if (!same_out || !in_range(range_, f.render) || restore_dlaa) {
-            preset_epoch_ = epoch;
             sl::DLSSMode m = sl::DLSSMode::eDLAA;
             Range rg{f.out.width, f.out.height, f.out.width, f.out.height};
             const double r = static_cast<double>(f.out.width) / static_cast<double>(f.render.width);
@@ -202,7 +201,6 @@ public:
                     }
                 }
             }
-            if ((m != last_mode_ || !same_out) && s.set_options(vp, options(m, f.out)) != sl::Result::eOk) return fail("slDLSSSetOptions");
             if (m != last_mode_ || !same_out)
                 NXLOG_I(kTag, "%s: mode %s, %ux%u -> %ux%u (input range %ux%u .. %ux%u), model preset %s", name(), mode_name(m), f.render.width,
                         f.render.height, f.out.width, f.out.height, rg.min_w, rg.min_h, rg.max_w, rg.max_h, dlss_preset_in_mode(m).c_str());
@@ -212,6 +210,11 @@ public:
             last_out_ = f.out;
             range_ = rg;
         }
+        const Network* net = network_for(s, last_mode_, f.out);
+        if (!net) return fail("slDLSSSetOptions");
+        const bool other_net = net->vp != last_vp_;   // what it remembers is from before the change of mode
+        last_vp_ = net->vp;
+        const sl::ViewportHandle vp(net->vp);
         sl::Constants c;
         c.cameraViewToClip = mat(f.view_to_clip);
         c.clipToCameraView = mat(f.clip_to_view);
@@ -232,7 +235,7 @@ public:
         c.depthInverted = sl::Boolean::eTrue;
         c.cameraMotionIncluded = sl::Boolean::eTrue;
         c.motionVectors3D = sl::Boolean::eFalse;
-        c.reset = (f.reset || restore_dlaa) ? sl::Boolean::eTrue : sl::Boolean::eFalse;
+        c.reset = (f.reset || restore_dlaa || other_net) ? sl::Boolean::eTrue : sl::Boolean::eFalse;
         c.motionVectorsJittered = sl::Boolean::eFalse;
         if (s.constants(c, *frame, vp) != sl::Result::eOk) return fail("slSetConstants");
         sl::Resource col = resource(f.color), dep = resource(f.depth), mv = resource(f.motion), out = resource(f.output);
@@ -287,6 +290,41 @@ private:
     struct Range {
         uint32_t min_w = 0, min_h = 0, max_w = 0, max_h = 0;
     };
+    // One network a mode, each on a Streamline viewport of its own. Changing the mode of a viewport builds its network again, which costs a
+    // frame of about 35 ms, and the video memory of the old one does not come back (319 MiB at a 4K output, measured with nvngx_dlss
+    // 310: XC3 changes its scene size with the card's load, so a session went over a 16 GB card's memory within minutes, issue #23).
+    struct Network {
+        sl::DLSSMode mode;
+        uint32_t vp;
+    };
+    struct Retired {
+        uint32_t vp;
+        uint64_t at;   // evals_ when it was last in use
+    };
+    const Network* network_for(Sl& s, sl::DLSSMode m, VkExtent2D out) {
+        for (const Network& n : nets_)
+            if (n.mode == m) return &n;
+        const Network n{m, next_vp_++};
+        if (s.set_options(sl::ViewportHandle(n.vp), options(m, out)) != sl::Result::eOk) return nullptr;
+        nets_.push_back(n);
+        return &nets_.back();
+    }
+    void retire_networks() {   // another output size or model preset: none of them fits any more
+        for (const Network& n : nets_) retired_.push_back({n.vp, evals_});
+        nets_.clear();
+        last_vp_ = 0;
+    }
+    void free_retired(Sl& s) {
+        constexpr uint64_t kFramesInFlight = 16;   // more than the replay ever has: the card is done with it
+        while (!retired_.empty() && evals_ - retired_.front().at >= kFramesInFlight) {
+            const uint32_t vp = retired_.front().vp;
+            retired_.erase(retired_.begin());
+            if (!s.free_resources) continue;
+            nxrt::gfx::cmd_thread_sync();
+            const sl::Result r = s.free_resources(sl::kFeatureDLSS, sl::ViewportHandle(vp));
+            if (r != sl::Result::eOk) NXLOG_W(kTag, "slFreeResources failed (%d)", static_cast<int>(r));
+        }
+    }
     static bool in_range(const Range& r, VkExtent2D e) {
         return e.width >= r.min_w && e.height >= r.min_h && e.width <= r.max_w && e.height <= r.max_h && r.max_w;
     }
@@ -335,6 +373,11 @@ private:
     uint64_t vram_warnings_ = 0;
     sl::DLSSMode last_mode_ = sl::DLSSMode::eCount;
     float native_ms_ = 0.0f;
+    std::vector<Network> nets_;
+    std::vector<Retired> retired_;
+    uint32_t next_vp_ = 1;   // DLSS-G takes viewport 0
+    uint32_t last_vp_ = 0;   // 0: none yet
+    uint64_t evals_ = 0;
     uint32_t preset_epoch_ = 0;
     VkExtent2D last_out_ = {};
     VkExtent2D ranges_out_ = {};
@@ -501,6 +544,7 @@ TemporalBackend* temporal_dlss(void* gfx_device, bool dlaa) {
             NXLOG_E(kTag, "the DLSS plugin functions are missing");
             return nullptr;
         }
+        s.free_resources = reinterpret_cast<PFun_slFreeResources*>(streamline_proc("slFreeResources"));
         inst = new Dlss(dev);
         NXLOG_I(kTag, "DLSS available");
     }
