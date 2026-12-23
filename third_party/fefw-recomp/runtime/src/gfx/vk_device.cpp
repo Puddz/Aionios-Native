@@ -726,7 +726,14 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     gpu_index_ = pick;
     physical_ = cands[pick].pd;
     queue_family_ = cands[pick].qfam;
-    NXLOG_I(kTag, "using GPU %zu: %s%s", pick, gpus_[pick].name.c_str(), gpu_want.empty() ? " (default rule)" : " (override)");
+    VkPhysicalDeviceDriverProperties drv = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+    VkPhysicalDeviceProperties2 drv2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &drv};
+    vkGetPhysicalDeviceProperties2(physical_, &drv2);
+    NXLOG_I(kTag, "using GPU %zu: %s%s, driver %s %s", pick, gpus_[pick].name.c_str(), gpu_want.empty() ? " (default rule)" : " (override)",
+            drv.driverName, drv.driverInfo);
+    // Also on the console, which gets warnings and errors only: a player's report often is a copy of that.
+    std::fprintf(stderr, "graphics card: %s (%.1f GiB), driver %s %s\n", gpus_[pick].name.c_str(),
+                 static_cast<double>(gpus_[pick].vram_bytes) / (1024.0 * 1024.0 * 1024.0), drv.driverName, drv.driverInfo);
     vkGetPhysicalDeviceProperties(physical_, &props_);
     note_render_gpu_info(static_cast<int>(pick), gpus_[pick].vendor_id, gpus_[pick].name.c_str(), gpus_[pick].driver_version);
 

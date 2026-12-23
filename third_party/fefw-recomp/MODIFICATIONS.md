@@ -840,3 +840,5 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   game's first map call, and a graphics driver's memory could then lie where the game wanted to map next: the game stopped with 0xD401 (a
   player with DLSS on). New key `[memory] hold_window`. Tests in runtime/tests/test_memory.cpp and runtime/tests/test_svc_memory.cpp.
   Regenerated runtime/docs/CONFIG.md.
+- 2026-12-23: runtime/src/gfx/vk_device.cpp names the graphics card, its memory and its driver on the console, and the driver in the log line it
+  already had: a player's report often is a copy of the console.

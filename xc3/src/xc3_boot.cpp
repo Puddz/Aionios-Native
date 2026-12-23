@@ -1256,6 +1256,10 @@ int main(int argc, char **argv) {
     nxrt::InitOptions opt;
     opt.log_path = logp;
     if (!nxrt::init(opt)) die("runtime start-up failed (address-space layout)");
+    // To the console as well, like the card and its driver (gfx/vk_device.cpp): what a player sends is often a copy of the console, which
+    // otherwise gets warnings and errors only.
+    NXLOG_I("boot", "Aionios Native %s", XC2_BUILD_STAMP);
+    std::fprintf(stderr, "Aionios Native %s\n", XC2_BUILD_STAMP);
 
     // The watchdog can query VRAM as soon as the NVN backend exists, even during
     // play::start. Its first mirror_capture_on() call caches the policy for the process.
