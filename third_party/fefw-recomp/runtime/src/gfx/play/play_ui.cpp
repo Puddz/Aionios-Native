@@ -1072,6 +1072,13 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
                         "让阳光投下的阴影在更远处仍保持清晰；游戏原本约 150 米外的阴影会变成模糊的一团。差别较细微，在阳光充足的开阔地面最明显。测试中 2 倍最多降低约 3% 的帧率。修改后实时生效。",
                         "Keeps the sun's shadows sharp further from the camera; in the game they turn into soft smudges past about 150 m. The difference is subtle and shows best on sunny open ground. In testing 2x cost up to about 3 percent of the frame rate. Applies live.",
                         "xc3", "shadow_distance", "1", kDense, kDenseZh, kDenseEn, 4, false);
+        static constexpr const char* kShadowQ[] = {"1", "2", "4"};
+        static constexpr const char* kShadowQZh[] = {"默认", "高（2 倍）", "极高（4 倍）"};
+        static constexpr const char* kShadowQEn[] = {"Default", "High (2x)", "Ultra (4x)"};
+        card_ini_choice(p, "shadow_quality", "阴影质量", "Shadow quality",
+                        "阴影绘制的精细程度，包括角色、场景、灯光和篝火的阴影。数值越高，模糊的边缘越清晰，在 1440p 及以上分辨率下最明显。阴影的范围由“阴影距离”决定。“极高”会多占用约 1 GB 显存，若同时调高“阴影距离”，最多再增加 3 GB（显存不足 16 GB 的显卡会提前封顶）。实时生效。",
+                        "How finely shadows are drawn: those of characters, scenery, lamps and fires. Higher settings turn the soft, blurry outlines into clean ones, most visible at 1440p and above. How far shadows reach is Shadow distance. Ultra takes about 1 GB more video memory, and up to 3 GB on top together with a longer Shadow distance (cards under 16 GB stop before that). Applies live.",
+                        "xc3", "shadow_quality", "1", kShadowQ, kShadowQZh, kShadowQEn, 3, false);
         card_ini_choice(p, "pickup", "拾取物显示距离", "Pickup draw distance",
                         "原野上的采集物和掉落物在远处只是一个光点，靠近后（游戏原本为 30 米内）才显示为物品。此项让物品在更远处就显示。修改后实时生效。",
                         "Collectables and dropped items on the field are a mote of light from afar and turn into the item itself up close (within 30 m in the game). This shows the item itself from further away. Applies live.",

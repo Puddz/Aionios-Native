@@ -77,7 +77,7 @@ for more details.
 - **Edit HUD** (F1, Display): move, resize, fade or hide each part of the HUD and each panel of the game's menus, [as shown above](#edit-the-hud-in-the-game-like-in-world-of-warcraft). Sliders for the size of the battle display and its two sides are there too.
 - Choose the built-in temporal upscaler or NVIDIA DLSS/DLAA. On RTX 40-series and newer cards, enable frame
   generation full-time or only when needed. The launcher downloads NVIDIA's files on request.
-- Adjust texture filtering, low latency and how far away scenery, shadows, grass, field models and pickups appear.
+- Adjust texture filtering, shadow quality, low latency and how far away scenery, shadows, grass, field models and pickups appear.
 - Setup packs translated shaders for faster loading. New areas can still stutter as the game creates additional
   shaders. The port translates and caches them in the background.
 

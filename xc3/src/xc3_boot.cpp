@@ -1874,7 +1874,7 @@ int main(int argc, char **argv) {
             next.store(now + 250, std::memory_order_relaxed);
             double g = nxrt::config_get_double("xc3", key, 1.0);
             const float v = static_cast<float>(g >= 1 ? (g > hi ? hi : g) : 1);        // also 1 for a value that is not a number
-            if (cur.exchange(v, std::memory_order_relaxed) != v) NXLOG_I("xc3", "%s distance: x%.2f", name, v);
+            if (cur.exchange(v, std::memory_order_relaxed) != v) NXLOG_I("xc3", "%s: x%.2f", name, v);
         }
         return cur.load(std::memory_order_relaxed);
     };
@@ -1883,7 +1883,7 @@ int main(int argc, char **argv) {
         static std::atomic<int64_t> s_grass_next{0};
         for (const uint32_t off : {0x1022160u, 0x1022d00u, 0x1023840u})
             nxrt::hook_add_entry(g_main_base + off, [](Ctx* c, uint64_t addr, void*) -> int {
-                const float mul = live_mul("grass_distance", "grass", s_grass, s_grass_next, 4.0f);
+                const float mul = live_mul("grass_distance", "grass distance", s_grass, s_grass_next, 4.0f);
                 if (mul <= 1.0f) return 0;
                 const float own = c->v[0].f[0];
                 const float most = addr == g_main_base + 0x1023840u ? 565.0f : 1275.0f;   // what the cell bitmap holds
@@ -1954,7 +1954,7 @@ int main(int argc, char **argv) {
         static std::atomic<int64_t> s_dense_next{0};
         nxrt::hook_add_mid(g_main_base + 0x1022dd8, [](Ctx* c, uint64_t, void*) -> int {
             if (static_cast<uint32_t>(c->x[12]) != 5) return 0;
-            float mul = live_mul("grass_dense_distance", "dense grass", s_dense, s_dense_next, 2.0f);
+            float mul = live_mul("grass_dense_distance", "dense grass distance", s_dense, s_dense_next, 2.0f);
             const float room = s_dense_room.load(std::memory_order_relaxed);
             if (mul > room) {
                 static std::atomic<bool> said{false};
@@ -1987,7 +1987,7 @@ int main(int argc, char **argv) {
             uint32_t origin;
             std::memcpy(&origin, reinterpret_cast<const void*>(c->x[19] + 0x18), sizeof origin);
             if (origin != 1) return 0;   // camera only, never party proximity
-            const float mul = live_mul("field_model_distance", "field model", s_model, s_model_next, 2.0f);
+            const float mul = live_mul("field_model_distance", "field model distance", s_model, s_model_next, 2.0f);
             if (mul > 1.0f && c->v[4].f[0] > 0.0f) c->v[4].f[0] *= mul * mul;
             return 0;
         });
@@ -2005,7 +2005,7 @@ int main(int argc, char **argv) {
         static std::atomic<int64_t> s_scenery_next{0};
         static std::atomic<float> s_scenery_k{1.0f};   // 1 / setting squared
         nxrt::hook_add_entry(g_main_base + 0x10e51c0, [](Ctx*, uint64_t, void*) -> int {
-            const float mul = live_mul("scenery_distance", "scenery", s_scenery, s_scenery_next, 2.0f);
+            const float mul = live_mul("scenery_distance", "scenery distance", s_scenery, s_scenery_next, 2.0f);
             s_scenery_k.store(1.0f / (mul * mul), std::memory_order_relaxed);
             return 0;
         });
@@ -2029,12 +2029,39 @@ int main(int argc, char **argv) {
     // (0x7101083740) loads them, and the renderer's own map scale (a float only that routine reads, 1 in the game) is
     // set to the same value, so the near shadows keep their detail over the longer reach and the far map gets finer.
     // The game makes its maps again by itself when their size changes. No radius goes past the far map's.
+    // Shadow quality: [xc3] shadow_quality = a multiplier on the maps' size alone, 1..4, on top of that one: finer
+    // outlines at the same reach. Both together stop at 8 (8192 x 8192; about 4 GB more video memory than the game's own
+    // size), on a card with less than 16 GB at 4. The characters'
+    // shadows and those of lamps and fires are in maps of their own, whose sizes the game looks up in a table of six
+    // (0x71014edda0, read by 0x710109e750 and 0x710109ed60 alone; the sun on the characters takes the fourth, 1024). The
+    // table is scaled too, to kLightMax at most. The game compares each frame and makes the characters' map again.
     {
-        static std::atomic<float> s_shadow{1.0f};
-        static std::atomic<int64_t> s_shadow_next{0};
+        static std::atomic<float> s_shadow{1.0f}, s_shadow_q{1.0f};
+        static std::atomic<int64_t> s_shadow_next{0}, s_shadow_q_next{0};
         static float s_scale_own = 0.0f;      // the renderer's own scale while ours is in place (only the setup routine's thread)
         nxrt::hook_add_entry(g_main_base + 0x1083740, [](Ctx*, uint64_t, void*) -> int {
-            const float mul = live_mul("shadow_distance", "shadow", s_shadow, s_shadow_next, 2.0f);
+            float mul = live_mul("shadow_distance", "shadow distance", s_shadow, s_shadow_next, 2.0f) *
+                        live_mul("shadow_quality", "shadow quality", s_shadow_q, s_shadow_q_next, 4.0f);
+            if (mul > 4.0f) {
+                static uint64_t vram = 0;             // MiB; 0 until the back end knows
+                if (!vram) vram = nxrt::nvn::vram_live_info().vram_total_mb;
+                mul = (std::min)(mul, vram >= 15000 ? 8.0f : 4.0f);
+            }
+            {
+                constexpr float kLightMax = 4096.0f;
+                static float own[6] = {};             // the game's own table while ours is in place
+                static float applied = 1.0f;
+                const float q = s_shadow_q.load(std::memory_order_relaxed);
+                if (q != applied) {
+                    float* table = reinterpret_cast<float*>(g_main_base + 0x14edda0);   // in the program's read-only data
+                    if (own[0] == 0.0f) std::copy_n(table, 6, own);
+                    if (nxrt::mem::protect(g_main_base + 0x14ed000, 0x1000, nxrt::mem::Prot::RW)) {
+                        for (int i = 0; i < 6; ++i) table[i] = (std::max)(own[i], (std::min)(own[i] * q, kLightMax));
+                        nxrt::mem::protect(g_main_base + 0x14ed000, 0x1000, nxrt::mem::Prot::R);
+                    }
+                    applied = q;
+                }
+            }
             const uint64_t renderer = *reinterpret_cast<const uint64_t*>(g_main_base + 0x1b408c0);
             if (!renderer) return 0;
             float& scale = *reinterpret_cast<float*>(renderer + 0x1cc24);
@@ -2067,7 +2094,7 @@ int main(int argc, char **argv) {
         static std::atomic<float> s_pickup{1.0f};
         static std::atomic<int64_t> s_pickup_next{0};
         nxrt::hook_add_mid(g_main_base + 0xbfdb74, [](Ctx* c, uint64_t, void*) -> int {
-            const float mul = live_mul("pickup_distance", "pickup", s_pickup, s_pickup_next, 4.0f);
+            const float mul = live_mul("pickup_distance", "pickup distance", s_pickup, s_pickup_next, 4.0f);
             if (mul <= 1.0f) return 0;
             const float own = c->v[0].f[0];
             if (own > 0.0f && own < 500.0f) c->v[0].f[0] = own * mul;

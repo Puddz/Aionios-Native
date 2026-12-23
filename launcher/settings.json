@@ -455,6 +455,15 @@
       ]
     },
     {
+      "id": "shadow_quality", "label": "Shadow quality", "group": "Display", "in": "main", "key": "xc3/shadow_quality", "default": "1",
+      "help": "How finely shadows are drawn: those of characters, scenery, lamps and fires. Higher settings turn the soft, blurry outlines into clean ones, most visible at 1440p and above. How far shadows reach is Shadow distance. Ultra takes about 1 GB more video memory, and up to 3 GB on top together with a longer Shadow distance (cards under 16 GB stop before that). Applies live in the F1 menu.",
+      "choices": [
+        { "value": "1", "label": "Default" },
+        { "value": "2", "label": "High (2x)" },
+        { "value": "4", "label": "Ultra (4x)" }
+      ]
+    },
+    {
       "id": "pickup_distance", "label": "Pickup draw distance", "group": "Display", "in": "main", "key": "xc3/pickup_distance", "default": "1",
       "help": "Collectables and dropped items on the field are a mote of light from afar and turn into the item itself up close (within 30 m in the game). This shows the item itself from further away. Changed in the game's F1 menu, it applies straight away.",
       "choices": [
