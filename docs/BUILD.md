@@ -104,6 +104,12 @@ package (`engine\include`), not against the older copy inside `third_party/nxrec
 player's PC compile the whole game once more after the update (721 files, about four minutes on an eight-core processor),
 and a change to the recompiler makes it translate every module again first.
 
+A few functions of the game are replaced by hand-written code in `xc3/src/xc3_query.h`, `xc3_vector.h` and
+`xc3_occlusion.h`, compiled into the unit that holds the original (`UNIT_FLAGS` and `UNIT_CALLS` in
+`tools/setup/xc3_setup.py`). With `XC3_CHECK` defined (`#define XC3_CHECK` at the top of `xc3_occlusion.h` in a test
+copy), its two tests also run the original for every call and write the number of calls and of differing answers to the
+file named by the environment variable `XC3_CHECK_FILE`.
+
 Two libraries come from outside the tree and are linked into the runtime: **libvpx** (BSD-3, VP9/VP8) and
 **libvorbis** + **ogg** (BSD-3, the film player's audio track). `runtime/cmake/media_deps.cmake` is the one place that
 looks for them: `VCPKG_ROOT`, the usual vcpkg roots, or an explicit `NXRT_LIBVPX_ROOT` / `NXRT_VORBIS_ROOT`. Never add

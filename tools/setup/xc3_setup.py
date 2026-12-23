@@ -548,7 +548,7 @@ UNIT_FLAGS = {
 # (the guest return address before the call, the function, the replacement).
 UNIT_CALLS = {
     "main/c_014d": [("7100fa03b8", "f_7100f9fff0", "xc3_planes"), ("7100fa05b8", "f_7100f9fff0", "xc3_planes")],
-    "main/c_0150": [("7100fc7790", "f_7100fc77a0", "xc3_sightline")],
+    "main/c_0150": [("7100fc6ab0", "f_7100fc6c20", "xc3_occluders"), ("7100fc7790", "f_7100fc77a0", "xc3_sightline")],
 }
 
 
