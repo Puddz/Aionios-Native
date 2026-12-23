@@ -795,3 +795,7 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   one store (ctx.h `vlow32f`, `vlow64f`, `vlow32`, `vlow64`), register loads and stores of 4, 8 and 16 bytes go through one host register (`rdv`,
   `wrv`), and in lifted code no function keeps the context pointer (`NX_KEEP`, and `__restrict` at the end of cxx.h). cxx.h reads the
   runtime's function table through its import (`NX_FROM_RUNTIME`). Same results: tools/tests/test_lifted_vectors.cpp of the port.
+- 2026-12-23: less work per draw on the render thread. New runtime/src/gfx/nvn/nvn_range_memo.h, used in nvn_gpu_pool.cpp (`cap_ensure`,
+  `cpu_wrote_lately`, `cap_note_gfx_vb_subpage`): what is known about the pages of Xenoblade Chronicles 3's 100 MiB skinning buffers is kept
+  from one binding to the next. `valid_losses` in runtime/include/nxrt/write_watch.h and src/mem/write_watch.cpp tells when it no longer
+  holds. In nvn_replay.cpp one object per setting that lists fragment shaders (`FsList`, in place of `fs_list_matches`).

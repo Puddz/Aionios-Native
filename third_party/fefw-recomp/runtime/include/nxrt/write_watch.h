@@ -36,6 +36,9 @@ bool arm(Region* r, uint64_t first, uint64_t count);
 // Owner: true when every page of the run is armed and nobody wrote it since.
 bool all_valid(const Region* r, uint64_t first, uint64_t count);
 bool page_valid(const Region* r, uint64_t page);
+// Goes up after pages of the region stopped being valid (any thread). A range that was all valid at one count still is while the count
+// stands; a caller that reads the count before the pages can keep the answer.
+uint64_t valid_losses(const Region* r);
 // Owner: some page of [first, first + count) is valid (pages past the region are not); word by word (rt agent).
 bool any_valid(const Region* r, uint64_t first, uint64_t count);
 bool page_banned(const Region* r, uint64_t page);

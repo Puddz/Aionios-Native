@@ -53,6 +53,8 @@ struct Region {
     uint64_t armed_lo = UINT64_MAX;   // conservative word range [armed_lo, armed_hi] containing all armed bits (protected by ExclusiveLock)
     uint64_t armed_hi = 0;
     bool vamm = false;
+    std::atomic<uint64_t> losses{0};      // valid_losses(): raised after valid bits went, never before
+    void lost() { losses.fetch_add(1, std::memory_order_acq_rel); }
 };
 
 struct SharedLock {
@@ -170,6 +172,7 @@ bool release_page(Region* r, uint64_t page) {
     if (armed) rel.fetch_add(1, std::memory_order_seq_cst);
     const uint64_t old = r->prot[w].fetch_and(~b, std::memory_order_acq_rel);
     r->valid[w].fetch_and(~b, std::memory_order_acq_rel);
+    r->lost();
     r->written[w].fetch_or(b, std::memory_order_acq_rel);
     const uint64_t addr = r->base + page * kPage;
     if (r->vamm) {   // write-watched pages are never read-only: nothing to undo
@@ -480,6 +483,7 @@ void poll_write_watch(Region* r) {
         const uint64_t b = bit(pg);
         r->prot[pg >> 6].fetch_and(~b, std::memory_order_acq_rel);
         r->valid[pg >> 6].fetch_and(~b, std::memory_order_acq_rel);
+        r->lost();
         r->written[pg >> 6].fetch_or(b, std::memory_order_acq_rel);
         ++local_hits;
     };
@@ -696,6 +700,7 @@ bool arm(Region* r, uint64_t first, uint64_t count) {
     DWORD was = 0;
     if (!VirtualProtect(reinterpret_cast<void*>(a), static_cast<SIZE_T>(n), PAGE_READONLY, &was)) {
         set_bits(r->valid.get(), first, count, false);
+        r->lost();
         set_bits(r->prot.get(), first, count, false);
         return false;
     }
@@ -710,6 +715,7 @@ bool all_valid(const Region* r, uint64_t first, uint64_t count) {
     return all_set(r->valid.get(), first, count);
 }
 
+uint64_t valid_losses(const Region* r) { return r ? r->losses.load(std::memory_order_acquire) : 0; }
 bool page_valid(const Region* r, uint64_t page) { return r && page < r->npages && test(r->valid.get(), page); }
 bool any_valid(const Region* r, uint64_t first, uint64_t count) {
     if (!r || !count || first >= r->npages) return false;
@@ -728,7 +734,10 @@ bool page_banned(const Region* r, uint64_t page) { return !r || page >= r->npage
 void invalidate(Region* r, uint64_t first, uint64_t count) {
     if (!r || first >= r->npages) return;
     count = std::min(count, r->npages - first);
-    if (count) set_bits(r->valid.get(), first, count, false);
+    if (count) {
+        set_bits(r->valid.get(), first, count, false);
+        r->lost();
+    }
 }
 
 void set_guard_handler(GuardHandler fn) { g_guard_fn.store(fn, std::memory_order_release); }
@@ -841,6 +850,7 @@ void capture_poll(Region* r, std::vector<uint64_t>& out) {
             const uint64_t b = bit(pg);
             r->prot[pg >> 6].fetch_and(~b, std::memory_order_acq_rel);
             r->valid[pg >> 6].fetch_and(~b, std::memory_order_acq_rel);
+            r->lost();
             r->written[pg >> 6].fetch_or(b, std::memory_order_acq_rel);
         }
     });
@@ -852,6 +862,7 @@ void release_written(Region* r, uint64_t pg) {
     const uint64_t b = bit(pg);
     r->prot[pg >> 6].fetch_and(~b, std::memory_order_acq_rel);
     r->valid[pg >> 6].fetch_and(~b, std::memory_order_acq_rel);
+    r->lost();
     r->written[pg >> 6].fetch_or(b, std::memory_order_acq_rel);
 }
 
@@ -956,6 +967,7 @@ void forget(uint64_t addr, uint64_t size, bool ban) {
         for (uint64_t q = first; q < first + count; ++q)           // armed pages go back to read-write (the caller may then set its own)
             if (test(r->prot.get(), q)) release_page(r, q);
         set_bits(r->valid.get(), first, count, false);
+        r->lost();
         set_bits(r->written.get(), first, count, true);
     });
 }

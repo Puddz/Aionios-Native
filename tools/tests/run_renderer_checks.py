@@ -38,6 +38,7 @@ def main() -> None:
         rewrite = build("test_spirv_nan")
         run(rewrite)
         run(build("test_mirror_ranges"))
+        run(build("test_range_memo"))
         run(build("test_touch"))
         run(build("test_prompts", "-I", volk, "-I", vendor / "runtime/include"))
         run(build("test_counter_scan", "-I", volk, "-I", nvn / "third_party", "-I", vendor / "runtime/include"))
