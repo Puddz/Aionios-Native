@@ -344,6 +344,60 @@ NXTEST(only_if_needed_and_force) {
     app.shutdown();
 }
 
+// The preparation is made again when a setting that changes shaders changed, when a build changes the shaders' code (the state file's hash is
+// another one), and when a run was not finished. A new build with the same shaders only has its stamp noted.
+NXTEST(repeats_when_shaders_change) {
+    if (!real_data_available()) { nxtest::skip("work/shader_cache not found"); return; }
+    std::vector<Prog> progs;
+    REQUIRE(real_programs(&progs));
+    TempDir td;
+    PrepareConfig cfg(td.path);
+    const fs::path file = td.path / "programs.bin", state = td.path / "prepare.state";
+    REQUIRE(write_programs(file, progs));
+    App app;
+    REQUIRE(start(app));
+    if (!gpu::gpl_active()) {
+        app.shutdown();
+        nxtest::skip("pipeline libraries not supported on this GPU");
+        return;
+    }
+    auto run = [&](const char* build) {
+        nxrt::nvn::ShaderPrepareOptions o;
+        o.programs_file = file.string();
+        o.threads = 2;
+        o.only_if_needed = true;
+        o.build = build;
+        nxrt::nvn::ShaderPrepareResult r;
+        CHECK(nxrt::nvn::prepare_shaders(o, &r));
+        std::printf("    build %s: already_ready %d, parts %llu, \"%s\"\n", build, r.already_ready ? 1 : 0, static_cast<unsigned long long>(r.parts), r.reason.c_str());
+        return r;
+    };
+    auto change = [&](const std::string& from, const std::string& to) {
+        std::string t = read_text(state);
+        const size_t at = t.find(from);
+        REQUIRE(at != std::string::npos);
+        t.replace(at, from.size(), to);
+        std::ofstream(state, std::ios::binary | std::ios::trunc) << t;
+    };
+    CHECK_EQ(run("a").reason, std::string("not done yet"));
+    CHECK(run("a").already_ready);
+    CHECK(run("b").already_ready);                                       // same shaders
+    CHECK(read_text(state).find("build: b") != std::string::npos);
+    change("code: ", "code: 0");                                         // as if another build had made it
+    CHECK(run("b").already_ready);                                       // not looked at again within a build
+    change("code: ", "code: 0");
+    CHECK_EQ(run("c").reason, std::string("this version changes shaders"));
+    const std::string was = nxrt::config_get_str("nvn", "gather_weights_real_size", "");
+    nxrt::config_set("nvn", "gather_weights_real_size", "0123456789abcdef");
+    CHECK_EQ(run("c").reason, std::string("this version changes shaders"));
+    nxrt::config_set("nvn", "gather_weights_real_size", was.c_str());
+    CHECK(!run("c").already_ready);
+    change("complete: 1", "complete: 0");
+    CHECK_EQ(run("c").reason, std::string("not done yet"));
+    CHECK(run("c").already_ready);
+    app.shutdown();
+}
+
 // A list with the wrong magic and a list that is not there both fail with a reason.
 NXTEST(bad_program_files) {
     if (!real_data_available()) { nxtest::skip("work/shader_cache not found"); return; }

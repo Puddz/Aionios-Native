@@ -842,3 +842,8 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   Regenerated runtime/docs/CONFIG.md.
 - 2026-12-23: runtime/src/gfx/vk_device.cpp names the graphics card, its memory and its driver on the console, and the driver in the log line it
   already had: a player's report often is a copy of the console.
+- 2026-12-23: the shader preparation is made again when it no longer fits (runtime/src/gfx/nvn/nvn_gpl.cpp, `build` and `reason` in
+  runtime/include/nxrt/nvn_backend.h). prepare.state had named the graphics card, its driver and the number of programs only; it now also holds
+  the settings that change shaders and a hash over the final code of a sample of them (`prepare_options`, `prepare_code`), and at each check
+  `driver_has_shaders` makes a few parts without the pipeline cache file, which shows whether the driver's own cache was emptied. New test in
+  runtime/tests/gfx/test_nvn_prepare.cpp.

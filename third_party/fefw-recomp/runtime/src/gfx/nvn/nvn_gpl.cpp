@@ -1092,9 +1092,15 @@ std::string hex16(uint64_t h) {
 }
 }  // namespace
 
-// The state file next to the program list: which GPU and driver the preparation ran on and whether it finished. The key changes with the
-// GPU, the driver version, the pipeline cache UUID (a driver update changes it) and the version of the part scheme in this file.
-constexpr int kPrepareScheme = 2;
+// The state file next to the program list: what the preparation was made for and whether it finished.
+//   key      the GPU, the driver version, the pipeline cache UUID (a driver update changes it) and the version of the part scheme in this file
+//   options  the settings that change the shaders' code
+//   code     a hash over the final code of a sample of the shaders: a release that changes shaders on their way to the driver changes it
+//   build    the build the code was last compared with, so it is compared once per release and not at every start
+//   redone   1: the last run was made because the driver had lost its shaders (see driver_has_shaders)
+constexpr int kPrepareScheme = 3;             // 3: up to 2 the title's shader options were not set yet, so thousands of parts were not the game's
+struct PrepareState { std::string key, options, code, build; bool complete = false, redone = false; };
+
 std::string prepare_key(uint64_t programs) {
     const VkPhysicalDeviceProperties& p = device().properties();
     char uuid[40];
@@ -1105,25 +1111,121 @@ std::string prepare_key(uint64_t programs) {
     return b;
 }
 
-bool prepare_state_ready(const std::string& path, const std::string& key) {
-    std::ifstream f(path);
-    if (!f) return false;
-    std::string l;
-    bool key_ok = false, done = false;
-    while (std::getline(f, l)) {
-        while (!l.empty() && l.back() == '\r') l.pop_back();
-        if (l == "key: " + key) key_ok = true;
-        if (l == "complete: 1") done = true;
-    }
-    return key_ok && done;
+std::string prepare_options() {
+    std::string s;
+    for (const char* k : {"dither_per_pixel", "fragcoord_pixel_centre", "gather_weights_real_size", "init_outputs", "fix_switch_fallthrough",
+                          "robust_ubo", "early_fragment_tests", "early_fragment_tests_fs"})
+        s += std::string(s.empty() ? "" : " ") + k + "=" + config_get_str("nvn", k, "");
+    return s;
 }
 
-void write_prepare_state(const std::string& path, const std::string& key, const PrepareResult& r) {
+PrepareState read_prepare_state(const std::string& path) {
+    PrepareState st;
+    std::ifstream f(path);
+    std::string l;
+    while (std::getline(f, l)) {
+        while (!l.empty() && l.back() == '\r') l.pop_back();
+        const size_t c = l.find(": ");
+        if (c == std::string::npos) continue;
+        const std::string name = l.substr(0, c), v = l.substr(c + 2);
+        if (name == "key") st.key = v;
+        else if (name == "options") st.options = v;
+        else if (name == "code") st.code = v;
+        else if (name == "build") st.build = v;
+        else if (name == "redone") st.redone = v == "1";
+        else if (name == "complete") st.complete = v == "1";
+    }
+    return st;
+}
+
+void write_prepare_state(const std::string& path, const PrepareState& st, const PrepareResult* r) {
     std::ofstream f(path, std::ios::trunc);
     if (!f) return;
     const char nl = 10;
-    f << "key: " << key << nl << "programs: " << r.programs << nl << "prepared: " << r.prepared << nl << "missing: " << r.missing_shaders << nl
-      << "failed: " << r.failed << nl << "seconds: " << r.seconds << nl << "complete: " << (r.cancelled ? 0 : 1) << nl;
+    f << "key: " << st.key << nl << "options: " << st.options << nl << "code: " << st.code << nl << "build: " << st.build << nl
+      << "redone: " << (st.redone ? 1 : 0) << nl;
+    if (r)
+        f << "programs: " << r->programs << nl << "prepared: " << r->prepared << nl << "missing: " << r->missing_shaders << nl
+          << "failed: " << r->failed << nl << "seconds: " << r->seconds << nl;
+    f << "complete: " << (st.complete ? 1 : 0) << nl;
+}
+
+// Drops what a look at a few programs loaded, as between two batches of the preparation.
+void drop_prepare_shaders(const std::vector<const ShaderInfo*>& used) {
+    module_cache_clear();
+    for (const ShaderInfo* si : used) shader_cache().release_stub_spirv(si);
+}
+
+// The hash of `code` above: 512 programs spread over the list, the words of both shaders as the driver gets them.
+std::string prepare_code(const std::vector<ProgHashes>& progs) {
+    constexpr size_t kSample = 512;
+    const size_t n = std::min(progs.size(), kSample);
+    std::vector<uint64_t> ids(n * 2, 0);
+    std::vector<const ShaderInfo*> used(n * 2, nullptr);
+    std::atomic<size_t> next{0};
+    auto work = [&] {
+        for (size_t i; (i = next.fetch_add(1)) < n;) {
+            const ProgHashes& ph = progs[i * progs.size() / n];
+            const uint64_t h[2] = {ph.vs, ph.fs};
+            for (size_t k = 0; k < 2; ++k) {
+                const ShaderInfo* s = shader_cache().load_stub(hex16(h[k]));
+                if (!s) continue;
+                used[2 * i + k] = s;
+                if (const VkShaderModule m = shader_module(s)) ids[2 * i + k] = module_content_id(m);
+            }
+        }
+    };
+    std::vector<std::thread> pool;
+    for (unsigned t = 1; t < std::clamp(std::thread::hardware_concurrency() / 2, 1u, 8u); ++t) pool.emplace_back(work);
+    work();
+    for (auto& t : pool) t.join();
+    std::erase(used, nullptr);
+    drop_prepare_shaders(used);
+    uint64_t h = 1469598103934665603ull;
+    for (uint64_t v : ids) h = (h ^ v) * 1099511628211ull;
+    return hex16(h);
+}
+
+// Whether the driver still has the prepared shaders in its own cache on disk. That cache can be emptied behind our back (a cleaner, the driver's
+// size limit). The pipeline cache file has them all then, but the driver takes each one in again as if it were new, 18 ms a part on an RTX 5070
+// Ti: over a minute of missing objects and slow frames while the game runs. A few fragment parts are made without the pipeline cache: the
+// driver has them in under a millisecond, or it compiles them.
+bool driver_has_shaders(const std::vector<ProgHashes>& progs) {
+    constexpr size_t kSample = 24;
+    constexpr double kSlowMs = 4.0;
+    const size_t n = std::min(progs.size(), kSample);
+    std::vector<const ShaderInfo*> used;
+    std::set<uint64_t> seen;
+    size_t made = 0, slow = 0;
+    double total = 0;
+    g_discard.store(true);
+    g_prepare_cache.store(false);
+    for (size_t i = 0; i < n; ++i) {
+        const ProgHashes& ph = progs[(2 * i + 1) * progs.size() / (2 * n)];
+        if (!seen.insert(ph.fs).second) continue;
+        const ShaderInfo* vs = shader_cache().load_stub(hex16(ph.vs));
+        const ShaderInfo* fs = shader_cache().load_stub(hex16(ph.fs));
+        const ShaderInfo* gs = ph.gs ? shader_cache().load_stub(hex16(ph.gs)) : nullptr;
+        for (const ShaderInfo* s : {vs, fs, gs})
+            if (s) used.push_back(s);
+        if (!vs || !fs || (ph.gs && !gs)) continue;
+        const ShaderInfo* st6[6] = {vs, fs, gs, nullptr, nullptr, nullptr};
+        const ProgLayout* pl = prog_layout(st6);
+        const VkShaderModule m = pl ? shader_module(fs) : VK_NULL_HANDLE;
+        if (!m) continue;
+        const auto t0 = Clock::now();
+        const VkPipeline p = build_fs(m, *pl);
+        const double ms = ms_since(t0);
+        if (!p) continue;
+        vkDestroyPipeline(vkdev(), p, nullptr);
+        ++made;
+        total += ms;
+        if (ms > kSlowMs) ++slow;
+    }
+    g_discard.store(false);
+    drop_prepare_shaders(used);
+    NXLOG_I(kTag, "shader preparation: %zu of %zu sampled parts were not ready in the driver (%.1f ms in all)", slow, made, total);
+    return slow * 2 <= made;
 }
 
 bool gpl_prepare(const PrepareOptions& o, PrepareResult* res) {
@@ -1138,11 +1240,37 @@ bool gpl_prepare(const PrepareOptions& o, PrepareResult* res) {
     if (!read_programs_file(file, &progs, &r.error)) return false;
     r.programs = progs.size();
     const std::string state_path = (std::filesystem::path(file).parent_path() / "prepare.state").string();
-    const std::string key = prepare_key(r.programs);
-    if (o.only_if_needed && !o.force && prepare_state_ready(state_path, key)) {
-        r.already_ready = true;
-        return true;
+    const PrepareState old = read_prepare_state(state_path);
+    PrepareState now;
+    now.key = prepare_key(r.programs);
+    now.options = prepare_options();
+    now.build = o.build;
+    const bool same = old.complete && old.key == now.key && old.options == now.options;
+    now.code = same && !o.build.empty() && old.build == o.build ? old.code : prepare_code(progs);
+    if (o.force) {
+        r.reason = "asked for";
+    } else if (!old.complete) {
+        r.reason = "not done yet";
+    } else if (old.key != now.key && old.key.substr(0, old.key.find(' ')) == now.key.substr(0, now.key.find(' '))) {      // the scheme is ours
+        r.reason = "the graphics card, its driver or the list of shaders changed";
+    } else if (!same || old.code != now.code) {
+        r.reason = "this version changes shaders";
+    } else if (o.only_if_needed) {
+        // A driver that keeps no shaders on disk would look emptied at every start: one repeat, and if that did not help, no more.
+        const bool has = driver_has_shaders(progs);
+        if (has || old.redone) {
+            if (!has) NXLOG_I(kTag, "shader preparation: the driver did not keep the shaders of the last one either, not repeated");
+            now.complete = true;
+            now.redone = !has;
+            if (old.build != now.build || old.redone != now.redone) write_prepare_state(state_path, now, nullptr);
+            r.already_ready = true;
+            return true;
+        }
+        now.redone = true;
+        r.reason = "the graphics driver lost its prepared shaders";
     }
+    if (!r.reason.empty()) NXLOG_I(kTag, "shader preparation: %s", r.reason.c_str());
+    write_prepare_state(state_path, now, nullptr);       // not complete: a run that is ended in the middle is made again
     // fragment shader first: programs that share one are made together, so the part of a shared fragment shader is made once per batch
     std::sort(progs.begin(), progs.end(), [](const ProgHashes& a, const ProgHashes& b) {
         return a.fs != b.fs ? a.fs < b.fs : a.vs != b.vs ? a.vs < b.vs : a.gs < b.gs;
@@ -1235,8 +1363,8 @@ bool gpl_prepare(const PrepareOptions& o, PrepareResult* res) {
     r.prepared = prepared.load(); r.missing_shaders = missing.load(); r.failed = failed.load(); r.parts = parts.load();
     r.cancelled = cancel.load();
     r.seconds = ms_since(t0) / 1000.0;
-    if (!r.cancelled && r.failed == 0) write_prepare_state(state_path, key, r);
-    else if (r.cancelled) write_prepare_state(state_path, key, r);
+    now.complete = !r.cancelled && r.failed == 0;
+    write_prepare_state(state_path, now, &r);
     return true;
 }
 

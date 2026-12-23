@@ -1083,6 +1083,7 @@ static bool run_shader_prepare(bool interactive, bool force, const std::string& 
     o.programs_file = programs_file;
     o.only_if_needed = !force;
     o.force = force;
+    o.build = XC2_BUILD_STAMP;
 
     std::atomic<uint64_t> done{0}, total{0};
     std::atomic<bool> stop{false}, finished{false};
@@ -1279,6 +1280,24 @@ int main(int argc, char **argv) {
         if (!nxrt::config_has("nvn", "pool_import_granule_mb")) nxrt::config_set("nvn", "pool_import_granule_mb", "128");
         if (!nxrt::config_has("nvn", "mirror_gfx_storage_writeback")) nxrt::config_set("nvn", "mirror_gfx_storage_writeback", "0");
     }
+
+    // The three settings that change the code of shaders come before the shader preparation, which compiles that code (--prepare-shaders below, and
+    // the check at each start). Up to v0.1.104 they were set after it: it prepared about 2,600 shaders in a form the game does not use.
+    // [nvn] fragcoord_pixel_centre: the ambient occlusion shader (quarter size, c43c0661) and the pass that filters its result over time
+    // (a115b587) gather depth texels and weigh them themselves in console pixels. At the 3x scale of a 4K resolution those weights cycled
+    // every three pixels against the scaled texels and drew fine vertical lines on rock and creatures (GitHub issue #3); 2x (1440p)
+    // happened to line up. Their pixel position is now the console's pixel centre. With the first alone a faint grid was left.
+    if (!nxrt::config_has("nvn", "fragcoord_pixel_centre"))
+        nxrt::config_set("nvn", "fragcoord_pixel_centre", "c43c06613749c77f,a115b587bd1cd043");
+    // [nvn] gather_weights_real_size: the ambient occlusion shader blends four depth texels by hand with weights made from the console's
+    // texture size. At a pixel centre they pick one texel; in a texture scaled by 1.74 (4K, render quality balanced) or 1.35 that texel
+    // lies a varying part of a texel off the wanted point, and on distant ground seen at a flat angle the shader took the difference for
+    // occlusion along whole rows: dark bands across the grass (GitHub issue #8). The weights now come from the texture's real size.
+    if (!nxrt::config_has("nvn", "gather_weights_real_size")) nxrt::config_set("nvn", "gather_weights_real_size", "c43c06613749c77f");
+    // [nvn] dither_per_pixel: scenery changes its detail model by discarding pixels through a 4 x 8 dot pattern laid out for the console's
+    // 1280x720 picture. At a higher render scale each dot covered several pixels: clumps of holes in a rock or a bush while it changed, and
+    // the ambient occlusion and the shadows after it turned dark for that time (GitHub issue #18). One dot is one pixel again.
+    if (!nxrt::config_has("nvn", "dither_per_pixel")) nxrt::config_set("nvn", "dither_per_pixel", "true");
 
     // Load play settings BEFORE creating the window, Vulkan device/renderer and NVN back end (nxrt/play.h start-up order),
     // so controls.ini's HDR, low latency, keep_aspect, ASTC quality and windowed size all take effect at boot.
@@ -1583,21 +1602,6 @@ int main(int argc, char **argv) {
     // them 64 KiB to 1 MiB: with the runtime's 1024 they were copied into upload memory on the render thread (8 to 9 slow frames a minute
     // from it, 1% low 119-121); with 64, 0 or 1 such frames, 1% low 127-129 (two alternated pairs). The same bytes are uploaded.
     if (!nxrt::config_has("nvn", "tex_prep_stage_kb")) nxrt::config_set("nvn", "tex_prep_stage_kb", "64");
-    // [nvn] fragcoord_pixel_centre: the ambient occlusion shader (quarter size, c43c0661) and the pass that filters its result over time
-    // (a115b587) gather depth texels and weigh them themselves in console pixels. At the 3x scale of a 4K resolution those weights cycled
-    // every three pixels against the scaled texels and drew fine vertical lines on rock and creatures (GitHub issue #3); 2x (1440p)
-    // happened to line up. Their pixel position is now the console's pixel centre. With the first alone a faint grid was left.
-    if (!nxrt::config_has("nvn", "fragcoord_pixel_centre"))
-        nxrt::config_set("nvn", "fragcoord_pixel_centre", "c43c06613749c77f,a115b587bd1cd043");
-    // [nvn] gather_weights_real_size: the ambient occlusion shader blends four depth texels by hand with weights made from the console's
-    // texture size. At a pixel centre they pick one texel; in a texture scaled by 1.74 (4K, render quality balanced) or 1.35 that texel
-    // lies a varying part of a texel off the wanted point, and on distant ground seen at a flat angle the shader took the difference for
-    // occlusion along whole rows: dark bands across the grass (GitHub issue #8). The weights now come from the texture's real size.
-    if (!nxrt::config_has("nvn", "gather_weights_real_size")) nxrt::config_set("nvn", "gather_weights_real_size", "c43c06613749c77f");
-    // [nvn] dither_per_pixel: scenery changes its detail model by discarding pixels through a 4 x 8 dot pattern laid out for the console's
-    // 1280x720 picture. At a higher render scale each dot covered several pixels: clumps of holes in a rock or a bush while it changed, and
-    // the ambient occlusion and the shadows after it turned dark for that time (GitHub issue #18). One dot is one pixel again.
-    if (!nxrt::config_has("nvn", "dither_per_pixel")) nxrt::config_set("nvn", "dither_per_pixel", "true");
     // [nvn] console_size_targets: the motion blur marks which 20 by 20 pixel tiles of the screen move (tile maximum 48f3873e, tile mask
     // 941e7a50, 64x36), then two draws make one rectangle per tile whose size is the mask read at the tile's centre. In a scaled mask that
     // point lies between texels, the two draws covered different areas and the half-size picture showed through as pale bars and corners

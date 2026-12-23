@@ -98,8 +98,9 @@ bool memory_pool_info(const void* guest_pool, uint64_t* size, int* flags);
 // Needs the back end installed (any mode; `register_entry_points = false` is enough) and an open shader cache.
 struct ShaderPrepareOptions {
     std::string programs_file;                                    // empty: programs.bin next to the shader cache folder
-    bool only_if_needed = false;                                  // do nothing when the state file says this GPU and driver were prepared already
+    bool only_if_needed = false;                                  // do nothing when the state file says this GPU and driver were prepared with these shaders, and the driver still has them
     bool force = false;                                           // ignore the state file
+    std::string build;                                            // the caller's build stamp: the shader changes of a build are compared once, then its stamp is trusted (empty: compared every time)
     int threads = 0;                                              // 0: all hardware threads but two
     std::function<bool(uint64_t done, uint64_t total)> progress;  // called often; returning false cancels
 };
@@ -113,6 +114,7 @@ struct ShaderPrepareResult {
     double seconds = 0;
     bool cancelled = false;
     bool already_ready = false;     // only_if_needed and nothing to do
+    std::string reason;             // why it ran: "first time", "the graphics card or driver changed", ...
     std::string error;              // why nothing could be done
 };
 bool prepare_shaders(const ShaderPrepareOptions& o, ShaderPrepareResult* r);

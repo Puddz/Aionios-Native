@@ -101,6 +101,10 @@ the port let it read half-written measurements; every change of size cost a fram
 the limit above 60 fps, the scene now keeps the size you chose, so the frame rate can be lower than before: a lower render
 quality gives it back.
 
+**Black or missing objects for the first minute, then slow frames, then normal.** The graphics driver had lost the shaders
+prepared for it, or an update changed them. Since v0.1.105 the setup and each start in a window notice both and prepare them
+again; the log line `shader preparation:` says why. `Aionios.exe --prepare` does the same check by hand.
+
 **Stutters, not a low average.** The first minutes in a new area can stutter while the game meets shaders it builds
 at run time. They are dumped and translated in the background while it runs (`xc3_setup.py play` sets
 `[nvn] translate_cmd`; the log says `translation in play` and `program linked in play`), and once more when it exits;
