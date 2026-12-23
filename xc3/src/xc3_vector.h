@@ -37,7 +37,7 @@ static NX_INLINE void xc3_unary(V128* dst, const V128* src, int op, int dbl, int
 // The two visibility tests rebuild six planes on the guest stack for
 // every node. The fourth lane of each normal is read before it is written.
 // Match those six words as well as the five input triples, bit for bit.
-static NX_INLINE void xc3_planes(Ctx* c, void (*build)(Ctx*)) {
+static NX_INLINE void xc3_planes(Ctx* c, void (*build)(Ctx *__restrict)) {
     struct Entry {
         uint32_t key[21];
         uint32_t planes[6][5];

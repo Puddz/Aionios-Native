@@ -221,8 +221,18 @@ static inline int fp_snan64b(uint64_t b) { return fp_nan64b(b) && !(b & FP_QBIT6
 static inline int fp_inf64b(uint64_t b) { return (b & 0x7fffffffffffffffull) == 0x7ff0000000000000ull; }
 static inline int fp_zero64b(uint64_t b) { return (b & 0x7fffffffffffffffull) == 0; }
 
+/* The slow paths below stay out of line and are told apart from ordinary calls: they read and write no memory, so the code around them
+ * may keep guest registers in host registers across every arithmetic instruction. */
+#if defined(__GNUC__) || defined(__clang__)
+#define FP_COLD static __attribute__((noinline, cold, const, unused))
+#define FP_NUM(r) __builtin_expect((r) == (r), 1)
+#else
+#define FP_COLD static inline
+#define FP_NUM(r) ((r) == (r))
+#endif
+
 /* The NaN result for n operands (ARM order; unused operands are ignored). */
-static inline float fp_nan_result32(int n, float x0, float x1, float x2) {
+FP_COLD float fp_nan_result32(int n, float x0, float x1, float x2) {
     uint32_t op[3] = { fp_bits32(x0), fp_bits32(x1), fp_bits32(x2) };
     uint32_t res = 0x7fc00000u;
     int i, found = 0;
@@ -230,7 +240,7 @@ static inline float fp_nan_result32(int n, float x0, float x1, float x2) {
     for (i = 0; i < n && !found; i++) if (fp_nan32b(op[i])) { res = op[i]; found = 1; }
     return fp_from_bits32(res);
 }
-static inline double fp_nan_result64(int n, double x0, double x1, double x2) {
+FP_COLD double fp_nan_result64(int n, double x0, double x1, double x2) {
     uint64_t op[3] = { fp_bits64(x0), fp_bits64(x1), fp_bits64(x2) };
     uint64_t res = 0x7ff8000000000000ull;
     int i, found = 0;
@@ -239,42 +249,40 @@ static inline double fp_nan_result64(int n, double x0, double x1, double x2) {
     return fp_from_bits64(res);
 }
 
-static inline float fp_add32(float a, float b) { float r = a + b; return r == r ? r : fp_nan_result32(2, a, b, 0); }
-static inline float fp_sub32(float a, float b) { float r = a - b; return r == r ? r : fp_nan_result32(2, a, b, 0); }
-static inline float fp_mul32(float a, float b) { float r = a * b; return r == r ? r : fp_nan_result32(2, a, b, 0); }
-static inline float fp_div32(float a, float b) { float r = a / b; return r == r ? r : fp_nan_result32(2, a, b, 0); }
-static inline float fp_sqrt32(float a) { float r = sqrtf(a); return r == r ? r : fp_nan_result32(1, a, 0, 0); }
+static inline float fp_add32(float a, float b) { float r = a + b; return FP_NUM(r) ? r : fp_nan_result32(2, a, b, 0); }
+static inline float fp_sub32(float a, float b) { float r = a - b; return FP_NUM(r) ? r : fp_nan_result32(2, a, b, 0); }
+static inline float fp_mul32(float a, float b) { float r = a * b; return FP_NUM(r) ? r : fp_nan_result32(2, a, b, 0); }
+static inline float fp_div32(float a, float b) { float r = a / b; return FP_NUM(r) ? r : fp_nan_result32(2, a, b, 0); }
+static inline float fp_sqrt32(float a) { float r = sqrtf(a); return FP_NUM(r) ? r : fp_nan_result32(1, a, 0, 0); }
 static inline float fp_neg32(float a) { return fp_from_bits32(fp_bits32(a) ^ 0x80000000u); }
 static inline float fp_abs32(float a) { return fp_from_bits32(fp_bits32(a) & 0x7fffffffu); }
 
-static inline double fp_add64(double a, double b) { double r = a + b; return r == r ? r : fp_nan_result64(2, a, b, 0); }
-static inline double fp_sub64(double a, double b) { double r = a - b; return r == r ? r : fp_nan_result64(2, a, b, 0); }
-static inline double fp_mul64(double a, double b) { double r = a * b; return r == r ? r : fp_nan_result64(2, a, b, 0); }
-static inline double fp_div64(double a, double b) { double r = a / b; return r == r ? r : fp_nan_result64(2, a, b, 0); }
-static inline double fp_sqrt64(double a) { double r = sqrt(a); return r == r ? r : fp_nan_result64(1, a, 0, 0); }
+static inline double fp_add64(double a, double b) { double r = a + b; return FP_NUM(r) ? r : fp_nan_result64(2, a, b, 0); }
+static inline double fp_sub64(double a, double b) { double r = a - b; return FP_NUM(r) ? r : fp_nan_result64(2, a, b, 0); }
+static inline double fp_mul64(double a, double b) { double r = a * b; return FP_NUM(r) ? r : fp_nan_result64(2, a, b, 0); }
+static inline double fp_div64(double a, double b) { double r = a / b; return FP_NUM(r) ? r : fp_nan_result64(2, a, b, 0); }
+static inline double fp_sqrt64(double a) { double r = sqrt(a); return FP_NUM(r) ? r : fp_nan_result64(1, a, 0, 0); }
 static inline double fp_neg64(double a) { return fp_from_bits64(fp_bits64(a) ^ 0x8000000000000000ull); }
 static inline double fp_abs64(double a) { return fp_from_bits64(fp_bits64(a) & 0x7fffffffffffffffull); }
 
 /* Fused n * m + a. NaN order is addend, n, m (measured on Unicorn, not the order of the operands in the encoding). A quiet
  * NaN addend with an invalid product (inf * 0) gives the default NaN, not the addend. */
-static inline float fp_fma32(float n, float m, float a) {
-    float r = fmaf(n, m, a);
-    if (r == r) return r;
+FP_COLD float fp_fma_nan32(float n, float m, float a) {
     uint32_t bn = fp_bits32(n), bm = fp_bits32(m), ba = fp_bits32(a);
     if (fp_nan32b(ba) && !fp_snan32b(ba) &&
         ((fp_inf32b(bn) && fp_zero32b(bm)) || (fp_zero32b(bn) && fp_inf32b(bm))))
         return fp_from_bits32(0x7fc00000u);
     return fp_nan_result32(3, a, n, m);       /* the addend has the first place (Unicorn, probed), then n, then m */
 }
-static inline double fp_fma64(double n, double m, double a) {
-    double r = fma(n, m, a);
-    if (r == r) return r;
+static inline float fp_fma32(float n, float m, float a) { float r = fmaf(n, m, a); return FP_NUM(r) ? r : fp_fma_nan32(n, m, a); }
+FP_COLD double fp_fma_nan64(double n, double m, double a) {
     uint64_t bn = fp_bits64(n), bm = fp_bits64(m), ba = fp_bits64(a);
     if (fp_nan64b(ba) && !fp_snan64b(ba) &&
         ((fp_inf64b(bn) && fp_zero64b(bm)) || (fp_zero64b(bn) && fp_inf64b(bm))))
         return fp_from_bits64(0x7ff8000000000000ull);
     return fp_nan_result64(3, a, n, m);
 }
+static inline double fp_fma64(double n, double m, double a) { double r = fma(n, m, a); return FP_NUM(r) ? r : fp_fma_nan64(n, m, a); }
 
 /* FPRecipStepFused (FRECPS) and FPRecipSqrtStepFused (FRSQRTS): the inf * 0 cases are fixed values, else a fused step. */
 static inline float fp_recps32(float a, float b) {

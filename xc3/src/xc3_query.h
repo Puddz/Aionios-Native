@@ -5,13 +5,7 @@
 // Match the main-module lookup in runtime/src/core/dispatch.cpp. Keep the
 // indirect branch at each call site so recursive visits and leaf callbacks
 // no longer compete for one branch predictor entry in the runtime DLL.
-extern "C" {
-__declspec(dllimport) extern uint32_t* nx_fn_flat;
-__declspec(dllimport) extern uint64_t nx_fn_flat_n;
-__declspec(dllimport) extern uintptr_t nx_fn_flat_host;
-}
-
-extern "C" void f_7101117de0(Ctx*);
+extern "C" void f_7101117de0(Ctx *__restrict);
 
 // The recursive walker tests a segment against each node's bounding box.
 // Its predicate is a leaf with no stores. Only the boolean return is live
@@ -80,10 +74,10 @@ static NX_INLINE bool xc3_outside(Xc3Point a, Xc3Point b, Xc3Point c, Xc3Point p
     return xc3_far_edge(a, b, p) && xc3_far_edge(b, c, p) && xc3_far_edge(c, a, p);
 }
 
-extern "C" void f_7101114dc0(Ctx*);
-extern "C" void f_7101116a90(Ctx*);
+extern "C" void f_7101114dc0(Ctx *__restrict);
+extern "C" void f_7101116a90(Ctx *__restrict);
 
-using Xc3Target = void (*)(Ctx*);
+using Xc3Target = void (*)(Ctx *__restrict);
 static NX_INLINE Xc3Target xc3_target(uint64_t address) {
     const uint64_t slot = __builtin_rotateright64(address - 0x7100000000ULL, 2);
     if (slot >= __atomic_load_n(&nx_fn_flat_n, __ATOMIC_ACQUIRE)) return nullptr;
@@ -156,4 +150,5 @@ static NX_INLINE void xc3_query_call(Ctx* c, uint64_t address) {
     (call_indirect)(c, address);
 }
 
+#undef call_indirect
 #define call_indirect(c, address) xc3_query_call(c, address)

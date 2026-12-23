@@ -58,7 +58,7 @@ ZIG_SHA256 = "b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e"
 ZIG_SIZE = 100343666
 ZIG_CPU = {"fma": "x86_64+cx16+fma", "compat": "x86_64+cx16+sse4_2+popcnt"}
 ZIG_FLAGS = ["-std=c++20", "-O1", "-w", "-fno-exceptions", "-fno-rtti", "-fno-strict-aliasing", "-ffp-contract=off",
-             "-fno-math-errno", "-fno-threadsafe-statics", "-DNX_INLINE_INDIRECT"]
+             "-fno-math-errno", "-fno-threadsafe-statics", "-fomit-frame-pointer", "-g0", "-DNX_INLINE_INDIRECT"]
 
 # What the retail 3.0.0 build needs from the runtime. One list: play writes it into the game's environment, and the
 # developer's tools/run/play.ps1 reads it with `emit-env`, so a dev run and a player's run cannot drift apart.

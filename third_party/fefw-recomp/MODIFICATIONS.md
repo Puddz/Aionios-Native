@@ -790,3 +790,8 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   corners in reach of the mouse the nearer one is taken now, and `ui_tilted_shown` in runtime/include/nxrt/gfx_tuning.h (the battle palette's
   own size and place apply only while it is on the screen). Text of a card in play/play_ui.cpp. New tests in
   runtime/tests/gfx/test_hud_parts.cpp and test_gfx_overlay.cpp. Regenerated runtime/docs/CONFIG.md.
+- 2026-12-23: faster code for the lifted game. In recomp/include/nxrecomp: the slow paths of the vector and scalar arithmetic take and return
+  their registers by value and are marked as touching no memory (neon.h `NX_SLOW_VALUE`, fpexact.h `FP_COLD`, `FP_NUM`), a scalar result is
+  one store (ctx.h `vlow32f`, `vlow64f`, `vlow32`, `vlow64`), register loads and stores of 4, 8 and 16 bytes go through one host register (`rdv`,
+  `wrv`), and in lifted code no function keeps the context pointer (`NX_KEEP`, and `__restrict` at the end of cxx.h). cxx.h reads the
+  runtime's function table through its import (`NX_FROM_RUNTIME`). Same results: tools/tests/test_lifted_vectors.cpp of the port.

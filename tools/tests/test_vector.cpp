@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Compile as C++20 with xc3/src and third_party/nxrecomp/recomp/include on the include path.
+// Compile as C++20 with xc3/src and third_party/fefw-recomp/recomp/include on the include path.
 #include "xc3_vector.h"
 #undef v_f1v
 #include <cstdio>

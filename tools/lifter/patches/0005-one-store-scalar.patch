@@ -1,0 +1,93 @@
+diff --git a/recomp/nxrecomp/lift/a64.py b/recomp/nxrecomp/lift/a64.py
+index 3181d76..ee57e24 100644
+--- a/recomp/nxrecomp/lift/a64.py
++++ b/recomp/nxrecomp/lift/a64.py
+@@ -568,6 +568,12 @@ class Fn:
+         raise Unimpl('dpreg%d' % g)
+ 
+     # ---- scalar floating point (advanced SIMD is handled only where needed)
++    @staticmethod
++    def low(rd, ty, t='t'):
++        """Element 0 of a register gets `t` (float, or double with ty) and the rest is cleared, as one store: written as two, a later
++        read of the whole register has to wait for both."""
++        return 'vlow%df(&c->v[%d], %s);' % (64 if ty else 32, rd, t)
++
+     def fpsimd(self, w, pc):
+         rd, rn, rm = bits(w, 4, 0), bits(w, 9, 5), bits(w, 20, 16)
+         if bits(w, 30, 24) == 0x1e and bits(w, 21, 21) == 0:     # fixed-point <-> fp: the value is scaled by 2^fbits
+@@ -580,7 +586,7 @@ class Fn:
+                 src = R(rn, sf)
+                 if opcode == 2:
+                     src = '(%s)%s' % ('int64_t' if sf else 'int32_t', src)
+-                return '{ %s t = (%s)%s * (%s)%s; vzero(&c->v[%d]); c->v[%d].%s = t; }' % (ft, ft, src, ft, repr(2.0 ** -fbits), rd, rd, f)
++                return '{ %s t = (%s)%s * (%s)%s; %s }' % (ft, ft, src, ft, repr(2.0 ** -fbits), self.low(rd, ty))
+             if rmode == 3 and opcode in (0, 1):              # FCVTZS / FCVTZU
+                 return SET(rd, sf, 'f2%s%d(trunc((double)c->v[%d].%s * %s))' % ('u' if opcode else 's', 64 if sf else 32, rn, f, repr(2.0 ** fbits)))
+             raise Unimpl('fcvt')
+@@ -600,11 +606,11 @@ class Fn:
+                     src = R(rn, sf)
+                     if opcode == 2:
+                         src = '(%s)%s' % ('int64_t' if sf else 'int32_t', src)
+-                    return '{ %s t = (%s)%s; vzero(&c->v[%d]); c->v[%d].%s = t; }' % (ft, ft, src, rd, rd, f)
++                    return '{ %s t = (%s)%s; %s }' % (ft, ft, src, self.low(rd, ty))
+                 if rmode == 0 and opcode == 6:
+                     return SET(rd, sf, 'c->v[%d].%s' % (rn, 'd[0]' if sf else 'w[0]'))
+                 if rmode == 0 and opcode == 7:
+-                    return '{ uint64_t t = %s; vzero(&c->v[%d]); c->v[%d].%s = t; }' % (R(rn, sf), rd, rd, 'd[0]' if sf else 'w[0]')
++                    return 'vlow%d(&c->v[%d], %s);' % (64 if sf else 32, rd, R(rn, sf))
+                 rnd = {(3, 0): 'trunc', (3, 1): 'trunc', (0, 0): 'rint', (0, 1): 'rint', (1, 0): 'ceil', (1, 1): 'ceil',
+                        (2, 0): 'floor', (2, 1): 'floor', (0, 4): 'round', (0, 5): 'round'}.get((rmode, opcode))
+                 if rnd is None:
+@@ -618,7 +624,7 @@ class Fn:
+                     return '{ uint16_t t = %s(c->v[%d].%s); vzero(&c->v[%d]); c->v[%d].h[0] = t; }' % ('f64_to_half' if ty else 'f32_to_half', rn, 'df[0]' if ty else 'f[0]', rd, rd)
+                 if ty == 3 and op in (4, 5):
+                     tf, tt, fn = ('df[0]', 'double', 'half_to_f64') if op == 5 else ('f[0]', 'float', 'half_to_f32')
+-                    return '{ %s t = %s(c->v[%d].h[0]); vzero(&c->v[%d]); c->v[%d].%s = t; }' % (tt, fn, rn, rd, rd, tf)
++                    return '{ %s t = %s(c->v[%d].h[0]); %s }' % (tt, fn, rn, self.low(rd, op == 5))
+             if bits(w, 31, 24) != 0x1e or ty > 1:
+                 raise Unimpl('fp16')
+             f = 'df[0]' if ty else 'f[0]'
+@@ -627,14 +633,14 @@ class Fn:
+ 
+             nbits = 64 if ty else 32                 # the arithmetic is exact in fpexact.h (fp_<op><bits>); setf adds no NaN fix
+             def setf(expr):
+-                return '{ %s t = %s; vzero(&c->v[%d]); c->v[%d].%s = t; }' % (ft, expr, rd, rd, f)
++                return '{ %s t = %s; %s }' % (ft, expr, self.low(rd, ty))
+             a, b = 'c->v[%d].%s' % (rn, f), 'c->v[%d].%s' % (rm, f)
+             if bits(w, 11, 10) == 2:
+                 op = bits(w, 15, 12)
+                 if op < 4:                           # FMUL, FDIV, FADD, FSUB
+                     return setf('fp_%s%d(%s, %s)' % (('mul', 'div', 'add', 'sub')[op], nbits, a, b))
+                 if op in (4, 5, 6, 7):               # FMAX, FMIN, FMAXNM, FMINNM: exact NaN and signed-zero rules (fpexact.h); the result is an operand, no fnan
+-                    return '{ %s t = fp_maxmin%d(%s, %s, %d, %d); vzero(&c->v[%d]); c->v[%d].%s = t; }' % (ft, 64 if ty else 32, a, b, op & 1, op >> 1 & 1, rd, rd, f)
++                    return '{ %s t = fp_maxmin%d(%s, %s, %d, %d); %s }' % (ft, 64 if ty else 32, a, b, op & 1, op >> 1 & 1, self.low(rd, ty))
+                 if op == 8:                          # FNMUL = FPNeg(FPMul(n, m)): the sign is flipped after the product
+                     return setf('fp_neg%d(fp_mul%d(%s, %s))' % (nbits, nbits, a, b))
+                 raise Unimpl('fp2')
+@@ -651,7 +657,7 @@ class Fn:
+                 if op in (4, 5):
+                     tf, tt = ('df[0]', 'double') if op == 5 else ('f[0]', 'float')
+                     # FCVT single <-> double: a signalling NaN is quietened on the bit patterns (fp_s2d / fp_d2s, fpexact.h)
+-                    return '{ %s t = %s(%s); vzero(&c->v[%d]); c->v[%d].%s = t; }' % (tt, 'fp_s2d' if op == 5 else 'fp_d2s', a, rd, rd, tf)
++                    return '{ %s t = %s(%s); %s }' % (tt, 'fp_s2d' if op == 5 else 'fp_d2s', a, self.low(rd, op == 5))
+                 # FRINTN (8) nearest-even, FRINTP (9) ceiling, FRINTM (10) floor, FRINTZ (11) towards zero,
+                 # FRINTA (12) nearest ties away, FRINTX (14) and FRINTI (15) the current mode = nearest-even
+                 frmode = {8: 0, 9: 3, 10: 2, 11: 4, 12: 1, 14: 0, 15: 0}.get(op)
+@@ -688,7 +694,7 @@ class Fn:
+             fma = 'fp_fma%d' % nbits
+             expr = ['%s(%s, %s, %s)' % (fma, a, b, r), '%s(%s, %s, %s)' % (fma, na, b, r),
+                     '%s(%s, %s, %s)' % (fma, na, b, nr), '%s(%s, %s, %s)' % (fma, a, b, nr)][o1 * 2 + o0]
+-            return '{ %s t = %s; vzero(&c->v[%d]); c->v[%d].%s = t; }' % (ft, expr, rd, rd, f)
++            return '{ %s t = %s; %s }' % (ft, expr, self.low(rd, ty))
+         return self.simd(w, pc)
+ 
+     def simd(self, w, pc):
+@@ -820,6 +826,8 @@ class Fn:
+                 if scalar:
+                     if u or imm4:
+                         raise Unimpl('simd-copy')
++                    if es >= 2:
++                        return 'vlow%d(%s, vget(%s, %d, %d));' % (8 << es, V(rd), V(rn), es, idx)
+                     return '{ uint64_t t = vget(%s, %d, %d); vzero(%s); vset(%s, %d, 0, t); }' % (V(rn), es, idx, V(rd), V(rd), es)
+                 if u:
+                     return 'vset(%s, %d, %d, vget(%s, %d, %d));' % (V(rd), es, idx, V(rn), es, imm4 >> es)

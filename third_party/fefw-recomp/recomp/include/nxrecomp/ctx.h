@@ -28,6 +28,11 @@
 #include <string.h>
 #include <math.h>
 
+#if (defined(__x86_64__) || defined(_M_X64)) && defined(__SSE2__) && !defined(NX_NO_SIMD)
+#include <immintrin.h>
+#define NX_X86_VEC 1
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -42,6 +47,15 @@ typedef union __attribute__((aligned(16))) V128 {
     float f[4];      float f32[4];
     double df[2];    double f64[2];
 } V128;
+
+/* The callee does not keep the pointer (the runtime has its own from the thread's start). Without this the compiler has to assume, after
+ * the first call, that guest memory could be the context, and reloads and rewrites every guest register around every guest access.
+ * For lifted code only: in C++ it is part of the function's type, and the runtime defines these functions without it. */
+#if defined(__clang__) && defined(NX_INLINE_INDIRECT)
+#define NX_KEEP __attribute__((noescape))
+#else
+#define NX_KEEP
+#endif
 
 typedef struct Ctx {
     uint64_t x[32];              /* x0..x30; x[31] is SP. XZR is handled by the lifter, never stored */
@@ -64,7 +78,7 @@ typedef struct Ctx {
 
 /* Indirect call or tail call to a guest address (BLR, BR out of a function, an unresolved jump table).
  * Looks the address up in the function tables of every loaded module. */
-void call_indirect(Ctx *c, uint64_t addr);
+void call_indirect(Ctx *NX_KEEP c, uint64_t addr);
 /* A call to a symbol another module provides (a PLT stub whose target is undefined in this module). `import_id` is globally
  * unique: NX_IMPORT_ID(module index, symbol index). The module index is NxModule.index of the calling module (the order of
  * the game config's module list, or --index of `nxrecomp lift`); the symbol index is the position in that module's
@@ -73,24 +87,24 @@ void call_indirect(Ctx *c, uint64_t addr);
 #define NX_IMPORT_ID(module_index, sym) (((uint32_t)(module_index) << 20) | (uint32_t)(sym))
 #define NX_IMPORT_MODULE(id) ((uint32_t)(id) >> 20)
 #define NX_IMPORT_SYM(id) ((uint32_t)(id) & 0xfffffu)
-void host_import(Ctx *c, uint32_t import_id);
+void host_import(Ctx *NX_KEEP c, uint32_t import_id);
 /* Raised by the generated code for: an undefined / reserved instruction word, BRK, falling off the end of a function. */
 void guest_trap(const char *what, uint64_t addr);
 /* An instruction the lifter could not translate (a gap in coverage, listed by `cover`). */
 void guest_unimpl(uint64_t pc, uint32_t insn, const char *what);
-void guest_svc(Ctx *c, uint32_t number);
+void guest_svc(Ctx *NX_KEEP c, uint32_t number);
 /* System registers the lifter does not model inline (anything but TPIDR_EL0, TPIDRRO_EL0, FPCR, FPSR, NZCV, DCZID, CTR,
  * CNTVCT/CNTFRQ). `sysreg` is bits 20:5 of the MRS/MSR word (o0:op1:CRn:CRm:op2). */
-uint64_t guest_mrs(Ctx *c, uint32_t sysreg);
-void guest_msr(Ctx *c, uint32_t sysreg, uint64_t value);
+uint64_t guest_mrs(Ctx *NX_KEEP c, uint32_t sysreg);
+void guest_msr(Ctx *NX_KEEP c, uint32_t sysreg, uint64_t value);
 /* Sites compiled in by the lifter from a site list (nxrecomp/program.py load_sites): a callout before an instruction, a
  * function hook at a function's start, a hook at a mid-function address. A hook returns nonzero when it has done the
  * function's work (the lifted function then returns at once). */
-void nx_site_inline(Ctx *c, uint64_t addr);
-int nx_site_midhook(Ctx *c, uint64_t addr);
-int nx_hook_entry(Ctx *c, uint64_t addr);
+void nx_site_inline(Ctx *NX_KEEP c, uint64_t addr);
+int nx_site_midhook(Ctx *NX_KEEP c, uint64_t addr);
+int nx_hook_entry(Ctx *NX_KEEP c, uint64_t addr);
 /* Diagnostics of a failed STXR (bits < 0: the monitor was not open on that address). May be a no-op. */
-void stx_diag(Ctx *c, uint64_t a, uint64_t expected, uint64_t seen, uint64_t v, int bits);
+void stx_diag(Ctx *NX_KEEP c, uint64_t a, uint64_t expected, uint64_t seen, uint64_t v, int bits);
 
 /* One lifted function of a module and its guest address. */
 typedef struct { uint64_t addr; void (*fn)(Ctx *); } FnEntry;
@@ -187,9 +201,55 @@ static inline uint32_t stxp64(Ctx *c, uint64_t a, uint64_t lo, uint64_t hi) {
     return __atomic_compare_exchange_n((unsigned __int128 *)(uintptr_t)a, &e, n, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) ? 0 : 1;
 }
 
-static inline V128 rdv(uint64_t a, int n) { V128 v; v.d[0] = 0; v.d[1] = 0; memcpy(&v, (void *)(uintptr_t)a, (size_t)n); return v; }
-static inline void wrv(uint64_t a, const V128 *v, int n) { memcpy((void *)(uintptr_t)a, v, (size_t)n); }
+/* A load clears the rest of the register. On x86-64 the 4, 8 and 16 byte forms go through a host vector register as one value: as a
+ * memcpy of a V128 the compiler wrote the register to the context and read it straight back. */
+static inline V128 rdv(uint64_t a, int n) {
+    V128 v;
+#ifdef NX_X86_VEC
+    const void *p = (const void *)(uintptr_t)a;
+    if (n == 16) { _mm_storeu_si128((__m128i *)&v, _mm_loadu_si128((const __m128i *)p)); return v; }
+    if (n == 8) { _mm_storeu_si128((__m128i *)&v, _mm_loadl_epi64((const __m128i *)p)); return v; }
+    if (n == 4) { _mm_storeu_ps(v.f, _mm_load_ss((const float *)p)); return v; }
+#endif
+    v.d[0] = 0; v.d[1] = 0; memcpy(&v, (void *)(uintptr_t)a, (size_t)n); return v;
+}
+static inline void wrv(uint64_t a, const V128 *v, int n) {
+#ifdef NX_X86_VEC
+    if (n == 16) { _mm_storeu_si128((__m128i *)(uintptr_t)a, _mm_loadu_si128((const __m128i *)v)); return; }
+#endif
+    memcpy((void *)(uintptr_t)a, v, (size_t)n);
+}
 static inline void vzero(V128 *v) { v->d[0] = 0; v->d[1] = 0; }
+/* One element in lane 0, the rest cleared, written as one store. */
+static inline void vlow32f(V128 *v, float t) {
+#ifdef NX_X86_VEC
+    _mm_storeu_ps(v->f, _mm_set_ss(t));
+#else
+    vzero(v); v->f[0] = t;
+#endif
+}
+static inline void vlow64f(V128 *v, double t) {
+#ifdef NX_X86_VEC
+    _mm_storeu_pd(v->df, _mm_set_sd(t));
+#else
+    vzero(v); v->df[0] = t;
+#endif
+}
+
+static inline void vlow32(V128 *v, uint32_t t) {
+#ifdef NX_X86_VEC
+    _mm_storeu_si128((__m128i *)v, _mm_cvtsi32_si128((int)t));
+#else
+    vzero(v); v->w[0] = t;
+#endif
+}
+static inline void vlow64(V128 *v, uint64_t t) {
+#ifdef NX_X86_VEC
+    _mm_storeu_si128((__m128i *)v, _mm_cvtsi64_si128((long long)t));
+#else
+    vzero(v); v->d[0] = t;
+#endif
+}
 
 /* ======================================================================================================== */
 /* flags and integer helpers                                                                                  */

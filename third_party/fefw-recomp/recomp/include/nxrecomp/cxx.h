@@ -569,18 +569,26 @@ inline V128 clmul64(uint64_t a, uint64_t b) {
 // misaligned address out of range. Other modules, HLE thunks and empty entries go through call_indirect; the target is the same
 // either way. A game turns it on with NX_INLINE_INDIRECT when its runtime has the table (nxrt does; fefw: games/fefw).
 #ifdef NX_INLINE_INDIRECT
-extern "C" uint32_t *nx_fn_flat;
-extern "C" uint64_t nx_fn_flat_n;
-extern "C" uintptr_t nx_fn_flat_host;
+#ifdef _WIN32
+#define NX_FROM_RUNTIME __declspec(dllimport)      // the runtime is a DLL: read its variables through the import table
+#else
+#define NX_FROM_RUNTIME
+#endif
+extern "C" NX_FROM_RUNTIME uint32_t *nx_fn_flat;
+extern "C" NX_FROM_RUNTIME uint64_t nx_fn_flat_n;
+extern "C" NX_FROM_RUNTIME uintptr_t nx_fn_flat_host;
 NX_INLINE void nx_call_indirect(Ctx *c, uint64_t a) {
     const uint64_t i = __builtin_rotateright64(a - 0x7100000000ull, 2);
     if (i < __atomic_load_n(&nx_fn_flat_n, __ATOMIC_ACQUIRE)) {
         if (const uint32_t off = nx_fn_flat[i]) {
-            reinterpret_cast<void (*)(Ctx *)>(nx_fn_flat_host + off)(c);
+            reinterpret_cast<void (*)(Ctx *NX_KEEP)>(nx_fn_flat_host + off)(c);
             return;
         }
     }
     (call_indirect)(c, a);
 }
 #define call_indirect(c, a) nx_call_indirect(c, a)
+
+// Lifted code only: every function's context parameter (`Ctx *__restrict c`) is one the function does not keep (NX_KEEP, ctx.h).
+#define __restrict __restrict __attribute__((noescape))
 #endif

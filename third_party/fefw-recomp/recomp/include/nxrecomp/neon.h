@@ -14,6 +14,9 @@
 #endif
 #define NX_HOT static inline __attribute__((always_inline))
 #define NX_SLOW static __attribute__((noinline, cold))
+/* The element-by-element code as the packed forms call it: registers go in and out by value and it touches no memory, so the compiler
+ * does not have to write the guest registers back to the context before every arithmetic instruction. */
+#define NX_SLOW_VALUE static __attribute__((noinline, cold, const, vectorcall))
 
 static inline uint64_t vget(const V128 *v, int sz, int i) {
     switch (sz) {
@@ -123,80 +126,89 @@ NX_SLOW void v_f3e_ref(V128 *d, const V128 *pn, const V128 *pm, int idx, int op,
 }
 
 #ifdef NX_X86_SIMD
-/* Elements 0..n-1 (n = 1, 2, 4) of a single-precision register; the other lanes read as zero. */
-NX_HOT __m128 nx_ldps(const V128 *p, int n) {
-    if (n == 4) return _mm_loadu_ps(p->f);
-    if (n == 2) return _mm_castpd_ps(_mm_load_sd(p->df));
-    return _mm_load_ss(p->f);
-}
-/* Writes lanes 0..n-1 of r to d and clears the rest, in one store. */
-NX_HOT void nx_stps(V128 *d, __m128 r, int n) {
-    if (n == 2) r = _mm_castpd_ps(_mm_move_sd(_mm_setzero_pd(), _mm_castps_pd(r)));
-    else if (n == 1) r = _mm_move_ss(_mm_setzero_ps(), r);
-    _mm_storeu_ps(d->f, r);
-}
 NX_HOT int nx_lanes(int n) { return (1 << n) - 1; }
-NX_HOT int nx_nanps(__m128 r, int n) { return _mm_movemask_ps(_mm_cmpunord_ps(r, r)) & nx_lanes(n); }
+NX_HOT int nx_nanps(__m128 r, int n) {
+    if (n == 1) return _mm_ucomineq_ss(r, r);                          /* unordered: not equal to itself */
+#ifdef __AVX__
+    if (n == 4) { const __m128 u = _mm_cmpunord_ps(r, r); return !_mm_testz_ps(u, u); }
+#endif
+    return _mm_movemask_ps(_mm_cmpunord_ps(r, r)) & nx_lanes(n);
+}
 NX_HOT __m128 nx_signps(void) { return _mm_castsi128_ps(_mm_set1_epi32((int)0x80000000u)); }
 
-/* The packed form of f3s on lanes 0..n-1 of a and b (acc: the destination's old value, for the accumulating forms). Returns 1 when it
- * wrote d, 0 when the element-by-element code must run instead: a NaN result (or, for the max/min family, a NaN operand), a form
- * without a packed equivalent. */
-NX_HOT int v_f3s_fast(V128 *d, __m128 a, __m128 b, const V128 *acc, int op, int n) {
+/* The packed form of f3s on lanes 0..n-1 of a and b (acc: the destination's old value, for the accumulating forms). *ok = 0 when the
+ * element-by-element code must run instead: a NaN result (or, for the max/min family, a NaN operand), a form without a packed
+ * equivalent. */
+NX_HOT __m128 nx_only(__m128 r, int n) {                               /* lanes 0..n-1 of r, the rest cleared */
+    if (n == 2) return _mm_castpd_ps(_mm_move_sd(_mm_setzero_pd(), _mm_castps_pd(r)));
+    if (n == 1) return _mm_move_ss(_mm_setzero_ps(), r);
+    return r;
+}
+NX_HOT __m128 v_f3s_fast(__m128 a, __m128 b, __m128 acc, int op, int n, int *ok) {
     const __m128 sign = nx_signps();
     __m128 r;
+    *ok = 1;
     switch (op) {
     case F_ADD: r = _mm_add_ps(a, b); break;
     case F_SUB: r = _mm_sub_ps(a, b); break;
     case F_MUL: r = _mm_mul_ps(a, b); break;
     case F_DIV: r = _mm_div_ps(a, b); break;
-    case F_ABD:
-        r = _mm_sub_ps(a, b);
-        if (__builtin_expect(nx_nanps(r, n), 0)) return 0;
-        nx_stps(d, _mm_andnot_ps(sign, r), n);
-        return 1;
+    case F_ABD: r = _mm_sub_ps(a, b); *ok = !nx_nanps(r, n); return nx_only(_mm_andnot_ps(sign, r), n);
 #ifdef __FMA__
-    case F_MLA: r = _mm_fmadd_ps(a, b, nx_ldps(acc, n)); break;
-    case F_MLS: r = _mm_fnmadd_ps(a, b, nx_ldps(acc, n)); break;       /* fma(-a, b, acc): the negation is exact */
+    case F_MLA: r = _mm_fmadd_ps(a, b, acc); break;
+    case F_MLS: r = _mm_fnmadd_ps(a, b, acc); break;                   /* fma(-a, b, acc): the negation is exact */
     case F_RECPS: r = _mm_fnmadd_ps(a, b, _mm_set1_ps(2.0f)); break;   /* inf * 0 gives a NaN here: the element code returns 2.0 */
     case F_RSQRTS:                                                     /* fp_rsqrts32's main case: |a| >= 2 * FLT_MIN, a halved */
-        if ((_mm_movemask_ps(_mm_cmpge_ps(_mm_andnot_ps(sign, a), _mm_set1_ps(2.0f * 1.17549435e-38f))) & nx_lanes(n)) != nx_lanes(n)) return 0;
         r = _mm_fmadd_ps(_mm_mul_ps(_mm_xor_ps(a, sign), _mm_set1_ps(0.5f)), b, _mm_set1_ps(1.5f));
-        break;
+        *ok = (_mm_movemask_ps(_mm_cmpge_ps(_mm_andnot_ps(sign, a), _mm_set1_ps(2.0f * 1.17549435e-38f))) & nx_lanes(n)) == nx_lanes(n) && !nx_nanps(r, n);
+        return nx_only(r, n);
 #endif
     case F_MAX: case F_MIN: case F_MAXNM: case F_MINNM: {             /* without NaN operands: the larger / smaller, +0 > -0 */
-        if (_mm_movemask_ps(_mm_cmpunord_ps(a, b)) & nx_lanes(n)) return 0;
         const __m128 z = _mm_castsi128_ps(_mm_cmpeq_epi32(_mm_castps_si128(_mm_andnot_ps(sign, _mm_or_ps(a, b))), _mm_setzero_si128()));
         const int mx = op == F_MAX || op == F_MAXNM;
         const __m128 zr = mx ? _mm_and_ps(a, b) : _mm_or_ps(a, b), nr = mx ? _mm_max_ps(a, b) : _mm_min_ps(a, b);
-        nx_stps(d, _mm_or_ps(_mm_and_ps(z, zr), _mm_andnot_ps(z, nr)), n);
-        return 1;
+        *ok = !(_mm_movemask_ps(_mm_cmpunord_ps(a, b)) & nx_lanes(n));
+        return nx_only(_mm_or_ps(_mm_and_ps(z, zr), _mm_andnot_ps(z, nr)), n);
     }
-    case F_CMEQ: nx_stps(d, _mm_cmpeq_ps(a, b), n); return 1;
-    case F_CMGE: nx_stps(d, _mm_cmpge_ps(a, b), n); return 1;
-    case F_CMGT: nx_stps(d, _mm_cmpgt_ps(a, b), n); return 1;
+    case F_CMEQ: return nx_only(_mm_cmpeq_ps(a, b), n);
+    case F_CMGE: return nx_only(_mm_cmpge_ps(a, b), n);
+    case F_CMGT: return nx_only(_mm_cmpgt_ps(a, b), n);
     case F_ADDP:                                                       /* pairs of a, then pairs of b */
         if (n == 2) { a = _mm_movelh_ps(a, b); b = a; }
-        else if (n != 4) return 0;
+        else if (n != 4) { *ok = 0; return a; }
         r = _mm_add_ps(_mm_shuffle_ps(a, b, _MM_SHUFFLE(2, 0, 2, 0)), _mm_shuffle_ps(a, b, _MM_SHUFFLE(3, 1, 3, 1)));
         break;
-    default: return 0;
+    default: *ok = 0; return a;
     }
-    if (__builtin_expect(nx_nanps(r, n), 0)) return 0;
-    nx_stps(d, r, n);
-    return 1;
+    *ok = !nx_nanps(r, n);
+    return nx_only(r, n);
+}
+NX_SLOW_VALUE __m128 v_f3s_slow(__m128 a, __m128 b, __m128 acc, int op, int n) {
+    V128 vn, vm, vd;
+    _mm_storeu_ps(vn.f, a); _mm_storeu_ps(vm.f, b); _mm_storeu_ps(vd.f, acc);
+    v_f3v_ref(&vd, &vn, &vm, op, 0, n);
+    return _mm_loadu_ps(vd.f);
+}
+/* Unused lanes of the operands take part in the packed operation and are cleared after it. Only a division (0 / 0) or an infinity in
+ * them could make a NaN there, and nx_nanps looks at lanes 0..n-1 alone. One store at the end, on the common path of both. */
+NX_HOT void v_f3s(V128 *d, __m128 a, __m128 b, int op, int n) {
+    const __m128 acc = op == F_MLA || op == F_MLS ? _mm_loadu_ps(d->f) : _mm_setzero_ps();
+    int ok;
+    __m128 r = v_f3s_fast(a, b, acc, op, n, &ok);
+    if (__builtin_expect(!ok, 0)) r = v_f3s_slow(a, b, acc, op, n);
+    _mm_storeu_ps(d->f, r);
 }
 #endif
 
 NX_HOT void v_f3v(V128 *d, const V128 *pn, const V128 *pm, int op, int dbl, int n) {
 #ifdef NX_X86_SIMD
-    if (!dbl && v_f3s_fast(d, nx_ldps(pn, n), nx_ldps(pm, n), d, op, n)) return;
+    if (!dbl) { v_f3s(d, _mm_loadu_ps(pn->f), _mm_loadu_ps(pm->f), op, n); return; }
 #endif
     v_f3v_ref(d, pn, pm, op, dbl, n);
 }
 NX_HOT void v_f3e(V128 *d, const V128 *pn, const V128 *pm, int idx, int op, int dbl, int n) {
 #ifdef NX_X86_SIMD
-    if (!dbl && v_f3s_fast(d, nx_ldps(pn, n), _mm_set1_ps(pm->f[idx]), d, op, n)) return;
+    if (!dbl) { v_f3s(d, _mm_loadu_ps(pn->f), _mm_set1_ps(pm->f[idx]), op, n); return; }
 #endif
     v_f3e_ref(d, pn, pm, idx, op, dbl, n);
 }
@@ -249,10 +261,19 @@ NX_SLOW void v_f1v_ref(V128 *d, const V128 *pn, int op, int dbl, int n) {
     *d = r;
 }
 
+#ifdef NX_X86_SIMD
+NX_SLOW_VALUE __m128 v_f1s_slow(__m128 a, int op, int n) {
+    V128 vn, vd;
+    _mm_storeu_ps(vn.f, a);
+    v_f1v_ref(&vd, &vn, op, 0, n);
+    return _mm_loadu_ps(vd.f);
+}
+#endif
+
 NX_HOT void v_f1v(V128 *d, const V128 *pn, int op, int dbl, int n) {
 #ifdef NX_X86_SIMD
     if (!dbl) {
-        const __m128 a = nx_ldps(pn, n), zero = _mm_setzero_ps();
+        const __m128 a = _mm_loadu_ps(pn->f), zero = _mm_setzero_ps();
         __m128 r = a;
         int ok = 1;
         switch (op) {
@@ -267,7 +288,10 @@ NX_HOT void v_f1v(V128 *d, const V128 *pn, int op, int dbl, int n) {
         case F1_CMLE0: r = _mm_cmple_ps(a, zero); break;
         default: ok = 0; break;
         }
-        if (__builtin_expect(ok, 1)) { nx_stps(d, r, n); return; }
+        r = nx_only(r, n);
+        if (__builtin_expect(!ok, 0)) r = v_f1s_slow(a, op, n);
+        _mm_storeu_ps(d->f, r);
+        return;
     }
 #endif
     v_f1v_ref(d, pn, op, dbl, n);

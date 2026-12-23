@@ -159,7 +159,7 @@ if (-not $SkipPython) {
 if ($SkipExe) { return }
 
 # ---- 2. compile the lift with Zig ------------------------------------------------------------------------
-$inc = Join-Path $repo 'third_party\nxrecomp\recomp\include'
+$inc = Join-Path $repo 'third_party\fefw-recomp\recomp\include'
 $objRoot = Join-Path $root 'build\release\obj-zig'
 
 # The processor variant. '+fma' needs FMA3 (Haswell / Piledriver or newer); an older CPU executing it dies with an
@@ -194,7 +194,7 @@ Write-Host ("cpu: {0} (-mcpu={1}){2}" -f $Cpu, $variants[$Cpu].mcpu,
 
 $flags = @('-target', 'x86_64-windows-gnu', "-mcpu=$($variants[$Cpu].mcpu)", '-std=c++20', '-O1', '-w',
            '-fno-exceptions', '-fno-rtti', '-fno-strict-aliasing', '-ffp-contract=off', '-fno-math-errno',
-           '-fno-threadsafe-statics', '-DNX_INLINE_INDIRECT')
+           '-fno-threadsafe-statics', '-fomit-frame-pointer', '-g0', '-DNX_INLINE_INDIRECT')
 $queryHeader = Get-Item -LiteralPath (Join-Path $root 'src\xc3_query.h') -ErrorAction Stop
 $vectorHeader = Get-Item -LiteralPath (Join-Path $root 'src\xc3_vector.h') -ErrorAction Stop
 $occlusionHeader = Get-Item -LiteralPath (Join-Path $root 'src\xc3_occlusion.h') -ErrorAction Stop

@@ -60,8 +60,8 @@ Need (Join-Path $RuntimeDir 'xc3_rt.lib') 'xc3_rt.lib (tools\build\build-release
 Need (Join-Path $PythonDir 'python.exe') 'the embeddable Python (tools\build\build-release.ps1 without -SkipPython)'
 Need (Join-Path $HarnessDir 'spirv_harness.exe') 'the published shader harness (tools\build\build-release.ps1 without -SkipHarness)'
 Need $SpirvVal 'spirv-val.exe (the Vulkan SDK)'
-$include = Join-Path $repo 'third_party\nxrecomp\recomp\include'
-Need (Join-Path $include 'nxrecomp\cxx.h') 'the nxrecomp ABI headers (third_party\nxrecomp)'
+$include = Join-Path $repo 'third_party\fefw-recomp\recomp\include'
+Need (Join-Path $include 'nxrecomp\cxx.h') 'the nxrecomp ABI headers (third_party\fefw-recomp\recomp\include)'
 
 if (-not $Out) { $Out = Join-Path $repo 'xc3\build\package' }
 $name = "Aionios-Native-v$version-Windows-x64"

@@ -99,6 +99,11 @@ Writes `xc3\build\release\`:
 `-Zig` and `-Jobs` override the defaults. Both halves carry the same build stamp, and the stub refuses to start
 against a DLL from another build.
 
+The lifted code is compiled against the helper headers in `third_party/fefw-recomp/recomp/include`, here and in the
+package (`engine\include`), not against the older copy inside `third_party/nxrecomp`. A change to one of them makes every
+player's PC compile the whole game once more after the update (721 files, about four minutes on an eight-core processor),
+and a change to the recompiler makes it translate every module again first.
+
 Two libraries come from outside the tree and are linked into the runtime: **libvpx** (BSD-3, VP9/VP8) and
 **libvorbis** + **ogg** (BSD-3, the film player's audio track). `runtime/cmake/media_deps.cmake` is the one place that
 looks for them: `VCPKG_ROOT`, the usual vcpkg roots, or an explicit `NXRT_LIBVPX_ROOT` / `NXRT_VORBIS_ROOT`. Never add
