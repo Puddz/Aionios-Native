@@ -1185,6 +1185,22 @@ bool xc3_gate_lifted() { return g_gate_lifted.load(std::memory_order_relaxed); }
 
 extern "C" __declspec(dllexport) const char* xc3_rt_build_stamp() { return XC2_BUILD_STAMP; }
 
+// [xc3] code_ahead: the whole program is read from disk in the background while it starts. Windows reads a page of code the first time
+// something on it runs, and the thread waits for the disk: the game's code is 170 MB, so that went on for hours of play. A change of the
+// weather (0x71004d3f40), run for the first time, held the whole game for 20 ms.
+static void load_code_ahead() {
+    if (!nxrt::config_get_bool("xc3", "code_ahead", true)) return;
+    std::thread([] {
+        const auto t0 = std::chrono::steady_clock::now();
+        auto* const image = reinterpret_cast<unsigned char*>(GetModuleHandleW(nullptr));
+        const auto* const pe = reinterpret_cast<const IMAGE_NT_HEADERS*>(image + reinterpret_cast<const IMAGE_DOS_HEADER*>(image)->e_lfanew);
+        WIN32_MEMORY_RANGE_ENTRY all{image, pe->OptionalHeader.SizeOfImage};
+        const bool ok = PrefetchVirtualMemory(GetCurrentProcess(), 1, &all, 0) != 0;
+        NXLOG_I("boot", "game code: %.0f MB %s in %.0f ms ([xc3] code_ahead)", static_cast<double>(all.NumberOfBytes) / 1e6,
+                ok ? "read ahead" : "not read ahead", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    }).detach();
+}
+
 #ifdef XC3_PGO_GENERATE
 // The instrumented build (-DXC3_PGO=generate, xc3/release/CMakeLists.txt): a scripted run ends by being killed, so the
 // profile is written every ten seconds instead of at exit. LLVM_PROFILE_FILE says where; the last complete write counts.
@@ -1695,6 +1711,7 @@ int main(int argc, char **argv) {
         }
     }
 
+    if (!prepare_only) load_code_ahead();
     xc3_vault_install(main_base);   // [xc3] vault: the standalone Heroes' Vault (xc3_vault.cpp)
     xc3_grass_install(main_base);   // [xc3] grass_native: the grass instance build in native code (xc3_grass.cpp)
     xc3_rewards_init(main_base);    // [xc3] cheats + reward_*: battle reward multipliers, run from the frame gate below (xc3_rewards.cpp)
