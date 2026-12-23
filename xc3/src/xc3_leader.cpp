@@ -19,7 +19,7 @@
 // is added at the end, the place the hero has in the party.
 //
 // Future Redeemed has a first list of its own (0x7101b3f188: 0x24 to 0x29, its main six) and the same second one. The
-// one hero there is Na'el, the seventh of the party.
+// one hero there is the seventh member of the party.
 //
 // The two functions that use the first list (0x7100e56220 every frame, 0x7100e57cf0 for a button) are called through a
 // table, so they are wrapped and no lifter site is needed. Runs on the game's main thread.
