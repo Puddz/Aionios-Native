@@ -2366,7 +2366,7 @@
     {
       "id": "prompt_style",
       "label": "Button icons",
-      "help": "Auto follows the active controller. Change icons during play in F1 Controls. Button layout sets the bindings separately.",
+      "help": "The button icons in menus, tips and battle. What the buttons do is set by Button layout. Auto follows the controller in use. Can be changed while playing (F1, Controls).",
       "in": "controls",
       "choices": [
         {

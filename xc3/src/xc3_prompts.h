@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Adapted from oakosb/xc3-ns2-recomp 52c1a03, xc3/src/xc3_prompts.h.
-// Live Xbox / PlayStation / Switch button prompt icon swapping for Xenoblade Chronicles 3 (Switch 2 Edition).
+// Live Xbox / PlayStation / Switch button icons for Xenoblade Chronicles 3 (Switch 2 Edition).
+// Finding the pictures by their content and the BC7 encoder: adapted from oakosb/xc3-ns2-recomp 52c1a03, xc3/src/xc3_prompts.h.
 //
-// XC3 NS2 draws its face-button prompts from two HD BC7 atlases:
-//   - /menu/image/icon_button.wilay   (1024x512 BC7, 128x128 cells: white discs with dark cutout glyphs)
-//   - /menu/image/icon_button_y.wilay (1152x576 BC7, 144x144 cells: cream discs with brown glyphs & warm glow)
-// Row 0, columns 4..7 hold X (North), Y (West), A (East), B (South).
+// The game draws its button icons from four sheets, all BC7 with the same order of icons (menu/image/*.wilay):
+//   icon_button     1024x512, cells of 128x128: white; most menus
+//   icon_button_y   1152x576, 144x144: cream with a warm glow
+//   font_icon       384x560, 48x56: cream; the icons inside a text (tips, the control guide). dlc04/bf3_dlc04.ard, the one in use
+//   font_icon       448x653, 56x64: the same, bf3.ard's copy, for a game without that add-on
+// Row 0, columns 2..7: - + X Y A B. Row 1, columns 4..7: L R ZL ZR. The rest (sticks, d-pad, HOME) fits every controller.
+// Some screens bring a single button as a picture of its own (kPictures after the sheets): ZL and ZR beside the battle's Arts, A to
+// sheathe the weapon and others.
 //
-// Each atlas is identified live in GPU texture memory by (NVN_FORMAT_BPTC_UNORM, width, height) + FNV-1a 64 hash
-// of its first 4096 bytes of tiled storage (no game data shipped). Original Switch BC7 blocks are snapshotted across
-// all mip levels before patching so F1 Settings -> Controls -> Controller / Prompts hot-swaps cleanly at runtime.
+// A picture is known by its format, size and a hash of the first 4096 bytes of its storage, so one from a mod is left alone. Those bytes
+// are the picture's left edge, where two of them may look alike once they are changed; a changed picture is therefore signed in its first
+// block, a corner that is transparent in all of them. The letters A, B, X and Y of a sheet come from the sheet itself; everything else is
+// drawn (xc3_prompt_art.h). The game's own blocks are kept, so another choice in the F1 menu applies in the running game.
 #pragma once
 
 #include <algorithm>
@@ -18,13 +23,19 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
-
+#include <cstring>
+#include <memory>
+#include <optional>
+#include <thread>
+#include <utility>
 #include <vector>
 
 #include <nxrt/input.h>
 #include <nxrt/log.h>
 #include <nxrt/play.h>
 #include <nxrt/tex_patch.h>
+
+#include "xc3_prompt_art.h"
 
 namespace xc3::prompts {
 
@@ -33,146 +44,73 @@ namespace detail {
 constexpr const char *kTag = "xc3.prompts";
 constexpr int kNvnFormatBptcUnorm = 0x4d;  // NVN_FORMAT_BPTC_UNORM (77)
 
-
 enum Style : int {
     kStyleSwitch = 0,
     kStyleXbox = 1,
     kStylePlayStation = 2,
 };
 
-enum PsGlyph : int {
-    kPsTriangle = 0,
-    kPsSquare = 1,
-    kPsCircle = 2,
-    kPsCross = 3,
-};
+using Levels = std::vector<nxrt::gfx::Bc7Level>;
 
-struct AtlasSpec {
+// The icons that change, by the Switch button they stand for.
+enum Button : int { kMinus, kPlus, kX, kY, kA, kB, kL, kR, kZL, kZR, kButtons };
+constexpr std::array<uint32_t, kButtons> kColumn{2, 3, 4, 5, 6, 7, 4, 5, 6, 7};
+constexpr uint32_t row_of(int b) { return b >= kL ? 1 : 0; }
+
+struct Picture {
     const char *name;
-    uint32_t width;
-    uint32_t height;
-    uint32_t cell;
+    uint32_t width, height;
+    uint32_t cell_w, cell_h;
     uint64_t prefix_hash;
-    bool warm_glow;
+    art::Look look;
+    float scale;                    // texels to a unit of xc3_prompt_art.h
+    art::Pt disc, l, r, zl, zr;     // the middle of each kind of icon in its cell
+    int only = -1;                  // a picture of this one button (Button); -1: a sheet
 };
 
-constexpr AtlasSpec kAtlases[2] = {
-    {"icon_button.wilay",   1024, 512, 128, 0xa5eeb559b9f2c026ull, false},
-    {"icon_button_y.wilay", 1152, 576, 144, 0x16d7685c30d45f95ull, true},
-};
-
-struct TrackedAtlas {
-    uint32_t tex_id = 0;
-    int applied_style = -1;
-    bool applied_label_abxy = false;
-    bool saved = false;
-    std::array<std::vector<uint8_t>, 4> orig_blocks{};  // row 0, cols 4..7 = X, Y, A, B
-};
-
-inline float clamp01(float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); }
-
-inline float smoothstep(float e0, float e1, float x) {
-    const float t = clamp01((x - e0) / (e1 - e0));
-    return t * t * (3.0f - 2.0f * t);
+constexpr Picture single(const char *name, Button b, uint32_t size, uint64_t prefix_hash, const art::Look &look, float scale,
+                         float middle) {
+    const art::Pt c{middle, middle};
+    return {name, size, size, size, size, prefix_hash, look, scale, c, c, c, c, c, b};
 }
 
-inline float sd_segment(float px, float py, float ax, float ay, float bx, float by) {
-    const float pax = px - ax, pay = py - ay;
-    const float bax = bx - ax, bay = by - ay;
-    const float denom = bax * bax + bay * bay;
-    const float h = denom > 1e-8f ? clamp01((pax * bax + pay * bay) / denom) : 0.0f;
-    return std::hypot(pax - bax * h, pay - bay * h);
-}
+constexpr art::Look kWhite{{255, 255, 255}, {}};
+constexpr art::Look kCream{{254, 250, 232}, {}};
+constexpr art::Look kGlow{{255, 251, 233}, {255, 124, 98}, 0.55f, 0.55f, 12.5f, 1.8f};
+constexpr art::Look kSmallGlow{{255, 250, 232}, {236, 126, 106}, 0.78f, 1.0f, 24.2f, 1.6f};
+constexpr art::Look kYellow{{255, 242, 80}, {159, 120, 51}, 0.85f, 1.0f, 10.5f, 1.9f};
 
-// Signed distance to a PlayStation face symbol in normalized cell coords [-0.5, +0.5].
-inline float sd_ps_symbol(PsGlyph g, float px, float py) {
-    constexpr float t = 0.044f;
-    switch (g) {
-        case kPsCross: {
-            constexpr float s = 0.165f;
-            return (std::min)(sd_segment(px, py, -s, -s, s, s), sd_segment(px, py, -s, s, s, -s)) - t;
-        }
-        case kPsCircle: {
-            return std::fabs(std::hypot(px, py) - 0.175f) - t;
-        }
-        case kPsSquare: {
-            constexpr float s = 0.155f;
-            const float dx = std::fabs(px) - s;
-            const float dy = std::fabs(py) - s;
-            const float outer = std::hypot((std::max)(dx, 0.0f), (std::max)(dy, 0.0f)) + (std::min)((std::max)(dx, dy), 0.0f);
-            return std::fabs(outer) - t;
-        }
-        case kPsTriangle: {
-            const float ax = 0.0f, ay = -0.185f;
-            const float bx = 0.185f, by = 0.145f;
-            const float cx = -0.185f, cy = 0.145f;
-            const float d0 = sd_segment(px, py, ax, ay, bx, by);
-            const float d1 = sd_segment(px, py, bx, by, cx, cy);
-            const float d2 = sd_segment(px, py, cx, cy, ax, ay);
-            return (std::min)(d0, (std::min)(d1, d2)) - t;
-        }
+constexpr Picture kPictures[] = {
+    {"icon_button", 1024, 512, 128, 128, 0xa5eeb559b9f2c026ull, kWhite, 1.0f, {64, 64}, {64, 64}, {64.5f, 64}, {64, 64}, {64, 64}},
+    {"icon_button_y", 1152, 576, 144, 144, 0x16d7685c30d45f95ull, kGlow, 1.0f, {72, 72}, {72, 76}, {70.5f, 76}, {70.3f, 74}, {74, 74}},
+    {"font_icon", 384, 560, 48, 56, 0x1de4dfcc9fecc24cull, kCream, 0.381f, {24.5f, 28.5f}, {24.5f, 28.5f}, {24.5f, 28.5f}, {24, 28}, {24, 28}},
+    {"font_icon (bf3)", 448, 653, 56, 64, 0x9963a361cc264e7ull, kCream, 0.4385f, {28, 32}, {28.1f, 33}, {28.2f, 33}, {28, 33}, {28, 33}},
+    // Named after the layout they come in; mnu417 has the same ZL and ZR as mnu403.
+    single("mnu403 ZL", kZL, 80, 0xf1d2ac4a1758ef1cull, kWhite, 0.644f, 40),
+    single("mnu403 ZL, lit", kZL, 88, 0xa632c1d4404a80dull, kSmallGlow, 0.371f, 44),
+    single("mnu403 ZR, lit", kZR, 88, 0xf20ac4cdc7caa47full, kSmallGlow, 0.371f, 44),
+    single("mnu106 ZR", kZR, 88, 0x79ebcec04e87501full, kSmallGlow, 0.371f, 44),
+    single("mnu420 A", kA, 80, 0x7d669e952aa1cb33ull, kWhite, 0.423f, 40),
+    single("mnu615 A, lit", kA, 144, 0x705d88860efa9d8cull, kGlow, 1.0f, 72),
+    single("mnu615 A", kA, 120, 0x6081b07b223fa2b8ull, kWhite, 0.9615f, 60),
+    single("mnu623 B, lit", kB, 144, 0x1121ad4b9fa93fa0ull, kGlow, 1.0f, 72),
+    single("mnu623 A", kA, 96, 0xe2d69b53103b50aaull, kWhite, 0.769f, 48),
+    single("mnu820 A", kA, 48, 0x45eade832bd31b38ull, kWhite, 0.381f, 24),
+    single("mnu102 -", kMinus, 128, 0x43398846c78369feull, kWhite, 1.0f, 64),
+    single("mnu104 +", kPlus, 144, 0x7222cb73331b3392ull, kYellow, 1.0f, 72),
+};
+constexpr size_t kPrefix = 4096;
+
+// What is printed on the button of that controller that presses each Switch button. The input poll maps by position unless label_abxy is
+// set (xc3_boot.cpp): the icon follows it and never changes it.
+inline std::array<art::Label, kButtons> labels(Style style, bool label_abxy) {
+    using L = art::Label;
+    if (style == kStyleXbox) {
+        if (label_abxy) return {L::View, L::Menu, L::X, L::Y, L::A, L::B, L::LB, L::RB, L::LT, L::RT};
+        return {L::View, L::Menu, L::Y, L::X, L::B, L::A, L::LB, L::RB, L::LT, L::RT};
     }
-    return 1.0f;
-}
-
-// Render one 4x-supersampled PlayStation face-button cell matching XC3's button atlas style.
-inline std::vector<uint8_t> render_ps_cell(uint32_t cell, PsGlyph glyph, bool warm_glow) {
-    std::vector<uint8_t> rgba(static_cast<size_t>(cell) * cell * 4, 0);
-    const float inv = 1.0f / static_cast<float>(cell);
-    const float disc_r = warm_glow ? 0.345f : 0.395f;
-    const float aa = 1.15f * inv;
-
-    for (uint32_t y = 0; y < cell; ++y) {
-        for (uint32_t x = 0; x < cell; ++x) {
-            float acc_r = 0.0f, acc_g = 0.0f, acc_b = 0.0f, acc_a = 0.0f;
-            for (int sy = 0; sy < 2; ++sy) {
-                for (int sx = 0; sx < 2; ++sx) {
-                    const float u = (static_cast<float>(x) + (sx ? 0.75f : 0.25f)) * inv - 0.5f;
-                    const float v = (static_cast<float>(y) + (sy ? 0.75f : 0.25f)) * inv - 0.5f;
-                    const float r = std::hypot(u, v);
-                    const float disc = 1.0f - smoothstep(disc_r - aa, disc_r + aa, r);
-                    const float sym = 1.0f - smoothstep(-aa, aa, sd_ps_symbol(glyph, u, v));
-
-                    float cr = 0.0f, cg = 0.0f, cb = 0.0f, ca = 0.0f;
-                    if (!warm_glow) {
-                        // icon_button.wilay: crisp white disc with dark/transparent cutout symbol.
-                        const float ring = disc * (1.0f - sym * 0.92f);
-                        cr = 0.96f;
-                        cg = 0.96f;
-                        cb = 0.96f;
-                        ca = ring;
-                    } else {
-                        // icon_button_y.wilay: warm amber outer glow + cream disc + deep brown symbol.
-                        const float glow = (1.0f - smoothstep(disc_r - 0.02f, 0.485f, r)) * 0.78f;
-                        const float bg_r = 0.95f, bg_g = 0.55f, bg_b = 0.14f;
-                        const float d_r = 0.98f * (1.0f - sym) + 0.28f * sym;
-                        const float d_g = 0.95f * (1.0f - sym) + 0.16f * sym;
-                        const float d_b = 0.85f * (1.0f - sym) + 0.07f * sym;
-                        ca = (std::max)(glow, disc);
-                        if (ca > 1e-4f) {
-                            const float w = disc;
-                            cr = d_r * w + bg_r * (1.0f - w);
-                            cg = d_g * w + bg_g * (1.0f - w);
-                            cb = d_b * w + bg_b * (1.0f - w);
-                        }
-                    }
-                    acc_r += cr * ca;
-                    acc_g += cg * ca;
-                    acc_b += cb * ca;
-                    acc_a += ca;
-                }
-            }
-            const float a = acc_a * 0.25f;
-            uint8_t *dst = rgba.data() + (static_cast<size_t>(y) * cell + x) * 4;
-            if (a > 1e-4f) {
-                dst[0] = static_cast<uint8_t>(std::clamp(std::lround((acc_r / acc_a) * 255.0f), 0l, 255l));
-                dst[1] = static_cast<uint8_t>(std::clamp(std::lround((acc_g / acc_a) * 255.0f), 0l, 255l));
-                dst[2] = static_cast<uint8_t>(std::clamp(std::lround((acc_b / acc_a) * 255.0f), 0l, 255l));
-                dst[3] = static_cast<uint8_t>(std::clamp(std::lround(a * 255.0f), 0l, 255l));
-            }
-        }
-    }
-    return rgba;
+    if (label_abxy) return {L::Create, L::Options, L::Square, L::Triangle, L::Cross, L::Circle, L::L1, L::R1, L::L2, L::R2};
+    return {L::Create, L::Options, L::Triangle, L::Square, L::Circle, L::Cross, L::L1, L::R1, L::L2, L::R2};
 }
 
 inline std::atomic<int> active_kind{-1};
@@ -182,7 +120,7 @@ inline Style resolve_style(const nxrt::play::LivePadConfig &pcfg) {
         case 0: return kStyleSwitch;
         case 1: return kStyleXbox;
         case 2: return kStylePlayStation;
-        case 3: return kStyleSwitch;  // Keyboard: keep Switch face icons on atlas
+        case 3: return kStyleSwitch;  // Keyboard: keep the Switch icons
         default: break;               // Auto (4)
     }
     // The input poll already knows which pad was actually used, even
@@ -204,8 +142,8 @@ inline const char *style_name(Style s) {
     }
 }
 
-// Self-contained BC7 Mode 6 encoder (1 subset, 7-bit RGBA endpoints + p-bit, 4-bit indices) so PlayStation
-// prompt glyphs work identically even when NXRT_ASTC2BC7=OFF.
+// Self-contained BC7 mode 6 encoder (1 subset, 7-bit RGBA endpoints + p-bit, 4-bit indices), so the icons look the same
+// when NXRT_ASTC2BC7 is off. A block of one of these icons holds two colours and what lies between them.
 inline void encode_bc7_mode6_block(const uint8_t *rgba, uint32_t stride_px, uint8_t out[16]) {
     uint8_t px[16][4];
     int e0[4] = {255, 255, 255, 255};
@@ -275,134 +213,223 @@ inline void encode_bc7_mode6_block(const uint8_t *rgba, uint32_t stride_px, uint
     for (int i = 1; i < 16; ++i) put(idx[i], 4);
 }
 
-inline std::vector<uint8_t> encode_bc7_mip_chain(const std::vector<uint8_t> &rgba0, uint32_t cell) {
-    std::vector<uint8_t> img = rgba0;
-    std::vector<uint8_t> blocks;
-    uint32_t dim = cell;
-    while (dim >= 4 && (dim & 3u) == 0) {
-        const uint32_t nb = dim / 4;
-        const size_t base = blocks.size();
-        blocks.resize(base + static_cast<size_t>(nb) * nb * 16);
-        for (uint32_t by = 0; by < nb; ++by) {
-            for (uint32_t bx = 0; bx < nb; ++bx) {
-                encode_bc7_mode6_block(img.data() + (static_cast<size_t>(by * 4) * dim + bx * 4) * 4, dim,
-                                       blocks.data() + base + (static_cast<size_t>(by) * nb + bx) * 16);
+// One choice of icons. The Switch's own are the same by position and by label.
+struct Choice {
+    Style style = kStyleSwitch;
+    bool label_abxy = false;
+    bool operator==(const Choice &) const = default;
+};
+inline Choice choice(Style style, bool label_abxy) { return {style, style != kStyleSwitch && label_abxy}; }
+
+// The first block of a changed picture: a transparent block whose second colour, which no texel uses, says what the picture is.
+inline void sign(const Picture &pic, const Choice &c, uint8_t out[16]) {
+    const uint64_t mark = (pic.prefix_hash ^ (uint64_t{1} << (2 * c.style + c.label_abxy))) * 0x9e3779b97f4a7c15ull >> 43;     // 21 bits
+    std::fill(out, out + 16, uint8_t{0});
+    auto put = [&](unsigned at, unsigned n, uint64_t v) {
+        for (unsigned b = 0; b < n; ++b)
+            if ((v >> b) & 1u) out[(at + b) >> 3] |= static_cast<uint8_t>(1u << ((at + b) & 7));
+    };
+    put(0, 7, 0x40);    // mode 6: after it red, green, blue and alpha of the first and the second colour in turn, 7 bits each
+    for (unsigned c3 = 0; c3 < 3; ++c3) {
+        put(7 + 14 * c3, 7, 0x7f);
+        put(14 + 14 * c3, 7, mark >> (7 * c3) & 0x7f);
+    }
+}
+
+// The game's picture with another controller's icons in it, level by level; a level nothing changed in stays empty.
+//
+// On a sheet's smaller levels a cell no longer starts at a block. The blocks two cells share are left as they are: they hold the rim of
+// the icons, which is the same for every controller. Levels on which an icon is under 8 texels across are left alone too.
+inline Levels compose(const Picture &pic, const Levels &game, Style style, bool label_abxy) {
+    Levels out(game.size());
+    if (style == kStyleSwitch) return game;
+    const std::array<art::Label, kButtons> want = labels(style, label_abxy);
+    const bool sheet = pic.only < 0;
+    for (uint32_t l = 0; l < game.size(); ++l) {
+        const uint32_t cw = pic.cell_w >> l, ch = pic.cell_h >> l;
+        const float scale = pic.scale / static_cast<float>(1u << l);
+        if (cw << l != pic.cell_w || ch << l != pic.cell_h || scale * 104.0f < 8.0f) break;
+        if (game[l].width < (sheet ? 8 * cw : cw & ~3u) || game[l].height < (sheet ? 2 * ch : ch & ~3u)) break;
+        out[l] = game[l];
+        const uint32_t pitch = game[l].width / 4;
+        for (int b = sheet ? 0 : pic.only; b < (sheet ? int{kButtons} : pic.only + 1); ++b) {
+            const uint32_t x0 = sheet ? kColumn[b] * cw : 0, y0 = sheet ? row_of(b) * ch : 0;
+            // A letter the game has: its blocks, where the two cells lie the same way on the grid of blocks. A single picture has its own.
+            static constexpr Button kLetter[4] = {kA, kB, kX, kY};      // in the order of art::Label
+            const int letter = static_cast<int>(want[b]);
+            const bool copy = letter < 4 && (sheet ? (cw & 3u) == 0 : kLetter[letter] == b);
+            const uint32_t from = copy && sheet ? kColumn[kLetter[letter]] * cw : x0;
+            std::vector<uint8_t> px;
+            if (!copy) {
+                const art::Pt c = b == kL ? pic.l : b == kR ? pic.r : b == kZL ? pic.zl : b == kZR ? pic.zr : pic.disc;
+                const float s = 1.0f / static_cast<float>(1u << l);
+                px = art::draw(want[b], pic.look, cw, ch, c.x * s, c.y * s, scale);
             }
-        }
-        if ((dim & 7u) != 0) break;
-        const uint32_t hdim = dim / 2;
-        std::vector<uint8_t> next(static_cast<size_t>(hdim) * hdim * 4, 0);
-        for (uint32_t y = 0; y < hdim; ++y) {
-            for (uint32_t x = 0; x < hdim; ++x) {
-                float a = 0.0f, rgb[3] = {0.0f, 0.0f, 0.0f};
-                for (uint32_t dy = 0; dy < 2; ++dy) {
-                    for (uint32_t dx = 0; dx < 2; ++dx) {
-                        const uint8_t *p = img.data() + (static_cast<size_t>(y * 2 + dy) * dim + x * 2 + dx) * 4;
-                        const float pa = static_cast<float>(p[3]);
-                        a += pa;
-                        for (int c = 0; c < 3; ++c) rgb[c] += static_cast<float>(p[c]) * pa;
-                    }
+            for (uint32_t by = (y0 + 3) / 4; (by + 1) * 4 <= y0 + ch; ++by) {
+                for (uint32_t bx = (x0 + 3) / 4; (bx + 1) * 4 <= x0 + cw; ++bx) {
+                    uint8_t *dst = &out[l].blocks[(static_cast<size_t>(by) * pitch + bx) * 16];
+                    if (copy) std::memcpy(dst, &game[l].blocks[(static_cast<size_t>(by) * pitch + bx + from / 4 - x0 / 4) * 16], 16);
+                    else encode_bc7_mode6_block(&px[(static_cast<size_t>(by * 4 - y0) * cw + bx * 4 - x0) * 4], cw, dst);
                 }
-                uint8_t *dst = next.data() + (static_cast<size_t>(y) * hdim + x) * 4;
-                for (int c = 0; c < 3; ++c) dst[c] = static_cast<uint8_t>(a > 0.0f ? (std::min)(255.0f, rgb[c] / a + 0.5f) : 0.0f);
-                dst[3] = static_cast<uint8_t>(a * 0.25f + 0.5f);
             }
         }
-        img = std::move(next);
-        dim = hdim;
     }
-    return blocks;
+    if (!out.empty() && !out[0].blocks.empty()) sign(pic, choice(style, label_abxy), out[0].blocks.data());
+    return out;
 }
 
-inline bool apply_atlas(const AtlasSpec &spec, TrackedAtlas &tr, Style style, bool label_abxy) {
-    if (!tr.saved) {
-        for (int k = 0; k < 4; ++k) {
-            const uint32_t cx = static_cast<uint32_t>(4 + k) * spec.cell;
-            if (!nxrt::gfx::texture_read_bc7_mip_blocks(tr.tex_id, cx, 0, spec.cell, spec.cell, &tr.orig_blocks[k])) {
-                return false;
+// A picture with that choice in it, and the hash of its storage's first bytes once it has been in a texture.
+struct Made {
+    Choice choice;
+    Levels levels;
+    std::optional<uint64_t> prefix_hash;
+};
+
+// Drawing and encoding a sheet takes up to a few tenths of a second, so a thread does it. It works on its own copies only and touches no
+// texture: the frame gate puts the result into the picture.
+struct Job {
+    Levels game;
+    Made made;
+    std::atomic<bool> done{false};
+};
+
+// Keeps every live texture that holds one picture at the wanted icons. A screen's picture is a new texture each time the screen opens,
+// so what was drawn once is kept, and textures over the same storage show each other's change.
+class Watcher {
+public:
+    explicit Watcher(const Picture &pic) : pic_(pic) {}
+
+    nxrt::gfx::TexShape shape() const { return {kNvnFormatBptcUnorm, pic_.width, pic_.height}; }
+
+    // Whose icons a texture of this picture holds, by the hash of its storage's first bytes. Nothing: it is not this picture.
+    std::optional<Choice> holds(uint64_t hash) const {
+        if (hash == pic_.prefix_hash) return Choice{};
+        for (const Made &m : made_)
+            if (m.prefix_hash == hash) return m.choice;
+        return {};
+    }
+
+    // What a look at the live textures found. True for each texture with this picture; the others are for somebody else.
+    bool found(const nxrt::gfx::TexPrefix &t) {
+        if (t.shape.width != pic_.width || t.shape.height != pic_.height) return false;
+        const auto now = holds(t.hash);
+        if (!now) return false;
+        auto it = std::find_if(textures_.begin(), textures_.end(), [&](const Tracked &k) { return k.id == t.id; });
+        if (it == textures_.end()) {
+            NXLOG_D(kTag, "found %s as texture %u", pic_.name, t.id);
+            it = textures_.emplace(textures_.end());
+            it->id = t.id;
+        }
+        it->seen = true;
+        it->applied = *now;
+        return true;
+    }
+    void looked() {     // after the last found() of a look: the textures it did not name are gone
+        std::erase_if(textures_, [](const Tracked &t) { return !t.seen; });
+        for (Tracked &t : textures_) t.seen = false;
+    }
+
+    // Starts the drawing, or puts a finished picture in place. Called often.
+    void update(const Choice &want) {
+        if (job_ && job_->done.load(std::memory_order_acquire)) {
+            made_.push_back(std::move(job_->made));
+            job_.reset();
+        }
+        for (Tracked &t : textures_) {
+            if (t.applied == want) continue;
+            if (game_.empty() && !read_game(t.id)) {
+                t.lost = true;
+                continue;
+            }
+            if (want.style == kStyleSwitch) {
+                put(t, want, game_);
+                continue;
+            }
+            const auto m = std::find_if(made_.begin(), made_.end(), [&](const Made &k) { return k.choice == want; });
+            if (m != made_.end()) {
+                if (put(t, want, m->levels) && !m->prefix_hash) m->prefix_hash = hash_of(t.id);
+            } else if (!job_) {
+                job_ = std::make_shared<Job>();
+                job_->game = game_;
+                job_->made.choice = want;
+                std::thread([job = job_, pic = pic_] {
+                    job->made.levels = compose(pic, job->game, job->made.choice.style, job->made.choice.label_abxy);
+                    job->done.store(true, std::memory_order_release);
+                }).detach();
             }
         }
-        tr.saved = true;
+        std::erase_if(textures_, [](const Tracked &t) { return t.lost; });
+    }
+    bool busy() const { return job_ != nullptr; }
+    size_t textures() const { return textures_.size(); }
+
+private:
+    struct Tracked {
+        uint32_t id = 0;
+        bool seen = false, lost = false;
+        Choice applied;             // what it holds
+    };
+
+    static std::optional<uint64_t> hash_of(uint32_t id) {
+        uint64_t hash = 0;
+        return nxrt::gfx::texture_hash_prefix(id, kPrefix, &hash) ? std::optional(hash) : std::nullopt;
+    }
+    // The game may have put something else into that storage since the last look: the hash is checked again.
+    bool read_game(uint32_t id) {
+        if (nxrt::gfx::texture_read_bc7_levels(id, &game_) && hash_of(id) == pic_.prefix_hash) return true;
+        game_.clear();
+        return false;
+    }
+    bool put(Tracked &t, const Choice &want, const Levels &levels) {
+        const auto hash = hash_of(t.id);
+        const auto now = hash ? holds(*hash) : std::nullopt;
+        if (!now || (*now != want && !nxrt::gfx::texture_write_bc7_levels(t.id, levels))) {
+            t.lost = true;
+            return false;
+        }
+        t.applied = want;
+        if (want == last_) return true;
+        last_ = want;
+        NXLOG_I(kTag, "%s: %s icons%s", pic_.name, style_name(want.style), want.label_abxy ? " (by label)" : "");
+        return true;
     }
 
-
-    bool ok = true;
-    if (style == kStyleSwitch || (style == kStyleXbox && label_abxy)) {
-        // Restore native Switch letters (X, Y, A, B): also matches Xbox when label_abxy=true.
-        for (int k = 0; k < 4 && ok; ++k) {
-            const uint32_t cx = static_cast<uint32_t>(4 + k) * spec.cell;
-            ok = nxrt::gfx::texture_write_bc7_mip_blocks(tr.tex_id, cx, 0, spec.cell, spec.cell,
-                                                         tr.orig_blocks[k].data(), tr.orig_blocks[k].size());
-        }
-    } else if (style == kStyleXbox) {
-        // Aionios maps by position unless label_abxy is set. Changing
-        // the displayed pad must never change the underlying bindings.
-        constexpr int swap[4] = {1, 0, 3, 2};
-        for (int k = 0; k < 4 && ok; ++k) {
-            const uint32_t cx = static_cast<uint32_t>(4 + k) * spec.cell;
-            const auto &src = tr.orig_blocks[swap[k]];
-            ok = nxrt::gfx::texture_write_bc7_mip_blocks(tr.tex_id, cx, 0, spec.cell, spec.cell, src.data(), src.size());
-        }
-    } else {
-        // PlayStation glyphs: East confirms [Triangle, Square, Circle, Cross],
-        // or label-matched [Square, Triangle, Cross, Circle].
-        constexpr PsGlyph kPosEast[4]  = {kPsTriangle, kPsSquare, kPsCircle, kPsCross};
-        constexpr PsGlyph kLab[4]      = {kPsSquare, kPsTriangle, kPsCross, kPsCircle};
-        const PsGlyph *map = label_abxy ? kLab : kPosEast;
-        for (int k = 0; k < 4 && ok; ++k) {
-            const uint32_t cx = static_cast<uint32_t>(4 + k) * spec.cell;
-            const std::vector<uint8_t> rgba = render_ps_cell(spec.cell, map[k], spec.warm_glow);
-            const std::vector<uint8_t> blocks = encode_bc7_mip_chain(rgba, spec.cell);
-            ok = nxrt::gfx::texture_write_bc7_mip_blocks(tr.tex_id, cx, 0, spec.cell, spec.cell, blocks.data(), blocks.size());
-        }
-    }
-
-    if (ok) {
-        tr.applied_style = static_cast<int>(style);
-        tr.applied_label_abxy = label_abxy;
-        NXLOG_I(kTag, "patched %s (tex %u) -> %s%s", spec.name, tr.tex_id, style_name(style),
-                label_abxy ? " (label_abxy)" : "");
-    }
-    return ok;
-}
+    Picture pic_;
+    Levels game_;                   // as the game loaded it; empty until something is changed
+    std::vector<Made> made_;
+    std::vector<Tracked> textures_;
+    std::shared_ptr<Job> job_;
+    Choice last_;                   // for the log
+};
 
 }  // namespace detail
 
-// Run on the game's frame gate. No detached worker can access a texture
-// during shutdown. The prefix is outside the four edited cells.
+// Run on the game's frame gate.
 inline void tick() {
     using Clock = std::chrono::steady_clock;
-    static Clock::time_point next_poll, next_scan;
+    static Clock::time_point next_poll, next_look;
     const auto now = Clock::now();
     if (now < next_poll) return;
-    next_poll = now + std::chrono::milliseconds(200);
+    next_poll = now + std::chrono::milliseconds(100);
     const auto pad = nxrt::play::live_pad_config();
-    const auto style = detail::resolve_style(pad);
-    static std::array<std::vector<detail::TrackedAtlas>, 2> tracked;
-    const bool scan = now >= next_scan;
-    if (scan) next_scan = now + std::chrono::seconds(1);
-    for (size_t i = 0; i < tracked.size(); ++i) {
-        const auto& spec = detail::kAtlases[i];
-        auto& atlases = tracked[i];
-        if (scan) {
-            const auto ids = nxrt::gfx::texture_find_by_hash(
-                detail::kNvnFormatBptcUnorm, spec.width, spec.height, spec.prefix_hash, 4096);
-            std::erase_if(atlases, [&](const auto& a) {
-                return std::find(ids.begin(), ids.end(), a.tex_id) == ids.end();
-            });
-            for (auto id : ids) {
-                if (std::none_of(atlases.begin(), atlases.end(), [id](const auto& a) { return a.tex_id == id; })) {
-                    atlases.emplace_back().tex_id = id;
-                    NXLOG_I(detail::kTag, "tracked %s as texture %u", spec.name, id);
-                }
-            }
+    const auto want = detail::choice(detail::resolve_style(pad), pad.label_abxy);
+    static std::vector<detail::Watcher> pictures(std::begin(detail::kPictures), std::end(detail::kPictures));
+    if (now >= next_look) {
+        next_look = now + std::chrono::seconds(1);
+        static const auto shapes = [] {
+            std::vector<nxrt::gfx::TexShape> v;
+            for (const auto &p : pictures) v.push_back(p.shape());
+            return v;
+        }();
+        // Textures of the same size that hold another picture: once they have been drawn with, they are not looked at again.
+        static std::vector<uint64_t> others;
+        for (const auto &t : nxrt::gfx::texture_hash_prefixes(shapes.data(), shapes.size(), detail::kPrefix, &others)) {
+            const bool ours = std::any_of(pictures.begin(), pictures.end(), [&](auto &p) { return p.found(t); });
+            if (!ours) others.insert(std::upper_bound(others.begin(), others.end(), t.key()), t.key());
         }
-        for (auto& atlas : atlases) {
-            if (atlas.applied_style == style && atlas.applied_label_abxy == pad.label_abxy) continue;
-            if (!atlas.saved && style == detail::kStyleSwitch) continue;
-            detail::apply_atlas(spec, atlas, style, pad.label_abxy);
-        }
+        for (auto &p : pictures) p.looked();
     }
+    for (auto &p : pictures) p.update(want);
 }
 
 }  // namespace xc3::prompts

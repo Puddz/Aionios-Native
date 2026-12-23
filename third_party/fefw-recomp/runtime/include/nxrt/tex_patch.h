@@ -76,14 +76,33 @@ bool encode_bc3_rgba(uint32_t w, uint32_t h, const uint8_t* rgba, std::vector<ui
 // or a badge - looks the same at 2 "fast" and encodes in a fraction of the time; photographic content should keep the default.
 bool texture_patch_rgba(uint32_t id, uint32_t layer, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint8_t* rgba, int bc7_quality = -1);
 
-// Adapted from oakosb/xc3-ns2-recomp 52c1a03.
-// Finds live block-linear textures matching (nvn_format, width, height) whose first `prefix_size` bytes of tiled
-// storage hash to `prefix_hash` (FNV-1a 64-bit). Allows content-matched patching without shipping game bytes.
-std::vector<uint32_t> texture_find_by_hash(int nvn_format, uint32_t width, uint32_t height, uint64_t prefix_hash,
-                                           size_t prefix_size);
+// Adapted from oakosb/xc3-ns2-recomp 52c1a03 (finding a texture by a hash of its storage, so no game bytes are shipped).
+// The live textures of any of the `count` shapes, each with a hash (FNV-1a 64) of the first `prefix_size` bytes of its tiled storage;
+// textures with less storage than that are left out. One walk over the live textures, however many shapes. `skip` (optional): sorted
+// key()s of what need not be hashed again. A key changes when the texture is first drawn with, so one that was looked at before the game
+// had filled it is looked at once more.
+struct TexShape {
+    int nvn_format = 0;                  // NVNformat value, a format of 4x4 blocks
+    uint32_t width = 0, height = 0;
+};
+struct TexPrefix {
+    uint32_t id = 0;
+    bool uploaded = false;               // drawn with at least once: what it holds is what the game means it to hold
+    TexShape shape;
+    uint64_t hash = 0;
+    uint64_t key() const { return uint64_t{id} << 1 | (uploaded ? 1 : 0); }
+};
+std::vector<TexPrefix> texture_hash_prefixes(const TexShape* shapes, size_t count, size_t prefix_size, const std::vector<uint64_t>* skip);
+// The same hash of one live texture. False: no such texture, or less storage.
+bool texture_hash_prefix(uint32_t id, size_t prefix_size, uint64_t* hash);
 
-// Multi-mip variants for BC7 textures addressed by live texture id (layer 0): reads or writes the
-// rectangle (x, y, w, h) across every mip level where it remains block-aligned (4 << level).
-bool texture_read_bc7_mip_blocks(uint32_t id, uint32_t x, uint32_t y, uint32_t w, uint32_t h, std::vector<uint8_t>* blocks);
-bool texture_write_bc7_mip_blocks(uint32_t id, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint8_t* blocks, size_t size);
+// Layer 0 of a live BC7 texture, level by level: the size in texels (rounded down to whole blocks) and the blocks, row-major, 16 bytes
+// each. read stops at the first level smaller than a block. write takes the first levels.size() levels as read gave them, or any of them
+// left empty to skip it, and marks the texture written by the CPU, so it is uploaded again before its next use.
+struct Bc7Level {
+    uint32_t width = 0, height = 0;
+    std::vector<uint8_t> blocks;
+};
+bool texture_read_bc7_levels(uint32_t id, std::vector<Bc7Level>* levels);
+bool texture_write_bc7_levels(uint32_t id, const std::vector<Bc7Level>& levels);
 }  // namespace nxrt::gfx

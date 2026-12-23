@@ -94,8 +94,8 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Dead zones (advanced) | `controls.ini` | `[pad] deadzone`, `right_deadzone` | `0.1`, `0.1` |
 | Right-stick look sensitivity (advanced), invert right-stick Y | `controls.ini` | `[pad] look_sens`, `invert_y` | `1`, `0` |
 | Mouse camera, mouse sensitivity (advanced) | `controls.ini` | `[mouse] camera_capture`, `stick_scale` | `1`, `8` |
-| Button icons | `controls.ini` | `[prompts] style` | `auto`, `switch`, `xbox`, `playstation`, `keyboard` (Switch icons) |
-| Button layout | `controls.ini` | `[pad] label_abxy` | `0` (Nintendo, by position) |
+| Button icons (menus, tips and battle; the sticks and the drawings of a controller stay as they are) | `controls.ini` | `[prompts] style` | `auto`; `switch`, `xbox`, `playstation`, `keyboard` (Switch icons) |
+| Button layout | `controls.ini` | `[pad] label_abxy` | `0` (Nintendo, by position: the right button confirms, B on an Xbox controller); `1` (Xbox, by label: A confirms) |
 | When the game starts | `launcher.ini` | `[launcher] minimize_on_play` | `1` (minimise the launcher) |
 | Heroes' Vault (standalone) (advanced) | `launcher.ini` | `[launcher] show_vault` | `0` (the button is hidden) |
 
@@ -130,7 +130,7 @@ Most mods for this game were made before the Switch 2 Edition. What becomes of t
 |---|---|
 | models (`chr/**/*.wimdo`, `*.wismt`) | converted when the game starts. A model carries compiled shaders, and the Switch 1's do not run on the Switch 2's graphics chip, so the setup gives the model the shaders of the same model in your own copy of the game. The mod's folder is not changed; the results are in `cache/mods`. A model whose shaders match none of the game's is left out, and the game's own is shown. |
 | textures (`chr/tex/**`) | used as they are, also in another size than the game's. |
-| menu pictures (`menu/image/*.wilay`) | used as they are, but many are half as large as the Switch 2 Edition expects: icons come out small, and text can overlap them. |
+| menu pictures (`menu/image/*.wilay`) | used as they are, but many are half as large as the Switch 2 Edition expects: icons come out small, and text can overlap them. For the buttons of an Xbox or PlayStation controller no mod is needed: that is the setting Button icons. |
 | data tables (`*.bdat`) | used as they are. One made from an older version of the game can lack entries this version needs, and the game may stop. |
 
 `logs/setup.log` says for each mod which models were converted and which files are not in this version of the game or are

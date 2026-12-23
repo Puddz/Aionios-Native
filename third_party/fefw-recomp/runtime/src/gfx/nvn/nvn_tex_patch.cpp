@@ -469,67 +469,88 @@ bool texture_read_bc7_level(const void* guest, uint32_t level, std::vector<uint8
 }
 
 // Adapted from oakosb/xc3-ns2-recomp 52c1a03.
-std::vector<uint32_t> texture_find_by_hash(int nvn_format, uint32_t width, uint32_t height, uint64_t prefix_hash,
-                                           size_t prefix_size) {
-    struct Want { int fmt; uint32_t w, h; } want{nvn_format, width, height};
+namespace {
+TexPrefix unhashed(const Texture& t) {
+    TexPrefix p;
+    p.id = t.id;
+    p.uploaded = (t.prep_flags.load() & 1) != 0;
+    return p;
+}
+uint64_t prefix_hash(const Texture& t, size_t size) {
+    const uint8_t* p = static_cast<const uint8_t*>(t.mem);
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (size_t i = 0; i < size; ++i) h = (h ^ p[i]) * 0x100000001b3ull;
+    return h;
+}
+}  // namespace
+
+std::vector<TexPrefix> texture_hash_prefixes(const TexShape* shapes, size_t count, size_t prefix_size, const std::vector<uint64_t>* skip) {
+    struct Want { const TexShape* shapes; size_t count, size; const std::vector<uint64_t>* skip; } want{shapes, count, prefix_size, skip};
     auto pred = [](const Texture& t, void* u) {
         const Want& wt = *static_cast<const Want*>(u);
-        return block4(t) && (!wt.fmt || t.fmt->nvn == wt.fmt) && static_cast<uint32_t>(t.b.width) == wt.w &&
-               static_cast<uint32_t>(t.b.height) == wt.h;
+        const uint32_t w = static_cast<uint32_t>(t.b.width), h = static_cast<uint32_t>(t.b.height);
+        for (size_t i = 0; i < wt.count; ++i) {
+            const TexShape& s = wt.shapes[i];
+            if (s.width == w && s.height == h && block4(t) && t.fmt->nvn == s.nvn_format)
+                return t.storage_size >= wt.size && !(wt.skip && std::binary_search(wt.skip->begin(), wt.skip->end(), unhashed(t).key()));
+        }
+        return false;
     };
-    std::vector<uint32_t> out;
-    if (!prefix_size) return out;
+    std::vector<TexPrefix> out;
+    if (!shapes || !count || !prefix_size) return out;
     for (const Ref<Texture>& r : nvn::be::texture_registry_collect(pred, &want)) {
-        const Texture* t = r.get();
-        if (t->storage_size < prefix_size) continue;
-        const uint8_t* p = static_cast<const uint8_t*>(t->mem);
-        uint64_t h = 0xcbf29ce484222325ull;
-        for (size_t i = 0; i < prefix_size; ++i) h = (h ^ p[i]) * 0x100000001b3ull;
-        if (h == prefix_hash) out.push_back(t->id);
+        const Texture& t = *r.get();
+        TexPrefix p = unhashed(t);
+        p.shape = {t.fmt->nvn, static_cast<uint32_t>(t.b.width), static_cast<uint32_t>(t.b.height)};
+        p.hash = prefix_hash(t, prefix_size);
+        out.push_back(p);
     }
     return out;
 }
 
-bool texture_read_bc7_mip_blocks(uint32_t id, uint32_t x, uint32_t y, uint32_t w, uint32_t h, std::vector<uint8_t>* blocks) {
+bool texture_hash_prefix(uint32_t id, size_t prefix_size, uint64_t* hash) {
     Ref<Texture> r = texture_by_id(id);
-    if (!r || !blocks || !is_bc7(*r)) return false;
-    const uint32_t n = rect_levels(r.get(), x, y, w, h);
-    if (n == 0) return false;
-    blocks->clear();
-    bool ok = true;
-    for (uint32_t l = 0; l < n && ok; ++l) {
-        const uint32_t lw = w >> l, lh = h >> l, lx = x >> l, ly = y >> l;
-        const size_t row = static_cast<size_t>(lw / 4) * 16;
-        ok = with_level(r.get(), l, lx, ly, lw, lh, false, [&](uint8_t* lin, size_t stride) {
-            for (uint32_t by = 0; by < lh / 4; ++by) {
-                const uint8_t* src = lin + (ly / 4 + by) * stride + static_cast<size_t>(lx / 4) * 16;
-                blocks->insert(blocks->end(), src, src + row);
-            }
-        });
-    }
-    return ok;
+    if (!r || !hash || !prefix_size || r->storage_size < prefix_size) return false;
+    *hash = prefix_hash(*r, prefix_size);
+    return true;
 }
 
-bool texture_write_bc7_mip_blocks(uint32_t id, uint32_t x, uint32_t y, uint32_t w, uint32_t h, const uint8_t* blocks, size_t size) {
+bool texture_read_bc7_levels(uint32_t id, std::vector<Bc7Level>* levels) {
     Ref<Texture> r = texture_by_id(id);
-    if (!r || !blocks || !is_bc7(*r)) return false;
-    const uint32_t n = rect_levels(r.get(), x, y, w, h);
-    if (n == 0) return false;
-    size_t required = 0;
-    for (uint32_t l = 0; l < n; ++l) required += size_t(w >> l) * (h >> l);
-    if (size < required) return false;
-    size_t at = 0;
+    if (!r || !levels || !is_bc7(*r)) return false;
+    const nvn::be::TexLayout tl = nvn::be::compute_texture_layout(r->b);
+    if (!tl.valid || !tl.block_linear) return false;
+    levels->clear();
+    for (uint32_t l = 0; l < tl.layout.levels.size(); ++l) {
+        Bc7Level out;
+        out.width = tl.layout.levels[l].width & ~3u;
+        out.height = tl.layout.levels[l].height & ~3u;
+        if (!out.width || !out.height) break;
+        const size_t row = static_cast<size_t>(out.width / 4) * 16;
+        out.blocks.resize(row * (out.height / 4));
+        if (!with_level(r.get(), l, 0, 0, out.width, out.height, false, [&](uint8_t* lin, size_t stride) {
+                for (uint32_t by = 0; by < out.height / 4; ++by) std::memcpy(&out.blocks[by * row], lin + by * stride, row);
+            }))
+            return false;
+        levels->push_back(std::move(out));
+    }
+    return !levels->empty();
+}
+
+bool texture_write_bc7_levels(uint32_t id, const std::vector<Bc7Level>& levels) {
+    Ref<Texture> r = texture_by_id(id);
+    if (!r || !is_bc7(*r)) return false;
     bool ok = true;
-    for (uint32_t l = 0; l < n && ok; ++l) {
-        const uint32_t lw = w >> l, lh = h >> l, lx = x >> l, ly = y >> l;
-        const size_t row = static_cast<size_t>(lw / 4) * 16;
-        if (at + row * (lh / 4) > size) return false;
-        ok = with_level(r.get(), l, lx, ly, lw, lh, true, [&](uint8_t* lin, size_t stride) {
-            for (uint32_t by = 0; by < lh / 4; ++by, at += row)
-                std::memcpy(lin + (ly / 4 + by) * stride + static_cast<size_t>(lx / 4) * 16, blocks + at, row);
+    for (uint32_t l = 0; l < levels.size() && ok; ++l) {
+        const Bc7Level& in = levels[l];
+        if (in.blocks.empty()) continue;
+        const size_t row = static_cast<size_t>(in.width / 4) * 16;
+        if (in.blocks.size() != row * (in.height / 4)) return false;
+        ok = with_level(r.get(), l, 0, 0, in.width, in.height, true, [&](uint8_t* lin, size_t stride) {
+            for (uint32_t by = 0; by < in.height / 4; ++by) std::memcpy(lin + by * stride, &in.blocks[by * row], row);
         });
     }
-    if (ok) mark_written(r.get());
+    mark_written(r.get());
     return ok;
 }
 

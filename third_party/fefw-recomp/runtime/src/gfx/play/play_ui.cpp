@@ -1636,9 +1636,9 @@ void tab_controls(UiHost& host, const LiveStatus& live, Page& p, float bottom_h)
             case PromptStyle::Keyboard:    ps_idx = 4; break;
             default:                       ps_idx = 0; break;
         }
-        if (card_choice("prompt_style", "手柄类型 / 按键提示", "Controller / Prompts",
-                        "切换面键图标，不更改按键布局。自动模式跟随使用中的手柄。键盘模式保留 Switch 图标。",
-                        "Changes face-button icons only. Auto follows the active pad. Keyboard keeps Switch icons. Use Button layout to change the bindings.",
+        if (card_choice("prompt_style", "按键图标", "Button icons",
+                        "更改菜单、提示和战斗中显示的按键图标，不更改按键功能（由“按键布局”决定）。自动模式跟随使用中的手柄。键盘模式保留 Switch 图标。",
+                        "The button icons in menus, tips and battle. What the buttons do is set by Button layout. Auto follows the controller in use. Keyboard keeps the Switch icons.",
                         &ps_idx, kPromptZh, kPromptEn, 5, false, true)) {
             static const PromptStyle kMap[] = {PromptStyle::Auto, PromptStyle::Switch, PromptStyle::Xbox, PromptStyle::PlayStation,
                                                PromptStyle::Keyboard};
