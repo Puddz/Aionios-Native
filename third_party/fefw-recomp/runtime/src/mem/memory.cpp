@@ -14,6 +14,8 @@
 
 #include <windows.h>
 
+#include "alias_window.h"
+
 #include <algorithm>
 #include <atomic>
 #include <functional>
@@ -66,7 +68,7 @@ std::atomic<bool> g_inited{false};
 std::atomic<uint64_t> g_default_heap{0};  // bytes, from Config or [memory] heap_gb
 std::mutex g_alias_base_mu;
 std::atomic<uint64_t> g_alias_base{0};
-std::atomic<uint64_t> g_alias_guard{0};   // init()-time MEM_RESERVE holding the alias window before Vulkan/drivers load
+std::atomic<uint64_t> g_alias_guard{0};   // where the window cannot be held for good (alias_window.cpp): a plain reservation until the first map
 
 bool host_range_free(uint64_t base, uint64_t size, MEMORY_BASIC_INFORMATION* blocker = nullptr) {
     uint64_t cur = base;
@@ -83,6 +85,21 @@ bool host_range_free(uint64_t base, uint64_t size, MEMORY_BASIC_INFORMATION* blo
         cur = r_end;
     }
     return true;
+}
+
+bool under_wine() {
+    static const bool v = [] {
+        const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+        return ntdll && GetProcAddress(ntdll, "wine_get_version");
+    }();
+    return v;
+}
+
+// [memory] hold_window: auto (default) = yes unless running under Wine (not tried there), true, false.
+bool hold_window_wanted() {
+    const std::string v = nxrt::config_get_str("memory", "hold_window", "auto");
+    if (v == "auto") return !under_wine();
+    return nxrt::config_get_bool("memory", "hold_window", true);
 }
 
 uint64_t select_alias_base() {
@@ -306,6 +323,22 @@ void init_heap_tables(uint64_t size) {
     if (!g_heap_veh) NXLOG_W(kTag, "AddVectoredExceptionHandler failed: the heap cannot commit lazily");
 }
 
+// A view of the heap section at exactly `at`, in the held window or outside it. False: nothing is mapped, GetLastError says why.
+bool map_view_at(uint64_t offset, uint64_t size, uint64_t at, Prot p) {
+    if (window_owns(at, size)) return window_map_view(g_section, offset, size, at, p != Prot::R);
+    void* v = MapViewOfFileEx(g_section, p == Prot::R ? FILE_MAP_READ : FILE_MAP_ALL_ACCESS, static_cast<DWORD>(offset >> 32),
+                              static_cast<DWORD>(offset & 0xFFFFFFFFu), static_cast<SIZE_T>(size), reinterpret_cast<void*>(at));
+    if (reinterpret_cast<uint64_t>(v) == at) return true;
+    if (v) {
+        UnmapViewOfFile(v);
+        SetLastError(ERROR_INVALID_ADDRESS);
+    }
+    return false;
+}
+bool unmap_view_at(uint64_t at, uint64_t size) {
+    return window_owns(at, size) ? window_unmap_view(at, size) : UnmapViewOfFile(reinterpret_cast<void*>(at)) != 0;
+}
+
 // First address >= from at which `size` bytes are free in the alias region; 0 when there is none.
 uint64_t find_free_alias(uint64_t from, uint64_t size) {
     const uint64_t base = alias_base();
@@ -361,14 +394,20 @@ bool init(const Config& cfg) {
             return false;
         }
         // Hold the alias window BEFORE Vulkan / ICDs initialize so bottom-up 256 GiB driver VA arenas (issue #33) cannot
-        // swallow 0x2000000000..0x4000000000; released lazily once the guest / heap starts mapping inside it.
+        // swallow 0x2000000000..0x4000000000, and keep it: drivers allocate later too (alias_window.cpp). Where that does not work, a
+        // plain reservation is given up once the guest / heap starts mapping inside it.
         std::lock_guard al(g_alias_base_mu);
         uint64_t chosen = g_alias_base.load(std::memory_order_relaxed);
         if (!chosen) {
             chosen = select_alias_base();
             g_alias_base.store(chosen, std::memory_order_release);
         }
-        if (g_alias_guard.load(std::memory_order_relaxed) == 0) {
+        if (hold_window_wanted() && window_hold(chosen)) {
+            NXLOG_I(kTag, "init: alias window %llx (+%llx) held for the whole session", static_cast<unsigned long long>(chosen),
+                    static_cast<unsigned long long>(kAliasSize));
+        } else if (g_alias_guard.load(std::memory_order_relaxed) == 0) {
+            NXLOG_W(kTag, "init: alias window %llx (+%llx) held only until the game's first map call: other memory can get in its way later",
+                    static_cast<unsigned long long>(chosen), static_cast<unsigned long long>(kAliasSize));
             void* guard = VirtualAlloc(reinterpret_cast<void*>(chosen), static_cast<SIZE_T>(kAliasSize), MEM_RESERVE, PAGE_NOACCESS);
             if (guard && reinterpret_cast<uint64_t>(guard) == chosen) {
                 g_alias_guard.store(chosen, std::memory_order_release);
@@ -397,8 +436,7 @@ void shutdown() {
     {
         std::lock_guard hl(g_heap_mu);
         for (auto& [view, rec] : g_aliases) {
-            (void)rec;
-            if (!UnmapViewOfFile(reinterpret_cast<void*>(view))) {
+            if (!unmap_view_at(view, rec.size)) {
                 DWORD e = GetLastError();
                 NXLOG_E(kTag, "shutdown: UnmapViewOfFile(alias %llx) failed, error %lu",
                         static_cast<unsigned long long>(view), static_cast<unsigned long>(e));
@@ -442,6 +480,7 @@ void shutdown() {
         g_kernel_next = kKernelBase;
     }
     release_alias_guard();
+    window_let_go();
     g_default_heap.store(0);
     g_alias_base.store(0, std::memory_order_release);
     g_inited.store(false);
@@ -671,8 +710,7 @@ bool heap_create(uint64_t reserve_bytes) {
     }
     // [memory] heap_section: auto (default) = a section unless running under Wine (memory.h), 1 = always, 0 = never
     const std::string mode = nxrt::config_get_str("memory", "heap_section", "auto");
-    const HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
-    const bool wine = ntdll && GetProcAddress(ntdll, "wine_get_version");
+    const bool wine = under_wine();
     // A big heap used to take the private path unconditionally, because a 10.4 GiB MapViewOfFileEx at kHeapBase once failed with
     // ERROR_INVALID_ADDRESS (HANDOVER 80). The section view works again as of 2026-11-14 (measured: "section of 12288 MiB, primary
     // view at 7800000000"), and the private path costs the alias views every NVN pool needs. So the section is now tried for every
@@ -893,23 +931,13 @@ uint64_t heap_alias(uint64_t offset, uint64_t size, uint64_t at, Prot p) {
     }
     // A view of a granted page that is not committed yet would read zeros the guest never wrote: commit first (lazy commit).
     if (!heap_touch_locked(kHeapBase + offset, kHeapBase + offset + size)) return 0;
-    const DWORD access = (p == Prot::R) ? FILE_MAP_READ : FILE_MAP_ALL_ACCESS;
-    const DWORD off_hi = static_cast<DWORD>(offset >> 32);
-    const DWORD off_lo = static_cast<DWORD>(offset & 0xFFFFFFFFu);
-
     ww::ban_section(offset, size);   // before the view exists: writes through it would not fault in the primary view
     if (at != 0) {
-        void* v = MapViewOfFileEx(g_section, access, off_hi, off_lo, static_cast<SIZE_T>(size), reinterpret_cast<void*>(at));
-        if (!v) {
+        if (!map_view_at(offset, size, at, p)) {
             DWORD e = GetLastError();
-            NXLOG_E(kTag, "heap_alias at %llx (section %llx, +%llx): MapViewOfFileEx failed, error %lu",
+            NXLOG_E(kTag, "heap_alias at %llx (section %llx, +%llx): mapping the view failed, error %lu",
                     static_cast<unsigned long long>(at), static_cast<unsigned long long>(offset),
                     static_cast<unsigned long long>(size), static_cast<unsigned long>(e));
-            return 0;
-        }
-        if (reinterpret_cast<uint64_t>(v) != at) {
-            UnmapViewOfFile(v);
-            NXLOG_E(kTag, "heap_alias: view landed at %p, not %llx", v, static_cast<unsigned long long>(at));
             return 0;
         }
         g_aliases.emplace(at, Alias{size, offset});
@@ -923,15 +951,13 @@ uint64_t heap_alias(uint64_t offset, uint64_t size, uint64_t at, Prot p) {
     for (int tries = 0; tries < kAliasTries; tries++) {
         cand = find_free_alias(cand, size);
         if (!cand) break;
-        void* v = MapViewOfFileEx(g_section, access, off_hi, off_lo, static_cast<SIZE_T>(size), reinterpret_cast<void*>(cand));
-        if (v && reinterpret_cast<uint64_t>(v) == cand) {
+        if (map_view_at(offset, size, cand, p)) {
             g_aliases.emplace(cand, Alias{size, offset});
             g_alias_used[cand] = size;
             NXLOG_I(kTag, "heap alias: section %llx (+%llx) at %llx", static_cast<unsigned long long>(offset),
                     static_cast<unsigned long long>(size), static_cast<unsigned long long>(cand));
             return cand;
         }
-        if (v) UnmapViewOfFile(v);
         NXLOG_W(kTag, "heap_alias: %llx is taken (error %lu): marking it unusable",
                 static_cast<unsigned long long>(cand), static_cast<unsigned long>(GetLastError()));
         g_alias_used[cand] = size;  // refused by the kernel: never offer it again
@@ -957,8 +983,8 @@ bool heap_alias_unmap(uint64_t view_addr) {
         NXLOG_W(kTag, "heap_alias_unmap: %llx is not an alias view", static_cast<unsigned long long>(view_addr));
         return false;
     }
-    if (!UnmapViewOfFile(reinterpret_cast<void*>(view_addr))) {
-        NXLOG_E(kTag, "heap_alias_unmap %llx: UnmapViewOfFile failed, error %lu",
+    if (!unmap_view_at(view_addr, it->second.size)) {
+        NXLOG_E(kTag, "heap_alias_unmap %llx: unmapping the view failed, error %lu",
                 static_cast<unsigned long long>(view_addr), static_cast<unsigned long>(GetLastError()));
         return false;
     }

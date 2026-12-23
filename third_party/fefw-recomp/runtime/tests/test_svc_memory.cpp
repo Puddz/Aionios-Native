@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <vector>
 
 NXTEST_GROUP(svc_memory)
 
@@ -517,9 +518,70 @@ NXTEST(map_physical_memory_runs) {
     CHECK_EQ(svc(0x2D, addr, size / 2).rc, 0u);
     CHECK_EQ(svc(0x2D, addr + size / 2, size / 2).rc, 0u);
     for (uint64_t a = addr & ~0xffffull; a < addr + size; a += 0x10000) {
-        MEMORY_BASIC_INFORMATION mi{};
-        VirtualQuery(reinterpret_cast<void*>(a), &mi, sizeof mi);
-        CHECK_EQ(mi.State, static_cast<DWORD>(MEM_FREE));
+        CHECK(mem::host_range_is_free(a, 0x10000));
+    }
+    teardown();
+}
+
+// The game maps and unmaps pieces of all sizes for hours while drivers of the same process allocate memory of their own: every address
+// the game asks for must stay available. Up to v0.1.103 such a driver block in the window stopped the game with 0xD401 (2026-12-23).
+NXTEST(map_physical_memory_beside_other_allocations) {
+    setup();
+    if (!mem::window_held()) {
+        teardown();
+        nxtest::skip("the alias window is not held here");
+        return;
+    }
+    constexpr uint64_t kSpan = 48 * kMiB, kPages = kSpan / kPg;
+    const uint64_t base = mem::alias_base() + 0x4a500000;
+    std::vector<uint32_t> model(kPages, 0);      // 0: not mapped, else the value written into the page
+    uint32_t seed = 12345, stamp = 0, got = 0;
+    auto rnd = [&](uint32_t n) { seed = seed * 1664525u + 1013904223u; return static_cast<uint32_t>((uint64_t{seed} * n) >> 32); };
+    auto foreign = [&](uint64_t addr, uint64_t size) {
+        void* p = VirtualAlloc(reinterpret_cast<void*>(addr & ~0xffffull), size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE | PAGE_WRITECOMBINE);
+        if (p) ++got;                            // kept: this is what stopped the game
+    };
+    for (int step = 0; step < 3000; ++step) {
+        const uint64_t n = rnd(4) ? 1 + rnd(64) : 1 + rnd(3000);
+        const uint64_t first = rnd(static_cast<uint32_t>(kPages - n));
+        foreign(base + rnd(kSpan / 0x10000) * 0x10000ull, 0x10000);
+        foreign(base + first * kPg, 0x18a0000);
+        if (rnd(2)) {
+            CHECK_EQ(svc(0x2C, base + first * kPg, n * kPg).rc, 0u);
+            for (uint64_t i = first; i < first + n; ++i) {
+                uint32_t* w = word_at(base + i * kPg);
+                CHECK_EQ(*w, model[i]);          // kept when it was mapped, zero when it is new
+                if (!model[i]) *w = model[i] = ++stamp;
+            }
+        } else {
+            CHECK_EQ(svc(0x2D, base + first * kPg, n * kPg).rc, 0u);
+            for (uint64_t i = first; i < first + n; ++i) model[i] = 0;
+        }
+    }
+    for (uint64_t i = 0; i < kPages; ++i) {
+        CHECK_EQ(mem::is_mapped(base + i * kPg, kPg), model[i] != 0);
+        if (model[i]) CHECK_EQ(*word_at(base + i * kPg), model[i]);
+    }
+    CHECK_EQ(got, 0u);
+    CHECK_EQ(svc(0x2D, base, kSpan).rc, 0u);
+    teardown();
+    CHECK_EQ(touch(base, false), 0);
+}
+
+// A map across the edge of the window: two host reservations, one on each side.
+NXTEST(map_physical_memory_across_the_window_edge) {
+    setup();
+    const uint64_t edge = mem::alias_base() + mem::kAliasSize, addr = edge - 3 * 0x10000 - kPg, size = 6 * 0x10000;
+    if (mem::host_range_is_free(edge, 4 * 0x10000)) {
+        CHECK_EQ(svc(0x2C, addr, size).rc, 0u);
+        for (uint64_t a = addr; a < addr + size; a += kPg) *word_at(a) = static_cast<uint32_t>(a >> 12);
+        for (uint64_t a = addr; a < addr + size; a += kPg) CHECK_EQ(*word_at(a), static_cast<uint32_t>(a >> 12));
+        CHECK_EQ(svc(0x2D, addr, size).rc, 0u);
+        CHECK(mem::host_range_is_free(edge - 4 * 0x10000, 4 * 0x10000));
+        CHECK(mem::host_range_is_free(edge, 4 * 0x10000));
+        CHECK_EQ(svc(0x2C, addr, size).rc, 0u);
+        CHECK_EQ(*word_at(edge), 0u);
+        CHECK_EQ(svc(0x2D, addr, size).rc, 0u);
     }
     teardown();
 }

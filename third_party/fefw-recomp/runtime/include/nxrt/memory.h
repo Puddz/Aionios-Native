@@ -28,7 +28,7 @@ constexpr uint64_t kHeapMax = 0x300000000ull;       // 12 GiB for the heap view 
 constexpr uint64_t kAliasBase = 0x2000000000ull;
 constexpr uint64_t kAliasSize = 0x2000000000ull;    // 128 GiB: [0x2000000000, 0x4000000000)
 uint64_t alias_base();   // kAliasBase when host-free, else a host-free 128 GiB aligned window in [0x0800000000, kMainBase)
-void release_alias_guard();   // drop init()'s placeholder guard so alias granules/views can map MEM_FREE host pages
+void release_alias_guard();   // where the window cannot be held (below): give init()'s plain reservation of it up, so that the game can map there
 constexpr uint64_t kStackBase = 0x7C00000000ull;    // guest thread stacks handed out by the runtime
 constexpr uint64_t kStackSize = 0x100000000ull;
 constexpr uint64_t kKernelBase = 0x7E00000000ull;   // TLS regions, main-thread stack, kernel-owned memory
@@ -56,6 +56,17 @@ bool decommit(uint64_t addr, uint64_t size);
 bool protect(uint64_t addr, uint64_t size, Prot p);
 uint64_t alloc_kernel(uint64_t size, uint64_t align = kPage);   // committed RW memory from the kernel region (bump allocator)
 bool is_mapped(uint64_t addr, uint64_t size);                // every byte of the range is committed and accessible (VirtualQuery)
+
+// ---- host memory in the map region ----------------------------------------------------------------------------------
+// init() holds the whole alias window for the session with Windows placeholders ([memory] hold_window), so that nothing else in the
+// process, a graphics driver or DLSS for one, can settle where the game will map next: the game picks the address itself and stops when it
+// is refused. These calls swap pieces of the window in and out. Outside the window, or where it cannot be held, they are the plain
+// VirtualQuery, VirtualAlloc and VirtualFree. addr and size are multiples of kAllocGranularity.
+bool window_held();
+bool host_range_is_free(uint64_t addr, uint64_t size);                   // nobody uses any of it
+// Reserves exactly [addr, addr + size), read-write once committed. False when a part of it is taken, or when it crosses an edge of the window.
+bool host_reserve_at(uint64_t addr, uint64_t size, bool write_watch);
+bool host_release_at(uint64_t addr, uint64_t size);                      // a whole reservation made by host_reserve_at
 
 // ---- heap section ---------------------------------------------------------------------------------------------------
 // One pagefile-backed section (SEC_RESERVE, nothing is charged until committed) with a primary view at kHeapBase. Under Wine

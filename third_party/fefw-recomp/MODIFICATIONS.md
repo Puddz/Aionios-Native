@@ -834,3 +834,9 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2026-12-23: a part of the HUD can be pinned (`Part::pinned` in runtime/include/nxrt/hud_parts.h): it stands over something in the world, so the
   editor (runtime/src/gfx/play/play_hud_edit.cpp) sizes, fades and hides it but does not move it, and draws a sample in its frame (GitHub issue
   #12). runtime/docs/CONFIG.md names the three there are, `quest_marker`, `npc_icons` and `npc_speech`.
+- 2026-12-23: the address space the game maps its memory in stays reserved for the whole session, with Windows placeholders (new files
+  runtime/src/mem/alias_window.h and alias_window.cpp; `window_held`, `host_range_is_free`, `host_reserve_at` and `host_release_at` in
+  runtime/include/nxrt/memory.h, used by runtime/src/kernel/svc_memory.cpp and runtime/src/mem/memory.cpp). It had been given up at the
+  game's first map call, and a graphics driver's memory could then lie where the game wanted to map next: the game stopped with 0xD401 (a
+  player with DLSS on). New key `[memory] hold_window`. Tests in runtime/tests/test_memory.cpp and runtime/tests/test_svc_memory.cpp.
+  Regenerated runtime/docs/CONFIG.md.

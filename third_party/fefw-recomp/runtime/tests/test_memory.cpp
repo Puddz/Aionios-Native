@@ -605,24 +605,130 @@ NXTEST(heap_protect_cycle_is_fast_with_full_heap) {
     mem::shutdown();
 }
 
+namespace {
+DWORD host_state(uint64_t addr) {
+    MEMORY_BASIC_INFORMATION mbi{};
+    return VirtualQuery(reinterpret_cast<const void*>(addr), &mbi, sizeof mbi) == sizeof mbi ? mbi.State : 0;
+}
+// What a graphics driver does: memory of its own at an address nobody seems to use. True when Windows gives it.
+bool foreign_alloc(uint64_t addr, uint64_t size) {
+    void* p = VirtualAlloc(reinterpret_cast<void*>(addr), size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE | PAGE_WRITECOMBINE);
+    if (p) VirtualFree(p, 0, MEM_RELEASE);
+    return p != nullptr;
+}
+}  // namespace
+
+// Where the window cannot be held for good ([memory] hold_window = false, Wine): a plain reservation until the first map.
 NXTEST(alias_guard_reserves_until_released_or_mapped) {
     mem::shutdown();
+    nxrt::config_set("memory", "hold_window", "false");
     CHECK(mem::init());
+    CHECK(!mem::window_held());
     const uint64_t base = mem::alias_base();
-    MEMORY_BASIC_INFORMATION mbi{};
-    CHECK_EQ(VirtualQuery(reinterpret_cast<const void*>(base), &mbi, sizeof mbi), sizeof mbi);
-    CHECK_EQ(mbi.State, static_cast<DWORD>(MEM_RESERVE));
+    CHECK_EQ(host_state(base), static_cast<DWORD>(MEM_RESERVE));
     mem::release_alias_guard();
-    CHECK_EQ(VirtualQuery(reinterpret_cast<const void*>(base), &mbi, sizeof mbi), sizeof mbi);
-    CHECK_EQ(mbi.State, static_cast<DWORD>(MEM_FREE));
+    CHECK_EQ(host_state(base), static_cast<DWORD>(MEM_FREE));
+    CHECK(mem::host_range_is_free(base, kGr));
+    CHECK(mem::host_reserve_at(base, 2 * kGr, true));
+    CHECK(!mem::host_range_is_free(base + kGr, kGr));
+    CHECK(mem::host_release_at(base, 2 * kGr));
+    CHECK_EQ(host_state(base), static_cast<DWORD>(MEM_FREE));
     mem::shutdown();
 
     // Also verify shutdown() cleanly releases an untouched alias guard.
     CHECK(mem::init());
     const uint64_t base2 = mem::alias_base();
-    CHECK_EQ(VirtualQuery(reinterpret_cast<const void*>(base2), &mbi, sizeof mbi), sizeof mbi);
-    CHECK_EQ(mbi.State, static_cast<DWORD>(MEM_RESERVE));
+    CHECK_EQ(host_state(base2), static_cast<DWORD>(MEM_RESERVE));
     mem::shutdown();
-    CHECK_EQ(VirtualQuery(reinterpret_cast<const void*>(base2), &mbi, sizeof mbi), sizeof mbi);
-    CHECK_EQ(mbi.State, static_cast<DWORD>(MEM_FREE));
+    CHECK_EQ(host_state(base2), static_cast<DWORD>(MEM_FREE));
+    nxrt::config_set("memory", "hold_window", "auto");
+}
+
+// The window is ours for the whole session: nothing else can get in, before, between and after the pieces that are in use.
+NXTEST(alias_window_stays_held) {
+    mem::shutdown();
+    nxrt::config_set("memory", "hold_window", "true");
+    CHECK(mem::init());
+    if (!mem::window_held()) {
+        mem::shutdown();
+        nxrt::config_set("memory", "hold_window", "auto");
+        nxtest::skip("this system has no placeholders");
+        return;
+    }
+    const uint64_t base = mem::alias_base(), end = base + mem::kAliasSize;
+    mem::release_alias_guard();   // the first map call does this: it must not open the window any more
+    CHECK(!foreign_alloc(base + 0x4a520000, 0x18a0000));
+    CHECK(mem::host_range_is_free(base, mem::kAliasSize));
+
+    // three pieces beside each other, the middle one back: held, free for us, and not joined with what is in use
+    for (uint64_t i = 0; i < 3; ++i) CHECK(mem::host_reserve_at(base + i * 4 * kGr, 4 * kGr, true));
+    CHECK(!mem::host_reserve_at(base + 4 * kGr, kGr, true));
+    CHECK(mem::host_release_at(base + 4 * kGr, 4 * kGr));
+    CHECK(!foreign_alloc(base + 4 * kGr, 4 * kGr));
+    CHECK(mem::host_range_is_free(base + 4 * kGr, 4 * kGr));
+    CHECK(!mem::host_range_is_free(base + 3 * kGr, 2 * kGr));
+    CHECK(!mem::host_reserve_at(base + 3 * kGr, 2 * kGr, true));
+    // two pieces that came back apart, taken again across their common edge
+    CHECK(mem::host_release_at(base, 4 * kGr));
+    CHECK(mem::host_reserve_at(base + 2 * kGr, 4 * kGr, true));
+    CHECK(VirtualAlloc(reinterpret_cast<void*>(base + 2 * kGr), 4 * kGr, MEM_COMMIT, PAGE_READWRITE) != nullptr);
+    word_at(base + 4 * kGr)[0] = 7;
+    CHECK(!mem::host_range_is_free(base, 4 * kGr));
+    CHECK(mem::host_range_is_free(base, 2 * kGr));
+    CHECK(mem::host_range_is_free(base + 6 * kGr, 2 * kGr));
+    CHECK(!foreign_alloc(base, 2 * kGr));
+    CHECK(!foreign_alloc(base + 6 * kGr, 2 * kGr));
+    CHECK(mem::host_release_at(base + 2 * kGr, 4 * kGr));
+    CHECK(mem::host_release_at(base + 8 * kGr, 4 * kGr));
+    CHECK(mem::host_range_is_free(base, mem::kAliasSize));
+
+    // both edges: the last piece is ours, a range across an edge is refused, memory outside works as ever
+    CHECK(mem::host_reserve_at(end - kGr, kGr, true));
+    CHECK(mem::host_release_at(end - kGr, kGr));
+    CHECK(!mem::host_range_is_free(end - kGr, 2 * kGr));
+    CHECK(!mem::host_reserve_at(end - kGr, 2 * kGr, true));
+    CHECK(!mem::host_reserve_at(base - kGr, 2 * kGr, true));
+    if (mem::host_range_is_free(end, kGr)) {
+        CHECK(mem::host_reserve_at(end, kGr, true));
+        CHECK(mem::host_release_at(end, kGr));
+        CHECK_EQ(host_state(end), static_cast<DWORD>(MEM_FREE));
+    }
+
+    // views of the heap section
+    CHECK(mem::heap_create(kHeapSmall));
+    CHECK(mem::heap_commit(0, 2 * kGr));
+    word_at(mem::kHeapBase + kGr)[0] = 0xBEEFu;
+    const uint64_t at = base + 0x1000000;
+    CHECK_EQ(mem::heap_alias(kGr, kGr, at, mem::Prot::RW), at);
+    CHECK_EQ(word_at(at)[0], 0xBEEFu);
+    word_at(at)[1] = 0xF00Du;
+    CHECK_EQ(word_at(mem::kHeapBase + kGr)[1], 0xF00Du);
+    CHECK_EQ(mem::heap_alias(0, kGr, at, mem::Prot::RW), 0ull);        // taken
+    const uint64_t ro = mem::heap_alias(kGr, kGr, at + kGr, mem::Prot::R);
+    CHECK_EQ(ro, at + kGr);
+    CHECK_EQ(word_at(ro)[1], 0xF00Du);
+    CHECK(!touch(ro, true));
+    CHECK(mem::heap_alias_unmap(at));
+    CHECK(!touch(at, false));
+    CHECK(!foreign_alloc(at, kGr));
+    CHECK(mem::host_reserve_at(at, kGr, true));                        // where a view was, memory
+    CHECK(mem::host_release_at(at, kGr));
+    // a view still mapped at shutdown goes, and the whole window with it
+    mem::shutdown();
+    CHECK(!mem::window_held());
+    CHECK_EQ(host_state(base), static_cast<DWORD>(MEM_FREE));
+    CHECK_EQ(host_state(at + kGr), static_cast<DWORD>(MEM_FREE));
+    CHECK(foreign_alloc(base + 0x4a520000, 0x18a0000));
+
+    // something else sits in the usual window from the start: another one is held
+    void* other = VirtualAlloc(reinterpret_cast<void*>(mem::kAliasBase + 0x4a520000), kGr, MEM_RESERVE, PAGE_READWRITE);
+    CHECK(other != nullptr);
+    CHECK(mem::init());
+    CHECK(mem::window_held());
+    CHECK(mem::alias_base() != mem::kAliasBase);
+    CHECK(mem::host_reserve_at(mem::alias_base(), kGr, true));
+    CHECK(mem::host_release_at(mem::alias_base(), kGr));
+    mem::shutdown();
+    if (other) VirtualFree(other, 0, MEM_RELEASE);
+    nxrt::config_set("memory", "hold_window", "auto");
 }
