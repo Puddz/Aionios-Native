@@ -44,6 +44,7 @@ and the game does not start on the old build.
 | link | Zig: the stub + every object + `xc3_rt.lib`; the runtime DLLs go beside it | `bin/xc3_boot.exe` |
 | shaders | `tools/shader/cache` on `bf3.ard` and the four DLC archives | `cache/shaders/spirv` |
 | config | `nxrt.ini`, `save/`, `logs/` | `nxrt.ini` |
+| pipelines | adds the shipped list of shader combinations (`pipelines.seed`, `pipeline_seed.py`) to the player's own, then has the driver compile the shaders once | `pipeline_keys.bin`, `pipeline_cache.bin` |
 
 Only `check` and `extract` read the `.nup`. When it is not where it was, `prepare` uses what it unpacked before: every
 file named in `cache/game/unpacked.json` must be there with its size, and `exefs/main` must have the right build id. A

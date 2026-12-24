@@ -985,6 +985,22 @@ def merge_programs(L, r, lists):
     r.log("shaders: %d programs listed for the preparation" % len(seen))
 
 
+def add_pipeline_list(L, r):
+    """The combinations of shaders this release knows (pipelines.seed) join the player's own list, so the game builds
+    them at the start instead of at the moment a place first shows them. Never fatal: without it the game notes them
+    as it meets them, as before."""
+    try:
+        # The embedded Python uses an isolated ._pth without the script directory.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("pipeline_seed", Path(__file__).with_name("pipeline_seed.py"))
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        new, total = tool.add_to_keys(L.data / "pipeline_keys.bin", L.spirv)
+        r.log("shaders: %d known combinations added to this PC's list, %d in all" % (new, total))
+    except Exception as exc:
+        r.log("shaders: the list of known combinations was not added (%s: %s)" % (type(exc).__name__, exc))
+
+
 def stage_pipelines(L, r):
     """Have the graphics driver compile every listed program once, before the first start (xc3_boot --prepare-shaders:
     the runtime keeps the result in the pipeline cache file and notes the GPU and driver in prepare.state). Play then
@@ -1280,6 +1296,7 @@ def cmd_prepare(a):
         r.begin("config")
         stage_config(L, r)
         r.begin("pipelines")
+        add_pipeline_list(L, r)
         stage_pipelines(L, r)
     except (RuntimeError, IOError, OSError) as e:
         L.save_state(state)

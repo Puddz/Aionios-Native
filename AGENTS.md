@@ -19,6 +19,7 @@ XC3's `main` is stripped (no symbols) and none of XC2's `main` hooks apply to it
 1. **No game data, ever.** No NSO modules, no romfs, no keys, no lifted C++, no shader cache, and nothing derived
    from the game's own assets. The rule of thumb: *if it cannot be reconstructed without the game files, it does not
    belong here.* `tools/ci/check_invariants.py` checks the obvious cases; `docs/INVARIANTS.md` has the reasoning.
+   The two exceptions are described there: the hook tables and the pipeline list (hashes and drawing state only).
 2. **The shader cache is append-only.** `tools/shader/cache/build_cache.py` only adds what is missing. A cache built
    from the archives alone is never complete: some blocks exist in no file (the game builds them at run time) and only
    arrive through `NXRT_NVN_DUMP_MISSING` — translate that folder too.

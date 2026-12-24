@@ -847,3 +847,5 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   the settings that change shaders and a hash over the final code of a sample of them (`prepare_options`, `prepare_code`), and at each check
   `driver_has_shaders` makes a few parts without the pipeline cache file, which shows whether the driver's own cache was emptied. New test in
   runtime/tests/gfx/test_nvn_prepare.cpp.
+- 2026-12-24: a static_assert on the size of a key record (runtime/src/gfx/nvn/nvn_prewarm.cpp): the setup adds a shipped list of
+  records to pipeline_keys.bin, so a change of the layout has to change that list as well. No change in behaviour.

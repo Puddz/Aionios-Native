@@ -105,6 +105,11 @@ quality gives it back.
 prepared for it, or an update changed them. Since v0.1.105 the setup and each start in a window notice both and prepare them
 again; the log line `shader preparation:` says why. `Aionios.exe --prepare` does the same check by hand.
 
+**Freezes of up to a second when a place or menu shows for the first time.** The driver builds many shader combinations at once. Since
+v0.1.106 a release brings a list of the combinations the project has met, and the game builds them in the background from the start (the setup
+log says how many `known combinations` were added). Anything not on the list still freezes once; the game then remembers it for
+the next start in `pipeline_keys.bin`.
+
 **Stutters, not a low average.** The first minutes in a new area can stutter while the game meets shaders it builds
 at run time. They are dumped and translated in the background while it runs (`xc3_setup.py play` sets
 `[nvn] translate_cmd`; the log says `translation in play` and `program linked in play`), and once more when it exits;

@@ -40,6 +40,16 @@ The line is **bytes**. An `entryhook` or `midhook` line is an address and a name
 line carries the instruction word it expects and the one it writes, which is the game's own code, so those
 belong in the untracked `xc3/build/sites-<module>.txt`. `check_invariants.py` enforces it.
 
+### Where that rule has an edge: the pipeline list
+
+`tools/setup/pipelines.seed` is tracked and ships in a release (the owner's decision, 2026-12-24). It says which of the
+game's shaders are drawn together and with which drawing state, so that a new player's PC can build those pipelines at
+the start instead of freezing for a moment in each new place. It was recorded while playing, so it could not be made
+without the game. The line is the same one, **bytes**: a record is up to three 64-bit hashes and plain Vulkan state
+(formats, blend factors, vertex layout, topology). No shader code, translated or not, no picture, sound or text goes in,
+and nothing that says who recorded it. `tools/setup/pipeline_seed.py` is the only way in: it drops every record that is
+not made of exactly that.
+
 ### Where that rule has an edge: the runtime's linker map
 
 `xc3_rt.map` ships in a release beside `xc3_rt.dll`, because nearly every frame of a freeze report is inside that

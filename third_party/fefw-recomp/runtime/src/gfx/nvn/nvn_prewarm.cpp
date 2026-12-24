@@ -52,6 +52,7 @@ constexpr size_t kStageBytes = sizeof(const ShaderInfo*) * 3;
 constexpr size_t kRestBytes = offsetof(GraphicsKey, tess) - kStageBytes;   // the tessellation stages are not recorded (tessellated keys never are)
 static_assert(offsetof(GraphicsKey, stage) == 0, "the shader pointers come first in GraphicsKey");
 static_assert(offsetof(GraphicsKey, color_format) == kStageBytes, "the plain key bytes follow the shader pointers");
+static_assert(kRestBytes == 280, "the shipped list has this layout too: tools/setup/pipeline_seed.py and pipelines.seed change with it");
 constexpr size_t kMaxRecords = 400000;
 
 struct Rec {

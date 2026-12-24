@@ -79,8 +79,8 @@ for more details.
 - Choose the built-in temporal upscaler or NVIDIA DLSS/DLAA. On RTX 40-series and newer cards, enable frame
   generation full-time or only when needed. The launcher downloads NVIDIA's files on request.
 - Adjust texture filtering, shadow quality, low latency and how far away scenery, shadows, grass, field models and pickups appear.
-- Setup packs translated shaders for faster loading. New areas can still stutter as the game creates additional
-  shaders. The port translates and caches them in the background.
+- Setup packs translated shaders for faster loading, and a list of known shader combinations lets the game build them
+  before you see them. New areas can still stutter when something is not on the list yet; the game then remembers it.
 
 ### Controls and audio
 

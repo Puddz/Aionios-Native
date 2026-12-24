@@ -82,7 +82,7 @@ Set-Content -Path (Join-Path $dst 'version.txt') -Value $version -Encoding ascii
 # ---- engine ----------------------------------------------------------------------------------------------------
 $eng = Join-Path $dst 'engine'
 New-Item -ItemType Directory -Force $eng, (Join-Path $eng 'shader'), (Join-Path $eng 'src'), (Join-Path $eng 'sites') | Out-Null
-foreach ($script in 'xc3_setup.py', 'ffmpeg_cache.py') { Copy-Item (Join-Path $repo "tools\setup\$script") $eng }
+foreach ($script in 'xc3_setup.py', 'ffmpeg_cache.py', 'pipeline_seed.py', 'pipelines.seed') { Copy-Item (Join-Path $repo "tools\setup\$script") $eng }
 # The mods' code patches (stage_patch), and their Switch 1 models (convert_mods).
 foreach ($f in 'exefs_patch.py', 'model_convert.py', 'arh_index.py') { Copy-Item (Join-Path $repo "tools\mods\$f") $eng }
 foreach ($f in 'ard_index.py', 'extract_embedded.py', 'xbc1_codec.py', 'build_cache.py', 'pack.py') {
@@ -159,7 +159,8 @@ Aionios Native - bundled tools and their licences
   tools\spirv_harness    Ryujinx's shader translator (MIT) in a self-contained .NET runtime (MIT)
   tools\spirv-val        SPIRV-Tools (Apache-2.0), see tools\spirv-val\LICENSE.txt
 
-No part of this package is derived from the game. The game is built on your PC from your own copy.
+No code, picture, sound or text of the game is in this package. The game is built on your PC from your own copy.
+engine\pipelines.seed lists which of its shaders are drawn together, as hashes and drawing settings only.
 "@ | Set-Content -LiteralPath (Join-Path $lic 'BUNDLED_TOOLS.txt') -Encoding utf8NoBOM
 
 Write-Host ("package: {0:N0} MB in {1}" -f (Size $dst), $dst)
