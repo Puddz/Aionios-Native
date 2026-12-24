@@ -10,13 +10,14 @@ does nothing without the player's own game files, which the setup translates the
     python tools/setup/pipeline_seed.py build <pipeline_keys.bin> [...] --shaders <data>/cache/shaders
     python tools/setup/pipeline_seed.py info
 
-build adds what the seed does not have yet (--fresh: starts over). It keeps a record only when every shader in it is in
+A bug report's zip can be given in place of a key file. build adds what the seed does not have yet (--fresh: starts over). It keeps a record only when every shader in it is in
 the game's own archives and every field is in range, so a damaged list adds nothing. The setup calls add_to_keys().
 """
 import argparse
 import os
 import struct
 import sys
+import zipfile
 import zlib
 from pathlib import Path
 
@@ -27,6 +28,8 @@ STATE_BYTES = 280                       # kRestBytes in nvn_prewarm.cpp (a stati
 RECORD = 32 + STATE_BYTES               # three shader hashes, the integer-sampler mask, the state
 KEYS_HEADER = KEYS_MAGIC + struct.pack("<II", STATE_BYTES, 0)
 SEED_HEAD = struct.Struct("<8sIIII")    # magic, version, state bytes, records, crc32 of the records
+REPORT_NAME = "shaders/pipeline_keys.bin"  # in a bug report's zip (xc3_setup.py cmd_report)
+MAX_KEYS = 128 << 20
 SEED = Path(__file__).resolve().parent / "pipelines.seed"
 
 # GraphicsKey after its shader pointers (nvn_pipeline.h)
@@ -105,6 +108,23 @@ def add_to_keys(keys, spirv, seed=SEED):
     return len(new), len(own) + len(new)
 
 
+def not_in_seed(keys, seed=SEED):
+    """A key file with only the records of the player's that the seed does not have, for a bug report; b"" when none."""
+    known = set(read_seed(seed))
+    new = [r for r in records(Path(keys).read_bytes()) if r not in known]
+    return KEYS_HEADER + b"".join(new) if new else b""
+
+
+def key_data(name):
+    """The key file itself, or the one inside a bug report's zip."""
+    if not zipfile.is_zipfile(name):
+        return Path(name).read_bytes()
+    with zipfile.ZipFile(name) as z:
+        if z.getinfo(REPORT_NAME).file_size > MAX_KEYS:
+            raise ValueError("%s: the list is too large" % name)
+        return z.read(REPORT_NAME)
+
+
 def archive_shaders(shaders):
     """The shaders the setup translates from the game's archives: the cache, less those the game made while running."""
     spirv, missing = Path(shaders) / "spirv", Path(shaders) / "missing"
@@ -120,7 +140,7 @@ def build(files, shaders, out, fresh):
     seen = set(recs)
     for name in files:
         added, left = 0, {}
-        for r in records(Path(name).read_bytes()):
+        for r in records(key_data(name)):
             if r in seen:
                 continue
             why = fault(r) or (None if all(h in known for h in hashes(r)) else "a shader that is not in the game's archives")

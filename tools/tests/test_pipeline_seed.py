@@ -4,6 +4,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "setup"))
 import pipeline_seed as ps
@@ -64,6 +65,18 @@ class PipelineSeedTests(unittest.TestCase):
                 self.keys.write_bytes(old)
             self.assertEqual(ps.add_to_keys(self.keys, self.spirv, self.seed), (1, 1))
             self.keys.unlink()
+
+    def test_a_bug_report_carries_only_what_is_new(self):
+        ps.write_seed([rec(1)], self.seed)
+        self.key_file([rec(1)], self.keys.name)
+        self.assertEqual(ps.not_in_seed(self.keys, self.seed), b"")
+        self.key_file([rec(1), rec(2), rec(9)], self.keys.name)
+        z = self.dir / "report.zip"
+        with zipfile.ZipFile(z, "w") as f:
+            f.writestr(ps.REPORT_NAME, ps.not_in_seed(self.keys, self.seed))
+        self.assertEqual(ps.records(ps.key_data(z)), [rec(2), rec(9)])
+        ps.build([z], self.shaders, self.seed, False)
+        self.assertEqual(ps.read_seed(self.seed), [rec(1), rec(2)])
 
     def test_a_damaged_seed_changes_nothing(self):
         ps.write_seed([rec(1)], self.seed)

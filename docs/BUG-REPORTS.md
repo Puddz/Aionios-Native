@@ -25,11 +25,22 @@ The zip appears in `recompdata\reports`. It holds:
 | `logs\` | the last three play logs and the setup log |
 | `reports\` | crash, freeze and device-lost reports the game wrote |
 | `marks\` | the F8 screenshots and thread states |
+| `shaders\` | shader combinations your game met that the shipped list lacks (see below) |
 
 The install folder and your Windows user name are replaced with `<data>`, `<app>` and `<user>` in every text file. Your
 save files are included as they are.
 
 A crash or a freeze needs no F8: the game writes its own report, and the next bug report picks it up.
+
+### The shader combinations
+
+The game freezes for a moment when it meets a combination of shaders for the first time. A release brings a list of the
+known ones, so that your PC can prepare them ahead. If your game met others, the report carries them in
+`shaders\pipeline_keys.bin`, and **they may be added to the list every player gets** in a later release.
+
+The file holds shader hashes and drawing settings (formats, blending, vertex layout). It holds nothing about you, your
+PC or your save, and nothing of the game's own files. Nothing is sent by itself: it only leaves your PC when you share
+the zip. If you do not want to share it, delete the `shaders` folder from the zip first; the report works without it.
 
 ## Loading one (for whoever fixes the bug)
 

@@ -985,17 +985,21 @@ def merge_programs(L, r, lists):
     r.log("shaders: %d programs listed for the preparation" % len(seen))
 
 
+def pipeline_tool():
+    # The embedded Python uses an isolated ._pth without the script directory.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("pipeline_seed", Path(__file__).with_name("pipeline_seed.py"))
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    return tool
+
+
 def add_pipeline_list(L, r):
     """The combinations of shaders this release knows (pipelines.seed) join the player's own list, so the game builds
     them at the start instead of at the moment a place first shows them. Never fatal: without it the game notes them
     as it meets them, as before."""
     try:
-        # The embedded Python uses an isolated ._pth without the script directory.
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("pipeline_seed", Path(__file__).with_name("pipeline_seed.py"))
-        tool = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(tool)
-        new, total = tool.add_to_keys(L.data / "pipeline_keys.bin", L.spirv)
+        new, total = pipeline_tool().add_to_keys(L.data / "pipeline_keys.bin", L.spirv)
         r.log("shaders: %d known combinations added to this PC's list, %d in all" % (new, total))
     except Exception as exc:
         r.log("shaders: the list of known combinations was not added (%s: %s)" % (type(exc).__name__, exc))
@@ -1843,6 +1847,13 @@ def cmd_report(a):
         for f in sorted(x for x in marks.iterdir() if x.suffix.lower() in (".png", ".txt"))[-36:]:
             if f.is_file():
                 files.append((f, "marks/" + f.name))
+    # The shader combinations this game met and the shipped list lacks: they can join it for everyone (docs/BUG-REPORTS.md).
+    combos, combos_name = b"", ""
+    try:
+        tool = pipeline_tool()
+        combos, combos_name = tool.not_in_seed(L.data / "pipeline_keys.bin"), tool.REPORT_NAME
+    except Exception:
+        pass                                        # no list yet, or one of another layout: the report goes without it
     version = "?"
     try:
         version = (L.app / "version.txt").read_text(encoding="ascii").strip() or "?"
@@ -1853,10 +1864,16 @@ def cmd_report(a):
             "game build: %s" % state.get("game", {}).get("key", {}).get("build_id", "?"),
             "cpu level: %s" % state.get("cpu", "?")] + machine_lines() + ["", "what is inside:"]
     info += ["  " + n for _, n in files]
+    if combos:
+        info += ["  " + combos_name, "", "about %s: shader combinations your game met that the shipped list lacks." % combos_name,
+                 "They may be added to that list, so other players do not freeze there. Hashes and drawing settings only,",
+                 "nothing about you or your PC. To keep them out, delete that file from the zip."]
     if a.note:
         info += ["", "note from the player:", a.note]
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
         z.writestr("report.txt", "\n".join(info) + "\n")
+        if combos:
+            z.writestr(combos_name, combos)
         for f, name in files:
             try:
                 if f.suffix.lower() in REPORT_TEXT:
@@ -1865,7 +1882,7 @@ def cmd_report(a):
                     z.write(f, name)
             except OSError as e:
                 z.writestr(name + ".missing.txt", "could not be read: %s\n" % e.__class__.__name__)
-    print("report: %s (%d files, %.1f MB)" % (out, len(files), out.stat().st_size / 1e6), flush=True)
+    print("report: %s (%d files, %.1f MB)" % (out, len(files) + bool(combos), out.stat().st_size / 1e6), flush=True)
     return EXIT_OK
 
 
