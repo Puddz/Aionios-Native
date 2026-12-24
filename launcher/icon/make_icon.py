@@ -4,16 +4,19 @@ letters are set in a serif font installed with Windows (rasterised, as the font 
 
     python icon/make_icon.py [--font georgiab.ttf] [--out-png PATH]
 
-Writes icon/icon.png (1024 px, the source for `npx tauri icon`) and the four files src-tauri/tauri.conf.json
-lists under bundle.icon, so a package build has all of them.
+Writes icon/icon.png (1024 px, the source for `npx tauri icon`), the four files src-tauri/tauri.conf.json
+lists under bundle.icon, so a package build has all of them, and xc3/src/xc3_boot.res: the same icon as a resource
+file for the game's exe, which is linked on the player's PC. With --res only that file is made, from the icon.ico there is.
 """
 import argparse
 import os
+import struct
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAUNCHER = os.path.dirname(HERE)
+RES = os.path.join(os.path.dirname(LAUNCHER), 'xc3', 'src', 'xc3_boot.res')
 S = 2048
 FONTS = ['georgiab.ttf', 'constanb.ttf', 'timesbd.ttf', 'arialbd.ttf']
 
@@ -34,6 +37,28 @@ def font(size):
         if os.path.exists(path):
             return ImageFont.truetype(path, size)
     return ImageFont.load_default()
+
+
+def write_res(ico, res):
+    """The .ico as a Windows resource file: every picture an RT_ICON (ids from 1), and the RT_GROUP_ICON 1 that lists them.
+    Explorer and the taskbar show the first group; xc3_boot.cpp gives the window number 1. Zig takes a finished .res as it
+    is, while an .rc would make it build its resource compiler first."""
+    def entry(kind, name, data, flags=0x1010, language=0x409):
+        head = struct.pack('<IIHHHHIHHII', len(data), 32, 0xFFFF, kind, 0xFFFF, name, 0, flags, language, 0, 0)
+        return head + data + bytes(-len(data) % 4)
+
+    with open(ico, 'rb') as f:
+        d = f.read()
+    count = struct.unpack_from('<HHH', d)[2]
+    out = entry(0, 0, b'', 0, 0)    # a .res starts with an empty one
+    group = struct.pack('<HHH', 0, 1, count)
+    for i in range(count):
+        w, h, colours, _, planes, bits, size, at = struct.unpack_from('<BBBBHHII', d, 6 + 16 * i)
+        out += entry(3, i + 1, d[at:at + size])
+        group += struct.pack('<BBBBHHIH', w, h, colours, 0, planes or 1, bits, size, i + 1)
+    with open(res, 'wb') as f:
+        f.write(out + entry(14, 1, group))
+    print('wrote', res)
 
 
 def rounded(size, radius):
@@ -67,7 +92,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--font', default='')
     ap.add_argument('--out-png', default=os.path.join(HERE, 'icon.png'))
+    ap.add_argument('--res', action='store_true', help='only write xc3/src/xc3_boot.res from the icon.ico there is')
     a = ap.parse_args()
+    if a.res:
+        write_res(os.path.join(LAUNCHER, 'src-tauri', 'icons', 'icon.ico'), RES)
+        return
     if a.font:
         FONTS.insert(0, a.font)
 
@@ -84,6 +113,7 @@ def main():
     ico = os.path.join(icons, 'icon.ico')
     big.resize((256, 256), Image.LANCZOS).save(ico, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     print('wrote', ico)
+    write_res(ico, RES)
 
 
 if __name__ == '__main__':

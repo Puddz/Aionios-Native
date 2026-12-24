@@ -276,7 +276,7 @@ $stubStamp = '-DXC2_BUILD_STAMP=' + [char]34 + $stamp + [char]34
 # build exists to replace. The runtime's own frames live in xc3_rt.dll, whose CMake link writes xc3_rt.map beside it; naming
 # those frames needs runtime/src/diag/symbols.cpp to load that map, not a flag here.
 $o = & $Zig c++ -target x86_64-windows-gnu -O1 -w -fno-exceptions -fno-rtti -DXC2_MODULES_7 $stubStamp "@$rsp" `
-        (Join-Path $root 'src\xc3_stub.cpp') "-I$inc" "-I$(Join-Path $root 'src')" `
+        (Join-Path $root 'src\xc3_stub.cpp') (Join-Path $root 'src\xc3_boot.res') "-I$inc" "-I$(Join-Path $root 'src')" `
         (Join-Path $DllBuildDir 'xc3_rt.lib') -o $exe 2>&1 | Out-String
 if ($LASTEXITCODE -ne 0) {
     ($o -split "`n") | Where-Object { $_ -match 'error|undefined' } | Select-Object -First 10 | ForEach-Object { Write-Host ('  ' + $_.Trim()) }

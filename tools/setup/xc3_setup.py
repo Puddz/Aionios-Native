@@ -891,6 +891,7 @@ def stage_link(L, r, state):
         tmp = L.bin / "xc3_boot.new.exe"
         cmd = [L.zig, "c++", "-target", "x86_64-windows-gnu", "-O1", "-w", "-fno-exceptions", "-fno-rtti",
                "-Wl,--strip-debug", "-DXC2_MODULES_7", "@" + str(rsp), L.stub_dir / "xc3_stub.cpp",
+               L.stub_dir / "xc3_boot.res",     # the icon
                "-I" + str(L.include), "-I" + str(L.stub_dir), L.rtlib(), "-o", tmp]
         r.progress(0.1, "Linking the game")
         if run(cmd, r) != 0 or not tmp.is_file():
@@ -1141,7 +1142,7 @@ def ensure_ini(L, log=None):
 
 def check_tools(L):
     """What the release itself must contain. Zig is not in this list: prepare fetches it (ensure_zig)."""
-    missing = [str(p) for p in (L.python, L.harness, L.rtlib(), L.stub_dir / "xc3_stub.cpp",
+    missing = [str(p) for p in (L.python, L.harness, L.rtlib(), L.stub_dir / "xc3_stub.cpp", L.stub_dir / "xc3_boot.res",
                                 *(L.stub_dir / flags[-1] for flags in UNIT_FLAGS.values() if "-include" in flags),
                                 L.include / "nxrecomp" / "cxx.h", L.shader_tools / "build_cache.py")
                if not Path(p).exists()]

@@ -88,7 +88,7 @@ foreach ($f in 'exefs_patch.py', 'model_convert.py', 'arh_index.py') { Copy-Item
 foreach ($f in 'ard_index.py', 'extract_embedded.py', 'xbc1_codec.py', 'build_cache.py', 'pack.py') {
     Copy-Item (Join-Path $repo "tools\shader\cache\$f") (Join-Path $eng 'shader')
 }
-foreach ($f in 'xc3_stub.cpp', 'xc3_modules.h', 'xc3_query.h', 'xc3_vector.h', 'xc3_occlusion.h') { Copy-Item (Join-Path $repo "xc3\src\$f") (Join-Path $eng 'src') }
+foreach ($f in 'xc3_stub.cpp', 'xc3_boot.res', 'xc3_modules.h', 'xc3_query.h', 'xc3_vector.h', 'xc3_occlusion.h') { Copy-Item (Join-Path $repo "xc3\src\$f") (Join-Path $eng 'src') }
 Get-ChildItem (Join-Path $repo 'xc3\sites') -Filter 'sites-*.txt' | Copy-Item -Destination (Join-Path $eng 'sites')
 CopyTree $include (Join-Path $eng 'include')
 

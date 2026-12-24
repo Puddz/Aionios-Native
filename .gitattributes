@@ -11,3 +11,4 @@
 *.pfm   binary
 *.dll   binary
 *.exe   binary
+*.res   binary

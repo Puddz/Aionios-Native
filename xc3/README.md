@@ -19,7 +19,7 @@ configuration. The build, run and shader scripts live in `../tools/`, the runtim
 
 | path | what |
 |---|---|
-| `src/` | boot code (`xc3_boot.cpp`, built into `xc3_rt.dll`), the Opus and `nn::audio` shims, the exe half (`xc3_stub.cpp`, `xc3_modules.h`), and the lift smoke test (`stub_main.cpp`, `rt_stub.cpp`) |
+| `src/` | boot code (`xc3_boot.cpp`, built into `xc3_rt.dll`), the Opus and `nn::audio` shims, the exe half (`xc3_stub.cpp`, `xc3_modules.h`, its icon `xc3_boot.res`), and the lift smoke test (`stub_main.cpp`, `rt_stub.cpp`) |
 | `sites/` | hook site tables for the lifter (`sites-sdk.txt`, `sites-rtld.txt`) |
 | `release/` | the CMake project and `.def` exports for `xc3_rt.dll` |
 | `recomp/xc3ns2/config.py` | the module table and build ids the lifter reads |
