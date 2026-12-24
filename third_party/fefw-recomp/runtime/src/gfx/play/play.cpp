@@ -288,7 +288,7 @@ struct G {
     std::atomic<float> vib[2][2] = {};   // [hand][low, high] amplitude
 
     // external input source bridge (xc2_boot's LiveInput): lock-free pad config & pad state -> F1 menu/monitor
-    std::atomic<bool> pad_cfg_label_abxy{false};
+    std::atomic<bool> pad_cfg_label_abxy{false}, pad_cfg_combat_by_position{false};
     std::atomic<int> pad_cfg_prompt_style{static_cast<int>(PromptStyle::Auto)};
     std::atomic<int> pad_cfg_prompt_confirm{static_cast<int>(ConfirmButton::South)};
     std::atomic<float> pad_cfg_ls_dz{0.10f};
@@ -368,6 +368,7 @@ void apply_audio(const AudioSettings& a) { audio::set_master_volume(static_cast<
 void publish_live_pad_config(const PadSettings& p) {
     G& st = g();
     st.pad_cfg_label_abxy.store(p.label_abxy, std::memory_order_relaxed);
+    st.pad_cfg_combat_by_position.store(p.combat_by_position, std::memory_order_relaxed);
     st.pad_cfg_ls_dz.store(static_cast<float>(std::clamp(p.stick_deadzone, 0.0, 0.5)), std::memory_order_relaxed);
     st.pad_cfg_rs_dz.store(static_cast<float>(std::clamp(p.right_deadzone, 0.0, 0.5)), std::memory_order_relaxed);
     st.pad_cfg_stick_max.store(static_cast<float>(std::clamp(p.stick_max, 0.5, 1.0)), std::memory_order_relaxed);
@@ -1455,7 +1456,9 @@ public:
         } else if (key == "fps_detail") s.fps.detail = std::clamp(static_cast<int>(d), 0, 2);
         else if (key == "prompt_style") {
             if (!parse_prompt_style(value, &s.prompts.style)) return false;
-        } else return false;
+        } else if (key == "label_abxy") s.pad.label_abxy = d != 0;
+        else if (key == "combat_by_position") s.pad.combat_by_position = d != 0;
+        else return false;
         g_host.apply(s);
         (void)st;
         return true;
@@ -1683,9 +1686,10 @@ bool start(const StartOptions& opt) {
                 : fm == platform::FullscreenMode::Borderless ? "borderless" : "windowed", pw, ph, dn, platform::display_count(), dname,
                 st.settings.display.monitor);
     }
-    NXLOG_I(kTag, "settings: volume %.2f, device '%s', mute_unfocused %d; pad rumble %d x%.2f, dead zones %.2f / %.2f, label_abxy %d",
+    NXLOG_I(kTag, "settings: volume %.2f, device '%s', mute_unfocused %d; pad rumble %d x%.2f, dead zones %.2f / %.2f, label_abxy %d, combat_by_position %d",
             st.settings.audio.volume, st.settings.audio.device.c_str(), st.settings.audio.mute_unfocused ? 1 : 0, st.settings.pad.rumble ? 1 : 0,
-            st.settings.pad.rumble_scale, st.settings.pad.stick_deadzone, st.settings.pad.right_deadzone, st.settings.pad.label_abxy ? 1 : 0);
+            st.settings.pad.rumble_scale, st.settings.pad.stick_deadzone, st.settings.pad.right_deadzone, st.settings.pad.label_abxy ? 1 : 0,
+            st.settings.pad.combat_by_position ? 1 : 0);
 
     const GamePlay* gp = game_play();
     {   // display options: the internal resolution comes from the window as it is now (after the window mode change above)
@@ -1902,6 +1906,7 @@ LivePadConfig live_pad_config() {
     const G& st = g();
     LivePadConfig c;
     c.label_abxy = st.pad_cfg_label_abxy.load(std::memory_order_relaxed);
+    c.combat_by_position = st.pad_cfg_combat_by_position.load(std::memory_order_relaxed);
     c.prompt_style = st.pad_cfg_prompt_style.load(std::memory_order_relaxed);
     c.prompt_confirm = st.pad_cfg_prompt_confirm.load(std::memory_order_relaxed);
     c.last_device = static_cast<int>(st.last_dev);

@@ -113,7 +113,8 @@ void styles() {
 void signatures() {
     std::set<std::array<uint8_t, 16>> seen;
     for (const Picture& s : kPictures)
-        for (const Choice& c : {choice(kStyleXbox, false), choice(kStyleXbox, true), choice(kStylePlayStation, false), choice(kStylePlayStation, true)}) {
+        for (const Choice& c : {choice(kStyleXbox, false), choice(kStyleXbox, true), choice(kStylePlayStation, false), choice(kStylePlayStation, true),
+                                choice(kStyleXbox, true, true), choice(kStylePlayStation, true, true), choice(kStyleSwitch, true, true)}) {
             std::array<uint8_t, 16> b{};
             sign(s, c, b.data());
             for (uint32_t i = 0; i < 16; ++i) assert(alpha(b.data(), i % 4, i / 4) == 0);
@@ -137,9 +138,9 @@ void sheets() {
     for (const Picture& s : kPictures) {
         if (s.only >= 0) continue;
         const Levels game = made_up(s);
-        const Levels same = compose(s, game, kStyleSwitch, false);
+        const Levels same = compose(s, game, choice(kStyleSwitch, true));
         for (size_t l = 0; l < game.size(); ++l) assert(same[l].blocks == game[l].blocks);
-        const Levels xbox = compose(s, game, kStyleXbox, false), by_label = compose(s, game, kStyleXbox, true);
+        const Levels xbox = compose(s, game, choice(kStyleXbox, false)), by_label = compose(s, game, choice(kStyleXbox, true));
         assert(!xbox[0].blocks.empty() && !xbox[1].blocks.empty() && xbox.size() == game.size());
         for (uint32_t l = 0; l < game.size(); ++l) {
             if (xbox[l].blocks.empty()) continue;
@@ -164,7 +165,7 @@ void sheets() {
             }
         }
         // PlayStation: ten different icons, each solid at its rim with a hole somewhere.
-        const Levels ps = compose(s, game, kStylePlayStation, false);
+        const Levels ps = compose(s, game, choice(kStylePlayStation, false));
         for (int b = 0; b < kButtons; ++b) {
             int low = 255, high = 0;
             for (uint32_t y = 0; y < s.cell_h; ++y)
@@ -189,7 +190,7 @@ void singles() {
         const Levels game = made_up(s);
         for (bool by_label : {false, true}) {
             for (Style style : {kStyleXbox, kStylePlayStation}) {
-                const Levels out = compose(s, game, style, by_label);
+                const Levels out = compose(s, game, choice(style, by_label));
                 // A pad that calls the button what the picture already says keeps the game's picture.
                 const art::Label want = labels(style, by_label)[s.only];
                 const bool same = (s.only == kA && want == art::Label::A) || (s.only == kB && want == art::Label::B);
@@ -232,8 +233,8 @@ struct Screen {
         for (const auto& [id, s] : textures) w.found({id, true, w.shape(), s->hash});
         w.looked();
     }
-    void settle(Style style, bool by_label) {
-        const Choice c = choice(style, by_label);
+    void settle(Style style, bool by_label) { settle(choice(style, by_label)); }
+    void settle(const Choice& c) {
         w.update(c);
         for (int i = 0; w.busy() && i < 2000; ++i) {
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -242,6 +243,32 @@ struct Screen {
         assert(!w.busy());
     }
 };
+
+// A fight by position while the rest is by label: its A is the button the menus call B, whatever that is on the controller in use.
+void fights() {
+    int n = 0;
+    for (const Picture& s : kPictures) {
+        if (!s.fight) continue;
+        ++n;
+        assert(s.only == kA);
+        const Levels game = made_up(s);
+        const auto shape = [&](const Levels& l) { return std::vector<uint8_t>(l[0].blocks.begin() + 16, l[0].blocks.end()); };   // without the signature
+        assert(shape(compose(s, game, choice(kStyleXbox, true, true))) == shape(compose(s, game, choice(kStyleXbox, false))));             // B
+        assert(shape(compose(s, game, choice(kStylePlayStation, true, true))) == shape(compose(s, game, choice(kStylePlayStation, false))));     // circle
+        assert(shape(compose(s, game, choice(kStyleSwitch, true, true))) == shape(compose(s, game, choice(kStyleXbox, false))));           // B again
+        assert(shape(compose(s, game, choice(kStyleXbox, true))) == shape(game));
+    }
+    assert(n == 1);
+    Screen s("mnu420 A");
+    s.load(1);
+    s.look();
+    const auto game = textures[1]->levels[0].blocks;
+    s.settle(choice(kStyleSwitch, true, true));
+    assert(writes == 1 && textures[1]->levels[0].blocks != game);
+    s.look();
+    s.settle(choice(kStyleSwitch, true));
+    assert(writes == 2 && textures[1]->levels[0].blocks == game);
+}
 
 // Two pictures of one size, one saying A and one saying B: changed, each says what the other did. Each stays what it is.
 void look_alikes() {
@@ -343,5 +370,6 @@ int main() {
     singles();
     live();
     look_alikes();
+    fights();
     std::puts("prompts: ok");
 }

@@ -98,6 +98,7 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Mouse camera, mouse sensitivity (advanced) | `controls.ini` | `[mouse] camera_capture`, `stick_scale` | `1`, `8` |
 | Button icons (menus, tips and battle; the sticks and the drawings of a controller stay as they are) | `controls.ini` | `[prompts] style` | `auto`; `switch`, `xbox`, `playstation`, `keyboard` (Switch icons) |
 | Button layout | `controls.ini` | `[pad] label_abxy` | `0` (Nintendo, by position: the right button confirms, B on an Xbox controller); `1` (Xbox, by label: A confirms) |
+| Buttons in combat (only for the Xbox layout) | `controls.ini` | `[pad] combat_by_position` | `0` (same as in menus); `1` (fights, Chain Attacks, shortcuts and Heroes' Vault by position, as on a Switch, menus by label) |
 | When the game starts | `launcher.ini` | `[launcher] minimize_on_play` | `1` (minimise the launcher) |
 | Heroes' Vault (standalone) (advanced) | `launcher.ini` | `[launcher] show_vault` | `0` (the button is hidden) |
 

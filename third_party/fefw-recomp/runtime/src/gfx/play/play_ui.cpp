@@ -1666,6 +1666,16 @@ void tab_controls(UiHost& host, const LiveStatus& live, Page& p, float bottom_h)
             pad.label_abxy = li == 1;
             mark(p);
         }
+        static constexpr const char* kFightZh[] = {"与菜单相同", "按位置 (与 Switch 相同)"};
+        static constexpr const char* kFightEn[] = {"Same as in menus", "By position (as on a Switch)"};
+        int fi = pad.combat_by_position ? 1 : 0;
+        if (card_choice("combat_buttons", "战斗中的按键", "Buttons in combat",
+                        "仅用于“Xbox (按字母)”布局。按位置：菜单中仍由 A 确认、B 取消，但在战斗、连锁攻击和快捷操作（ZL）中，四个按键按位置生效，下方的按键使用下方的战技。",
+                        "Only for the Xbox layout. By position: A still confirms and B cancels in menus, but in fights, Chain Attacks and shortcuts (ZL) the four buttons go by their place, so the bottom one uses the bottom Art.",
+                        &fi, kFightZh, kFightEn, 2, false, true)) {
+            pad.combat_by_position = fi == 1;
+            mark(p);
+        }
     }
     if (card_slider_f("ls_dz", "左摇杆死区", "Left stick dead zone",
                       "过滤左摇杆（移动）中心轻微漂移，数值越大需要推得越远才开始响应。",

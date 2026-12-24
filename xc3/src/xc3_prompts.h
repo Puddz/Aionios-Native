@@ -35,6 +35,7 @@
 #include <nxrt/play.h>
 #include <nxrt/tex_patch.h>
 
+#include "xc3_combat_buttons.h"
 #include "xc3_prompt_art.h"
 
 namespace xc3::prompts {
@@ -66,12 +67,13 @@ struct Picture {
     float scale;                    // texels to a unit of xc3_prompt_art.h
     art::Pt disc, l, r, zl, zr;     // the middle of each kind of icon in its cell
     int only = -1;                  // a picture of this one button (Button); -1: a sheet
+    bool fight = false;             // it names a button of a fight: by position with [pad] combat_by_position (xc3_combat_buttons.cpp)
 };
 
 constexpr Picture single(const char *name, Button b, uint32_t size, uint64_t prefix_hash, const art::Look &look, float scale,
-                         float middle) {
+                         float middle, bool fight = false) {
     const art::Pt c{middle, middle};
-    return {name, size, size, size, size, prefix_hash, look, scale, c, c, c, c, c, b};
+    return {name, size, size, size, size, prefix_hash, look, scale, c, c, c, c, c, b, fight};
 }
 
 constexpr art::Look kWhite{{255, 255, 255}, {}};
@@ -90,7 +92,7 @@ constexpr Picture kPictures[] = {
     single("mnu403 ZL, lit", kZL, 88, 0xa632c1d4404a80dull, kSmallGlow, 0.371f, 44),
     single("mnu403 ZR, lit", kZR, 88, 0xf20ac4cdc7caa47full, kSmallGlow, 0.371f, 44),
     single("mnu106 ZR", kZR, 88, 0x79ebcec04e87501full, kSmallGlow, 0.371f, 44),
-    single("mnu420 A", kA, 80, 0x7d669e952aa1cb33ull, kWhite, 0.423f, 40),
+    single("mnu420 A", kA, 80, 0x7d669e952aa1cb33ull, kWhite, 0.423f, 40, true),     // hold it to put the weapon away
     single("mnu615 A, lit", kA, 144, 0x705d88860efa9d8cull, kGlow, 1.0f, 72),
     single("mnu615 A", kA, 120, 0x6081b07b223fa2b8ull, kWhite, 0.9615f, 60),
     single("mnu623 B, lit", kB, 144, 0x1121ad4b9fa93fa0ull, kGlow, 1.0f, 72),
@@ -102,9 +104,10 @@ constexpr Picture kPictures[] = {
 constexpr size_t kPrefix = 4096;
 
 // What is printed on the button of that controller that presses each Switch button. The input poll maps by position unless label_abxy is
-// set (xc3_boot.cpp): the icon follows it and never changes it.
+// set (xc3_boot.cpp): the icon follows it and never changes it. For the Switch only the letters count: the rest is never drawn.
 inline std::array<art::Label, kButtons> labels(Style style, bool label_abxy) {
     using L = art::Label;
+    if (style == kStyleSwitch) return {L::View, L::Menu, L::X, L::Y, L::A, L::B, L::LB, L::RB, L::LT, L::RT};
     if (style == kStyleXbox) {
         if (label_abxy) return {L::View, L::Menu, L::X, L::Y, L::A, L::B, L::LB, L::RB, L::LT, L::RT};
         return {L::View, L::Menu, L::Y, L::X, L::B, L::A, L::LB, L::RB, L::LT, L::RT};
@@ -213,17 +216,19 @@ inline void encode_bc7_mode6_block(const uint8_t *rgba, uint32_t stride_px, uint
     for (int i = 1; i < 16; ++i) put(idx[i], 4);
 }
 
-// One choice of icons. The Switch's own are the same by position and by label.
+// One choice of icons. The Switch's own are the same by position and by label. `traded`: A stands for B and X for Y, as in a fight by
+// position while the rest is by label. The game's own pictures are Choice{}.
 struct Choice {
     Style style = kStyleSwitch;
     bool label_abxy = false;
+    bool traded = false;
     bool operator==(const Choice &) const = default;
 };
-inline Choice choice(Style style, bool label_abxy) { return {style, style != kStyleSwitch && label_abxy}; }
+inline Choice choice(Style style, bool label_abxy, bool traded = false) { return {style, style != kStyleSwitch && label_abxy, traded}; }
 
 // The first block of a changed picture: a transparent block whose second colour, which no texel uses, says what the picture is.
 inline void sign(const Picture &pic, const Choice &c, uint8_t out[16]) {
-    const uint64_t mark = (pic.prefix_hash ^ (uint64_t{1} << (2 * c.style + c.label_abxy))) * 0x9e3779b97f4a7c15ull >> 43;     // 21 bits
+    const uint64_t mark = (pic.prefix_hash ^ (uint64_t{1} << (2 * c.style + c.label_abxy + 6 * c.traded))) * 0x9e3779b97f4a7c15ull >> 43;     // 21 bits
     std::fill(out, out + 16, uint8_t{0});
     auto put = [&](unsigned at, unsigned n, uint64_t v) {
         for (unsigned b = 0; b < n; ++b)
@@ -240,10 +245,11 @@ inline void sign(const Picture &pic, const Choice &c, uint8_t out[16]) {
 //
 // On a sheet's smaller levels a cell no longer starts at a block. The blocks two cells share are left as they are: they hold the rim of
 // the icons, which is the same for every controller. Levels on which an icon is under 8 texels across are left alone too.
-inline Levels compose(const Picture &pic, const Levels &game, Style style, bool label_abxy) {
+inline Levels compose(const Picture &pic, const Levels &game, const Choice &choice) {
     Levels out(game.size());
-    if (style == kStyleSwitch) return game;
-    const std::array<art::Label, kButtons> want = labels(style, label_abxy);
+    if (choice == Choice{}) return game;
+    std::array<art::Label, kButtons> want = labels(choice.style, choice.label_abxy);
+    if (choice.traded) std::swap(want[kA], want[kB]), std::swap(want[kX], want[kY]);
     const bool sheet = pic.only < 0;
     for (uint32_t l = 0; l < game.size(); ++l) {
         const uint32_t cw = pic.cell_w >> l, ch = pic.cell_h >> l;
@@ -274,7 +280,7 @@ inline Levels compose(const Picture &pic, const Levels &game, Style style, bool 
             }
         }
     }
-    if (!out.empty() && !out[0].blocks.empty()) sign(pic, choice(style, label_abxy), out[0].blocks.data());
+    if (!out.empty() && !out[0].blocks.empty()) sign(pic, choice, out[0].blocks.data());
     return out;
 }
 
@@ -300,6 +306,7 @@ public:
     explicit Watcher(const Picture &pic) : pic_(pic) {}
 
     nxrt::gfx::TexShape shape() const { return {kNvnFormatBptcUnorm, pic_.width, pic_.height}; }
+    bool fight() const { return pic_.fight; }
 
     // Whose icons a texture of this picture holds, by the hash of its storage's first bytes. Nothing: it is not this picture.
     std::optional<Choice> holds(uint64_t hash) const {
@@ -341,7 +348,7 @@ public:
                 t.lost = true;
                 continue;
             }
-            if (want.style == kStyleSwitch) {
+            if (want == Choice{}) {
                 put(t, want, game_);
                 continue;
             }
@@ -353,7 +360,7 @@ public:
                 job_->game = game_;
                 job_->made.choice = want;
                 std::thread([job = job_, pic = pic_] {
-                    job->made.levels = compose(pic, job->game, job->made.choice.style, job->made.choice.label_abxy);
+                    job->made.levels = compose(pic, job->game, job->made.choice);
                     job->done.store(true, std::memory_order_release);
                 }).detach();
             }
@@ -390,7 +397,7 @@ private:
         t.applied = want;
         if (want == last_) return true;
         last_ = want;
-        NXLOG_I(kTag, "%s: %s icons%s", pic_.name, style_name(want.style), want.label_abxy ? " (by label)" : "");
+        NXLOG_I(kTag, "%s: %s icons%s", pic_.name, style_name(want.style), want.traded ? " (a fight's, by position)" : want.label_abxy ? " (by label)" : "");
         return true;
     }
 
@@ -412,7 +419,8 @@ inline void tick() {
     if (now < next_poll) return;
     next_poll = now + std::chrono::milliseconds(100);
     const auto pad = nxrt::play::live_pad_config();
-    const auto want = detail::choice(detail::resolve_style(pad), pad.label_abxy);
+    const auto style = detail::resolve_style(pad);
+    const auto want = detail::choice(style, pad.label_abxy), in_fight = detail::choice(style, pad.label_abxy, xc3::combat_buttons::in_force());
     static std::vector<detail::Watcher> pictures(std::begin(detail::kPictures), std::end(detail::kPictures));
     if (now >= next_look) {
         next_look = now + std::chrono::seconds(1);
@@ -429,7 +437,7 @@ inline void tick() {
         }
         for (auto &p : pictures) p.looked();
     }
-    for (auto &p : pictures) p.update(want);
+    for (auto &p : pictures) p.update(p.fight() ? in_fight : want);
 }
 
 }  // namespace xc3::prompts

@@ -41,6 +41,7 @@ def main() -> None:
         run(build("test_range_memo"))
         run(build("test_viewport_fit"))
         run(build("test_touch"))
+        run(build("test_combat_buttons"))
         run(build("test_prompts", "-I", volk, "-I", vendor / "runtime/include"))
         run(build("test_counter_scan", "-I", volk, "-I", nvn / "third_party", "-I", vendor / "runtime/include"))
         run(build("test_geometry_xfb", nvn / "nvn_spirv_patch.cpp"), work / "geom.spv")

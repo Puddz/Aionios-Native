@@ -864,5 +864,8 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2026-12-24: a test case can run in a process of its own: NXTEST_ALONE (runtime/tests/test_framework.h, test_main.cpp). The first case of
   test_driver_store.cpp starts the graphics back end, and in the whole suite it did so before the group gfx_nvn, which then met the real functions
   where it expects the stubs, and crashed. That case and the three of test_nvn_prewarm_later.cpp (skipped in the whole suite before) use it.
+- 2026-12-24: new key `[pad] combat_by_position` in controls.ini, off by default: with the Xbox layout (`label_abxy`) the game module keeps a
+  fight's buttons by position (xc3/src/xc3_combat_buttons.cpp). runtime/src/gfx/play/play_types.h, play_config.cpp, play.cpp, play_ui.cpp (F1 card
+  "Buttons in combat") and runtime/include/nxrt/play.h (`LivePadConfig::combat_by_position`). New case in runtime/tests/gfx/test_play_config.cpp.
 - 2026-12-24: a controls.ini without [meta], which a launcher makes before the first start, keeps what it holds: `vsync = 0` and `label_abxy = 1`
   were taken for old factory values and reset (runtime/src/gfx/play/play_config.cpp). New case in runtime/tests/gfx/test_play_config.cpp.

@@ -85,7 +85,8 @@ for more details.
 ### Controls and audio
 
 - See the buttons of your own controller in menus, tips and battle: Xbox, PlayStation or Switch icons. **Auto** follows
-  the active controller, and you can change them during play. The button layout, Nintendo or Xbox, is a choice of its own.
+  the active controller, and you can change them during play. The button layout, Nintendo or Xbox, is a choice of its own;
+  with the Xbox one, fights and shortcuts can still go by the place of the buttons, as on a Switch.
 - Configure key bindings, stick dead zones, rumble strength and HD Rumble on supported controllers.
 - Select an audio device, speaker layout and volume.
 - Switch off the Chain Attack music or the main menu's music: the music of the battle or the area plays on instead.

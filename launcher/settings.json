@@ -879,6 +879,14 @@
       ]
     },
     {
+      "id": "combat_by_position", "label": "Buttons in combat", "group": "Controller", "in": "controls", "key": "pad/combat_by_position", "default": "0",
+      "help": "Only for the Xbox layout. By position: A still confirms and B cancels in menus, but in fights, Chain Attacks and shortcuts (ZL) the four buttons go by their place, so the bottom one uses the bottom Art.",
+      "choices": [
+        { "value": "0", "label": "Same as in menus" },
+        { "value": "1", "label": "By position (as on a Switch)" }
+      ]
+    },
+    {
       "id": "minimize_on_play", "label": "When the game starts", "group": "Launcher", "in": "launcher", "key": "launcher/minimize_on_play", "default": "1",
       "choices": [
         { "value": "1", "label": "Minimise the launcher" },

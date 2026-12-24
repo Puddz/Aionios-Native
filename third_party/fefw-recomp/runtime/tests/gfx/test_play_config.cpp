@@ -98,7 +98,7 @@ bool same_settings(const Settings& a, const Settings& b) {
     if (a.aim.lock_mode != b.aim.lock_mode || a.aim.free_lock_margin != b.aim.free_lock_margin || a.camera.gun_drives_view != b.camera.gun_drives_view)
         return false;
     const PadSettings &pa = a.pad, &pb = b.pad;
-    if (!(pa.label_abxy == pb.label_abxy && pa.stick_deadzone == pb.stick_deadzone && pa.trigger_threshold == pb.trigger_threshold &&
+    if (!(pa.label_abxy == pb.label_abxy && pa.combat_by_position == pb.combat_by_position && pa.stick_deadzone == pb.stick_deadzone && pa.trigger_threshold == pb.trigger_threshold &&
           pa.gyro == pb.gyro && pa.gyro_scale == pb.gyro_scale && pa.rumble == pb.rumble && pa.rumble_scale == pb.rumble_scale && pa.hd_rumble == pb.hd_rumble &&
           pa.right_deadzone == pb.right_deadzone && pa.stick_max == pb.stick_max && pa.invert_y == pb.invert_y && pa.look_sens == pb.look_sens && pa.alt_orbit == pb.alt_orbit))
         return false;
@@ -1690,6 +1690,22 @@ NXTEST(file_made_by_a_launcher_keeps_its_choices) {
     CHECK(!s.migrated && !s.display.vsync && s.pad.label_abxy);
     REQUIRE_MSG(parse_settings("[meta]\ndefaults_rev = 1\n[pad]\nlabel_abxy = 1\n", &s, &err), err);
     CHECK(s.migrated && !s.pad.label_abxy);
+}
+
+// [pad] combat_by_position: off unless the file says so, also in a file from before the key was there.
+NXTEST(pad_combat_by_position_round_trip) {
+    Settings s = default_settings(), r;
+    CHECK(!s.pad.combat_by_position);
+    s.pad.label_abxy = true;
+    std::string err, text = format_settings(s);
+    const std::string line = "combat_by_position = 0\n";
+    const size_t at = text.find(line);
+    REQUIRE(at != std::string::npos);
+    REQUIRE_MSG(parse_settings(text.erase(at, line.size()), &r, &err), err);
+    CHECK(r.pad.label_abxy && !r.pad.combat_by_position);
+    s.pad.combat_by_position = true;
+    REQUIRE_MSG(parse_settings(format_settings(s), &r, &err), err);
+    CHECK(r.pad.label_abxy && r.pad.combat_by_position && same_settings(s, r));
 }
 
 NXTEST(pad_stick_keys_written_in_order) {

@@ -48,6 +48,7 @@
 #include "nxrt/nvn_backend.h"
 #include "nxrt/platform.h"
 #include "nxrt/play.h"
+#include "xc3_combat_buttons.h"
 #include "xc3_prompts.h"
 #include "xc3_title.h"
 #include "xc3_touch.h"
@@ -930,6 +931,13 @@ void LiveInput::live(nxrt::hid::InputSnapshot &out) {
         if (face & btn(kBtnX)) pb |= btn(kBtnLeft);
         if (face & btn(kBtnY)) pb |= btn(kBtnRight);
     }
+    {   // [pad] combat_by_position is about a pad's buttons only: a key is bound to one Switch button (xc3_combat_buttons.cpp)
+        constexpr uint64_t kFaces = btn(kBtnA) | btn(kBtnB) | btn(kBtnX) | btn(kBtnY);
+        static uint64_t kb_was = 0, pb_was = 0;
+        if (((pb & ~pb_was) | (kb & ~kb_was)) & kFaces) xc3::combat_buttons::face_buttons_from((pb & ~pb_was & kFaces) != 0);
+        kb_was = kb;
+        pb_was = pb;
+    }
     const uint64_t b_all = kb | pb;
     const int sx = kx ? kx : px, sy = ky ? ky : py, rx = klx ? klx : prx, ry = kly ? kly : pry;
     // The HID service polls independently of SDL event dispatch. Suppress menu
@@ -1735,6 +1743,7 @@ int main(int argc, char **argv) {
     xc3_release_delay_install(main_base); // [xc3] release_by_time: files given back by the clock, not by frames, above 60 fps (xc3_release_delay.cpp)
     xc3_ether_install(main_base);   // Ether Channels: never more orbs in the air than the game has room for (xc3_ether.cpp)
     xc3_music_install(main_base);   // [xc3] chain_attack_music, menu_music: play on instead of changing to that music (xc3_music.cpp)
+    xc3::combat_buttons::install(main_base);    // [pad] combat_by_position: fights and shortcuts by position, menus by label (xc3_combat_buttons.cpp)
 
     // The frame-rate gate (xc3/sites/sites-main.txt). XC3 ends each frame in 0x7101443300, spinning on a stopwatch until
     // period * vsyncs * 0.997 seconds have passed (period 1/60, vsyncs 1 on Switch 2): its own 60 fps lock, below the
@@ -1750,6 +1759,7 @@ int main(int argc, char **argv) {
         if (presented != last_prompt_frame) {
             last_prompt_frame = presented;
             nxrt::play::external_selftest_tick();
+            xc3::combat_buttons::tick();
             xc3::prompts::tick();
             xc3::title::tick();
             xc3_rewards_tick();
