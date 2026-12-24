@@ -888,7 +888,7 @@ struct NfpSession {
             tag = std::move(scanned);
             device = NfpDeviceState::Found;
             activate.signal();
-            NXLOG_I("nfp", "Scanned an amiibo from the Bluetooth Pro Controller");
+            NXLOG_I("nfp", "Scanned an amiibo");
         });
         return 0;
     }
@@ -1301,7 +1301,7 @@ void register_misc() {
     add("nfc:mf:u", [] { return make_user_manager("nn::nfc::mifare::detail::IUserManager", &make_mifare_user); });
     add("nfp:user", [] {
         return make_user_manager("nn::nfp::detail::IUserManager", [] {
-            return amiibo::make_nfp_user(amiibo::find_controller, amiibo::scan);
+            return amiibo::make_nfp_user(amiibo::find_reader, amiibo::scan_reader);
         });
     });
     add("ectx:aw", [] { return make_ectx(); });

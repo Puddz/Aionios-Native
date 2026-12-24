@@ -877,3 +877,6 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   an hour: XC3's saves were dated days ahead (runtime/src/services/time.cpp, runtime/tests/test_svc_time.cpp does the library's sum).
 - 2026-12-24: the save-data hook (`fsapi::SaveIoHook`) is told when the file had last been written (runtime/include/nxrt/services_api.h,
   runtime/src/services/fs.cpp, runtime/tests/test_svc_fs.cpp). XC3 uses it to correct the date in saves of earlier versions as they are read.
+- 2026-12-24: `[amiibo] file` and `[amiibo] dir`: a dump of a figure's tag in the data folder's amiibo folder can take the place of the figure on the
+  reader (runtime/src/services/amiibo_file.cpp, new; amiibo.h, misc.cpp). With no file chosen a Pro Controller is looked for as before. F1 card
+  "amiibo file" in runtime/src/gfx/play/play_ui.cpp. New case in runtime/tests/test_svc_misc.cpp, with made-up tags.

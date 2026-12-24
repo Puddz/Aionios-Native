@@ -34,6 +34,7 @@
 #include "nxrt/overlay.h"
 #include "nxrt/play.h"
 #include "nxrt/platform.h"
+#include "../../services/amiibo.h"
 #include "play_game.h"
 #include "play_hints.h"
 #include "play_hud_edit.h"
@@ -1926,6 +1927,27 @@ void tab_gameplay(const LiveStatus& live, Page& p, float bottom_h) {
                         "开启后，可以在原野和战斗中操控同行的英雄：按住 ZL，再按 L 或 R 切换到该英雄。游戏本身只能操控六名主角。在 Future Redeemed 中也有效。把存档带到主机或旧版本之前，请先切换回六名主角之一。实时生效。",
                         "On lets you take control of the hero travelling with you, in the field and in battle: hold ZL and press L or R until it is their turn. The game itself only offers the main six. Works in Future Redeemed too. Before you take a save to a console or an older version, switch back to one of the six. Applies live.",
                         "xc3", "hero_leader", "false", kHero, kHeroZh, kHeroEn, 2, false);
+    }
+    {   // [amiibo] file in nxrt.ini: a dump of a figure in the place of the figure. The folder is looked through once a second.
+        namespace amiibo = nxrt::services::amiibo;
+        static std::vector<std::string> names;
+        static double next = 0.0;
+        if (ImGui::GetTime() >= next) {
+            names = amiibo::files();
+            next = ImGui::GetTime() + 1.0;
+        }
+        amiibo::choosing();
+        std::vector<const char*> values{""}, zh{"无"}, en{"None"};
+        for (const std::string& n : names)
+            for (auto* v : {&values, &zh, &en}) v->push_back(n.c_str());
+        if (card_ini_choice(p, "amiibo_file", "amiibo 文件", "amiibo file",
+                            "用您自己手办的转储文件（.bin）代替手办。请把文件放进数据文件夹（save 文件夹所在的位置）中的 amiibo 文件夹，在这里选择一个，然后在游戏中打开主菜单 > 系统 > amiibo。关闭此菜单后读取文件，每次读取一次：要再次读取，请选择另一个文件或重新打开该页面。选择“无”时使用真正的手办和 Pro 手柄。实时生效。",
+                            "Uses a dump (.bin) of a figure you own in place of the figure. Put the file into the amiibo folder in the data folder, where the save folder is, choose it here, then open the main menu, System, amiibo in the game. The file is read once this menu is closed, and once only: for the next scan choose another one or open that page again. None reads a real figure through a Pro Controller. Applies live.",
+                            "amiibo", "file", "", values.data(), zh.data(), en.data(), static_cast<int>(values.size()), false)) {
+            const std::string name = amiibo::chosen_file();
+            amiibo::Tag tag;
+            if (const char* why = name.empty() ? nullptr : amiibo::read_file(name, tag)) set_notice(p, name + " " + why, true);
+        }
     }
     {   // [am] operation_mode and [system] language in nxrt.ini, the launcher's Console mode and Language
         static constexpr const char* kOp[] = {"docked", "handheld"};

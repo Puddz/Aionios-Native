@@ -754,6 +754,13 @@
       ]
     },
     {
+      "id": "amiibo_file", "label": "amiibo file", "group": "Game", "in": "main", "key": "amiibo/file", "default": "", "dynamic": "amiibo_files",
+      "help": "Uses a dump (.bin) of a figure you own in place of the figure. Put the file into the amiibo folder (Folders, amiibo), choose it here, then open the main menu, System, amiibo in the game. It is read once each time you open that page. To scan several in a row, change the file in the F1 menu (Gameplay) while the page is open. None reads a real figure through a Pro Controller.",
+      "choices": [
+        { "value": "", "label": "None" }
+      ]
+    },
+    {
       "id": "save_backups", "label": "Save backups", "group": "Game", "in": "main", "key": "fs/save_backups", "default": "true",
       "help": "Before each save, the save folder as it was is copied into save_backups next to it: the last 10, plus one for each of the last 7 days you played.",
       "choices": [

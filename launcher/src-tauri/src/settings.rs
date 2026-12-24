@@ -150,3 +150,16 @@ pub fn audio_devices() -> Vec<String> {
 pub fn audio_devices() -> Vec<String> {
     Vec::new()
 }
+
+/// The files in the data folder's amiibo folder that have the size of a dump (runtime/src/services/amiibo_file.cpp checks the rest).
+pub fn amiibo_files(data: &Path) -> Vec<String> {
+    let mut out: Vec<String> = std::fs::read_dir(data.join("amiibo"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.metadata().is_ok_and(|m| m.is_file() && matches!(m.len(), 532 | 540 | 572)))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
+    out.sort();
+    out
+}

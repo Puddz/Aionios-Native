@@ -95,6 +95,8 @@ for more details.
 
 - Play as the hero travelling with your party, in the field and in battle, also in Future Redeemed (**Play as heroes**, off by
   default).
+- Use dumps (`.bin`) of your own amiibo figures: put them into `recompdata\amiibo`, choose one under **amiibo file** and open the main menu,
+  System, amiibo.
 - Import Switch saves and keep automatic save backups.
 - Choose the game's language in the launcher, or let it follow Windows.
 - Manage mods in `recompdata\mods`. A mod folder can hold game files that replace the game's own (models, textures, menu

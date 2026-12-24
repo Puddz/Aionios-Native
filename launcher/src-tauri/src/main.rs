@@ -342,6 +342,7 @@ fn open_folder(st: State<AppState>, which: String) -> Result<(), String> {
         "logs" => p.data.join("logs"),
         "data" => p.data.clone(),
         "mods" => mods::mods_dir(&p.data),
+        "amiibo" => p.data.join("amiibo"),
         _ => p.app.clone(),
     };
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -395,9 +396,9 @@ struct ChoiceOut {
     label: String,
 }
 
-/// The choices only this PC knows: its monitors and its audio outputs.
+/// The choices only this PC knows: its monitors, its audio outputs and the player's amiibo files.
 #[tauri::command]
-fn dynamic_choices(app: AppHandle) -> BTreeMap<String, Vec<ChoiceOut>> {
+fn dynamic_choices(app: AppHandle, st: State<AppState>) -> BTreeMap<String, Vec<ChoiceOut>> {
     let mut out = BTreeMap::new();
     let mut mons = vec![ChoiceOut { value: "auto".into(), label: "Main monitor".into() }];
     if let Some(w) = app.get_webview_window("main") {
@@ -414,6 +415,9 @@ fn dynamic_choices(app: AppHandle) -> BTreeMap<String, Vec<ChoiceOut>> {
         audio.push(ChoiceOut { value: name.clone(), label: name });
     }
     out.insert("audio_devices".to_string(), audio);
+    let mut amiibo = vec![ChoiceOut { value: String::new(), label: "None".into() }];
+    amiibo.extend(settings::amiibo_files(&st.paths.data).into_iter().map(|name| ChoiceOut { value: name.clone(), label: name }));
+    out.insert("amiibo_files".to_string(), amiibo);
     out
 }
 

@@ -1228,6 +1228,7 @@ def cmd_prepare(a):
         return EXIT_FAIL
     L = Layout(a)
     L.data.mkdir(parents=True, exist_ok=True)
+    (L.data / "amiibo").mkdir(exist_ok=True)       # where players put dumps of their figures
     r = Reporter(L.logs / "setup.log")
     r.log("Aionios Native setup (recipe %d) - data %s" % (RECIPE, L.data))
     missing = check_tools(L)

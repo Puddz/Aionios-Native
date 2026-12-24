@@ -147,6 +147,19 @@ function fillDynamic(c, value) {
   if (value && ![...sel.options].some((o) => o.value === value)) sel.add(new Option(`${value} (not found now)`, value));
 }
 
+// A file put into the amiibo folder, a monitor or an audio device plugged in meanwhile: looked up again when the window is back in front.
+window.addEventListener('focus', async () => {
+  const now = await invoke('dynamic_choices').catch(() => null);
+  if (!now || JSON.stringify(now) === JSON.stringify(dynamicChoices)) return;
+  dynamicChoices = now;
+  for (const c of Object.values(controls)) {
+    if (!c.setting.dynamic) continue;
+    const v = c.input.value;
+    fillDynamic(c, v);
+    c.input.value = v;
+  }
+});
+
 // The standalone Heroes' Vault button is there only with the launcher's own "show_vault" switch on (off by default).
 function showVault(on) {
   ui.playVault.hidden = !on;

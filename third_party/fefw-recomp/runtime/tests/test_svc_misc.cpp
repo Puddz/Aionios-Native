@@ -7,6 +7,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <span>
 #include <thread>
@@ -428,6 +429,91 @@ NXTEST(misc_nfp_scan_mount_unmount) {
     CHECK(!deactivate->signaled());
     REQUIRE(nfp.call(19) == 0);
     CHECK_EQ(nfp.value(), 0u);
+}
+
+NXTEST(misc_nfp_file_in_place_of_a_figure) {
+    nxsvc::Env env;
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "nxrt_amiibo_test";
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const auto write = [&](const char* name, size_t bytes, uint8_t mark, uint8_t last) {     // made up: no figure has this id
+        std::vector<char> data(bytes);
+        for (int i = 0; i < 9 && i < static_cast<int>(bytes); ++i) data[i] = static_cast<char>(i + 1);
+        if (bytes > 0x5b) { data[0x10] = static_cast<char>(mark); data[0x54] = 0x7e; data[0x55] = 0x57; data[0x5b] = static_cast<char>(last); }
+        std::ofstream(dir / fs::u8path(name), std::ios::binary).write(data.data(), static_cast<std::streamsize>(bytes));
+    };
+    write("whole #1.bin", 540, 0xa5, 2);
+    write("no password.bin", 532, 0xa5, 2);
+    write("signed.bin", 572, 0xa5, 2);
+    write("decrypted.bin", 540, 0, 0);
+    write("short.bin", 100, 0xa5, 2);
+    write("empty.bin", 0, 0, 0);
+    write("huge.bin", 1 << 20, 0xa5, 2);
+    config_set("amiibo", "dir", dir.string().c_str());
+
+    CHECK(amiibo::files() == (std::vector<std::string>{"decrypted.bin", "no password.bin", "signed.bin", "whole #1.bin"}));
+    amiibo::Tag tag{};
+    for (const char* good : {"whole #1.bin", "no password.bin", "signed.bin"}) {
+        tag = {};
+        CHECK(amiibo::read_file(good, tag) == nullptr);
+        CHECK_EQ(tag[0x54], 0x7eu);
+    }
+    for (const char* bad : {"decrypted.bin", "short.bin", "empty.bin", "huge.bin", "gone.bin", "", "..", "../whole #1.bin"})
+        CHECK(amiibo::read_file(bad, tag) != nullptr);
+
+    // A broken file keeps the reader waiting, without an end; a good one chosen meanwhile is found, and Stop ends a search at once.
+    config_set("amiibo", "file", "short.bin");
+    NfpClient nfp{amiibo::make_nfp_user(amiibo::find_reader, amiibo::scan_reader)};
+    REQUIRE(nfp.call(0) == 0);
+    REQUIRE(nfp.list() == 1);
+    const auto activate = nfp.event(17);
+    REQUIRE(nfp.call(3) == 0);
+    std::this_thread::sleep_for(50ms);
+    CHECK(nfp.wait_for_state(1));
+    REQUIRE(nfp.call(4) == 0);
+    CHECK(nfp.wait_for_state(0));
+    REQUIRE(nfp.call(3) == 0);
+    config_set("amiibo", "file", "whole #1.bin");
+    REQUIRE(nfp.wait_for_state(2));
+    CHECK(activate->signaled());
+    std::array<uint8_t, 0x58> tag_info{};
+    REQUIRE(nfp.call(13, tag_info) == 0);
+    const std::array<uint8_t, 7> uid{1, 2, 3, 5, 6, 7, 8};
+    CHECK(std::equal(uid.begin(), uid.end(), tag_info.begin()));
+    REQUIRE(nfp.call(5, {}, 1) == 0);
+    std::array<uint8_t, 0x40> model{};
+    REQUIRE(nfp.call(16, model) == 0);
+    CHECK_EQ(model[0], 0x7eu);
+    CHECK_EQ(model[1], 0x57u);
+    // Read once, it is off the reader: the game's next search does not find it again, until the game gives up or another file is chosen.
+    const auto search = [&](NfpClient& client) {
+        client = NfpClient{amiibo::make_nfp_user(amiibo::find_reader, amiibo::scan_reader)};
+        return client.call(0) == 0 && client.list() == 1 && client.call(3) == 0;
+    };
+    REQUIRE(nfp.call(1) == 0);
+    REQUIRE(search(nfp));
+    std::this_thread::sleep_for(300ms);
+    CHECK(nfp.wait_for_state(1));
+    config_set("amiibo", "file", "signed.bin");
+    CHECK(nfp.wait_for_state(2));
+    REQUIRE(nfp.call(1) == 0);
+    REQUIRE(search(nfp));
+    REQUIRE(nfp.call(1) == 0);
+    REQUIRE(search(nfp));
+    CHECK(nfp.wait_for_state(2));
+    REQUIRE(nfp.call(1) == 0);
+    // While the menu shows the list, no file is read.
+    config_set("amiibo", "file", "whole #1.bin");
+    amiibo::choosing();
+    REQUIRE(search(nfp));
+    std::this_thread::sleep_for(100ms);
+    CHECK(nfp.wait_for_state(1));
+    CHECK(nfp.wait_for_state(2));
+    REQUIRE(nfp.call(1) == 0);
+    config_set("amiibo", "file", "");
+    config_set("amiibo", "dir", "amiibo");
+    fs::remove_all(dir);
 }
 
 NXTEST(misc_ectx_accepts_context) {

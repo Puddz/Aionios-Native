@@ -27,7 +27,8 @@ option is added or its choices change, change both `launcher/settings.json` and 
 Only in the menu, because they are tuning or need the game running: window size, key bindings, stick centre and outer
 range, texture LOD bias, ASTC quality, the two GPU memory switches, the spatial
 sharpener, HDR highlight boost, UI brightness and test patterns, the counter hotkey, the HUD editor (below), and the Cheats tab (below). Only in the
-launcher: the output device list of this PC, and the launcher's own two options. In neither:
+launcher: the output device list of this PC, and the launcher's own two options. In the launcher and the menu, but not in
+RecompLauncher, which cannot list a player's files: the amiibo file (below). In neither:
 `[xc3] no_aggro`, a developer switch for test runs (field enemies do not notice the party), set in `nxrt.ini` by hand.
 `[xc3] grass_native`, a developer switch (on by default): `false` runs the game's own grass instance build, `check` runs both and compares them.
 
@@ -86,6 +87,7 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Console mode, language | `nxrt.ini` | `[am] operation_mode`, `[system] language` | `docked`, `auto` |
 | Menu language | `controls.ini` | `[fps] menu_lang` | `en`; `zh` |
 | Play as heroes | `nxrt.ini` | `[xc3] hero_leader` | `false`. `true`: ZL with L or R also switches to the hero travelling with the party, in the field and in battle. A save made while a hero leads loads anywhere, but on a console or in a version before this setting L and R cannot switch away from the hero: switch back to one of the six before taking a save there. In Future Redeemed it is the seventh member of the party |
+| amiibo file | `nxrt.ini` | `[amiibo] file` | empty: a real figure through a Pro Controller on Bluetooth. Else the name of a file in `recompdata/amiibo`, see [amiibo from a file](#amiibo-from-a-file) |
 | Save backups | `nxrt.ini` | `[fs] save_backups` | `true` |
 | Volume, output device | `controls.ini` | `[audio] volume`, `device` | `1`, `default` |
 | Speakers | `nxrt.ini` | `[audio] channels` | `2` |
@@ -228,6 +230,24 @@ is not 100, and `hidden`. It is counted from where the sliders of the
 Display page put the part, so the two work together. The panels of the menus follow under the game's own names for them, a slash between
 them (`mnu102_cont01/mc_LeftAll -200 0 100` is the main menu's list); their numbers move and size the whole 1920 x 1080 plane the panel
 is on, from its top left corner. To share a layout, copy that line.
+
+## amiibo from a file
+
+A dump of the tag in one of your own figures can take the figure's place on the reader.
+
+1. Put the file into `recompdata/amiibo` (the launcher's **amiibo** button opens it).
+2. Choose it under **amiibo file**, in the launcher before you start or in the F1 menu while you play.
+3. In the game open the main menu, **System**, **amiibo**. (Future Redeemed has no such entry.)
+
+The file is read once each time you open that page, as if the figure were lifted off again. To scan several in a row, stay on
+the page and choose the next one in the F1 menu: it is read as soon as the menu is closed. The game's own limits apply: three
+figures a day, and each of them once (the first scan of a figure with a special reward does not count). A save from a console may
+have to wait a day after its first scan here, as it would on another console.
+
+The file is only read, never written. It needs the tag as read from the figure: 540 bytes, or 532 (without the last two pages) or
+572 (with the signature behind them). A decrypted dump does not work, and no key is needed. A file that cannot be used counts as
+an empty reader; the F1 menu and the log (`nfp`) say why. While a file is chosen, a Pro Controller is not asked for a figure. No
+amiibo files come with the port, and it has no list of them.
 
 ## Cheats (F1 menu)
 
