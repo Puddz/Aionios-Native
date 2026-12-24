@@ -11,6 +11,7 @@
 // from the harness's results.tsv (apply_harness).
 #include "nvn_shaders.h"
 #include "nvn_spirv_blur_history.h"
+#include "nvn_spirv_focus_margin.h"
 #include "nvn_spirv_dither.h"
 #include "nvn_spirv_nan.h"
 
@@ -886,6 +887,8 @@ bool move_pool_arrays(std::vector<uint32_t>& w, ShaderReflection& refl, std::str
             if (b.nvn.source == NvnSource::SupportBuffer) b.used = true;   // declared by every translated shader, read by this one from now on
     static const float history = static_cast<float>(std::clamp<int64_t>(nxrt::config_get_int("nvn", "blur_history", 1), 1, 60));
     if (history > 1.0f && refl.stage == ShaderStage::Fragment) nxrt::nvn::blur_history(w, history);
+    static const float margin = static_cast<float>(std::clamp(nxrt::config_get_double("nvn", "focus_margin", 0.0), 0.0, 100.0));
+    if (margin > 0.0f && refl.stage == ShaderStage::Fragment) nxrt::nvn::focus_margin(w, margin);
     auto fail = [&](std::string why) {
         if (error) *error = std::move(why);
         return false;

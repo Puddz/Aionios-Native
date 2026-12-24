@@ -1116,7 +1116,7 @@ std::string prepare_key(uint64_t programs) {
 
 std::string prepare_options() {
     std::string s;
-    for (const char* k : {"dither_per_pixel", "blur_history", "fragcoord_pixel_centre", "gather_weights_real_size", "init_outputs", "fix_switch_fallthrough",
+    for (const char* k : {"dither_per_pixel", "blur_history", "focus_margin", "fragcoord_pixel_centre", "gather_weights_real_size", "init_outputs", "fix_switch_fallthrough",
                           "robust_ubo", "early_fragment_tests", "early_fragment_tests_fs"})
         s += std::string(s.empty() ? "" : " ") + k + "=" + config_get_str("nvn", k, "");
     return s;

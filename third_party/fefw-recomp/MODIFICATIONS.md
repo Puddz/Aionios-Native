@@ -919,3 +919,6 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   own sizes, where the shader runs all the time, a worker builds it and the copy stands in until then (`compute_pipeline_later` in
   runtime/src/gfx/nvn/nvn_pipeline.cpp and .h, `try_bypass_upscaled_output_compute` in nvn_replay.cpp). The log names a compute pipeline that held the
   render thread for over 100 ms.
+- 2026-12-24: `[nvn] focus_margin`: the autofocus of Xenoblade Chronicles 3 keeps its 20 cm behind the measured point when the camera's near plane is moved
+  out (new runtime/src/gfx/nvn/nvn_spirv_focus_margin.h, called in nvn_shaders.cpp `move_pool_arrays`; nvn_gpl.cpp `prepare_options` holds the key). New
+  runtime/tests/gfx/test_focus_margin.cpp and focus_margin_spirv.inc. Regenerated runtime/docs/CONFIG.md.
