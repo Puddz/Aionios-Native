@@ -12,6 +12,7 @@
 #include "nvn_shaders.h"
 #include "nvn_spirv_blur_history.h"
 #include "nvn_spirv_focus_margin.h"
+#include "nvn_spirv_menu_blur.h"
 #include "nvn_spirv_dither.h"
 #include "nvn_spirv_nan.h"
 
@@ -889,6 +890,8 @@ bool move_pool_arrays(std::vector<uint32_t>& w, ShaderReflection& refl, std::str
     if (history > 1.0f && refl.stage == ShaderStage::Fragment) nxrt::nvn::blur_history(w, history);
     static const float margin = static_cast<float>(std::clamp(nxrt::config_get_double("nvn", "focus_margin", 0.0), 0.0, 100.0));
     if (margin > 0.0f && refl.stage == ShaderStage::Fragment) nxrt::nvn::focus_margin(w, margin);
+    static const bool menu_blur = nxrt::config_get_bool("nvn", "smooth_menu_blur", false);
+    if (menu_blur && refl.stage == ShaderStage::Fragment) nxrt::nvn::smooth_menu_blur(w);
     auto fail = [&](std::string why) {
         if (error) *error = std::move(why);
         return false;

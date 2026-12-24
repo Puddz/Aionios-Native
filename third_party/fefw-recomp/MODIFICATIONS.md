@@ -922,3 +922,6 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2026-12-24: `[nvn] focus_margin`: the autofocus of Xenoblade Chronicles 3 keeps its 20 cm behind the measured point when the camera's near plane is moved
   out (new runtime/src/gfx/nvn/nvn_spirv_focus_margin.h, called in nvn_shaders.cpp `move_pool_arrays`; nvn_gpl.cpp `prepare_options` holds the key). New
   runtime/tests/gfx/test_focus_margin.cpp and focus_margin_spirv.inc. Regenerated runtime/docs/CONFIG.md.
+- 2026-12-24: `[nvn] smooth_menu_blur`: the blurred picture behind some of Xenoblade Chronicles 3's screens has no stripes any more (new
+  runtime/src/gfx/nvn/nvn_spirv_menu_blur.h, called in nvn_shaders.cpp `move_pool_arrays`; nvn_gpl.cpp `prepare_options` holds the key). New
+  runtime/tests/gfx/test_smooth_menu_blur.cpp and smooth_menu_blur_spirv.inc. Regenerated runtime/docs/CONFIG.md.

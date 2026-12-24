@@ -1319,6 +1319,9 @@ int main(int argc, char **argv) {
     // game's own near plane. [xc3] zoom_near_plane moves that plane out in zoomed shots, and faces fell out of focus. A hair over 0.2, so that
     // the game's own 0.2 stays as it is.
     if (!nxrt::config_has("nvn", "focus_margin")) nxrt::config_set("nvn", "focus_margin", "0.2001");
+    // [nvn] smooth_menu_blur: the blurred picture behind some screens (Heroes' Vault: "Choose an upgrade", the results) showed fine stripes. Its
+    // first pass shrinks the picture to 256 x 256 and looks at half of it only.
+    if (!nxrt::config_has("nvn", "smooth_menu_blur")) nxrt::config_set("nvn", "smooth_menu_blur", "true");
 
     // Load play settings BEFORE creating the window, Vulkan device/renderer and NVN back end (nxrt/play.h start-up order),
     // so controls.ini's HDR, low latency, keep_aspect, ASTC quality and windowed size all take effect at boot.
