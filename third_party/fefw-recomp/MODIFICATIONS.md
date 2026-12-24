@@ -887,3 +887,6 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   runtime/src/gfx/nvn/nvn_spirv_blur_history.h, called in nvn_shaders.cpp `move_pool_arrays`; nvn_gpl.cpp `prepare_options` holds the key, so that the
   shaders are prepared in the form the game uses). New runtime/tests/gfx/test_blur_history.cpp and blur_history_spirv.inc. Regenerated
   runtime/docs/CONFIG.md.
+- 2026-12-24: with a HUD narrowed to 16:9 on a wide or tall display, full-width backdrops keep the whole width in two cases they did not: a quad that
+  picks its corners through indices other than the first four, and one on a perspective layer of the HUD. One so large that it still covers the picture
+  is narrowed with the rest now (new runtime/src/gfx/nvn/nvn_ui_quad.h, `ui_quad_spans` in nvn_replay.cpp). New runtime/tests/gfx/test_ui_quad.cpp.

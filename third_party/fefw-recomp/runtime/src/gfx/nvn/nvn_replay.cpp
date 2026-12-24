@@ -42,6 +42,7 @@
 #include "nvn_gpu_internal.h"
 #include "nvn_tess_gen.h"
 #include "nvn_texture_layout.h"
+#include "nvn_ui_quad.h"
 #include "nvn_view_range.h"
 #include "nvn_viewport_fit.h"
 #include "nxrt/lowlat.h"
@@ -1590,7 +1591,7 @@ bool want_ultrawide_center_ui() {
 
 // gfx::tuning().ui_squeeze: this draw belongs to the UI of an anamorphic picture. The scene reaches the window texture unblended; the UI
 // starts with the frame's first blended draw into it.
-struct CurDraw { uint32_t mode = 0, first = 0, count = 0; bool indexed = false; };
+struct CurDraw { uint32_t mode = 0, first = 0, count = 0; bool indexed = false; uint64_t index_address = 0; uint32_t index_type = 0; int32_t base_vertex = 0; };
 CurDraw g_cur_draw;   // the draw being set up (ui_squeeze_now looks at its corners)
 float g_cur_widen = 1.0f;   // set by ui_squeeze_now: the horizontal factor for this draw's viewport (gfx::tuning().ui_view_aspect)
 float g_cur_shift = 0.0f;   // set by ui_squeeze_now: this draw moves right by this share of the picture's width (gfx::tuning().ui_tilted_to_edge)
@@ -1711,6 +1712,48 @@ bool ui_layer_is_identity() {
 // beside a page's title, the panels of the Characters page). Both get the same place.
 bool on_window_texture() { return (P.ncolor == 1 || P.ncolor == 2) && hudless_is_window_texture(P.color[0].tex); }
 
+// The current draw is one quad that reaches across the picture (nvn_ui_quad.h). The UI draws one quad at a time, whose corners go through a
+// transform at the head of the vertex stage's uniform block 0 and then through its layer's matrix in block 1.
+bool ui_quad_spans(bool down, float fit, float widened) {
+    const uint32_t n = g_cur_draw.count;
+    if ((n != 4 && n != 6) || !S.attr_count) return false;
+    const VertexAttribInfo& at = S.attr[0];
+    const GState::Bind& ub = S.ubo[kVertex][0];
+    if ((at.format != 0x16 && at.format != 0x22) || at.stream < 0 || at.stream >= 16 || !ub.addr || ub.size < 32) return false;
+    const VertexStreamInfo& si = S.stream[at.stream];
+    const GState::Bind& vb = S.vtx[at.stream];
+    const uint8_t* base = vb.addr ? static_cast<const uint8_t*>(host_ptr(vb.addr)) : nullptr;
+    const uint8_t* mp = static_cast<const uint8_t*>(host_ptr(ub.addr));
+    if (!base || !mp || si.divisor || si.stride < at.relative_offset + 8) return false;
+    // XC3 keeps the quads of a screen in one vertex buffer and picks each one's corners through its indices.
+    const uint8_t* ix = nullptr;
+    if (g_cur_draw.indexed) {
+        ix = g_cur_draw.index_address ? static_cast<const uint8_t*>(host_ptr(g_cur_draw.index_address)) : nullptr;
+        if (!ix || g_cur_draw.index_type > 2) return false;
+    }
+    float corner[6][2];
+    for (uint32_t j = 0; j < n; ++j) {
+        int64_t at_vertex = int64_t{g_cur_draw.first} + j;
+        if (ix) {
+            uint32_t v = 0;
+            std::memcpy(&v, ix + (size_t{j} << g_cur_draw.index_type), size_t{1} << g_cur_draw.index_type);
+            at_vertex = int64_t{v} + g_cur_draw.base_vertex;
+        }
+        const uint64_t off = static_cast<uint64_t>(at_vertex) * static_cast<uint64_t>(si.stride) + at.relative_offset;
+        if (at_vertex < 0 || (vb.size && off + 8 > vb.size)) return false;
+        std::memcpy(corner[j], base + off, sizeof corner[j]);
+    }
+    float place[12] = {}, layer[16];
+    std::memcpy(place, mp, std::min<size_t>(sizeof place, static_cast<size_t>(ub.size)));
+    bool perspective = false;
+    const GState::Bind& lb = S.ubo[kVertex][1];
+    if (const uint8_t* lp = lb.addr && lb.size >= 64 ? static_cast<const uint8_t*>(host_ptr(lb.addr)) : nullptr) {
+        std::memcpy(layer, lp, sizeof layer);
+        perspective = layer[12] == 0.0f && layer[13] == 0.0f && layer[14] < -0.5f;
+    }
+    return ui_quad_reaches_across(corner, n, place, perspective ? layer : nullptr, down, fit, widened);
+}
+
 float ui_squeeze_now() {
     g_cur_widen = 1.0f;
     g_cur_shift = 0.0f;
@@ -1754,6 +1797,7 @@ float ui_squeeze_now() {
     const bool perspective = view_wide && ui_perspective_layer_at(va);
     if (perspective) {
         if (squeezing && k > 1.0f) {
+            if (ui_quad_spans(false, 1.0f / k, va)) { g_cur_widen = va; return 1.0f; }   // a backdrop: the whole width, as below
             g_cur_widen = va / k;
             ui_place_piece(k);
             return 1.0f;
@@ -1765,31 +1809,8 @@ float ui_squeeze_now() {
     }
     if (!squeezing) return 1.0f;
     // A piece that spans the whole width (a fade, a tint, a backdrop) keeps the whole width: narrowed, it would leave the sides of the
-    // picture untouched. The UI draws one quad at a time whose corners go through a 2D transform at the head of the vertex stage's
-    // uniform block 0 (x' = m0 x + m1 y + m3), so the width it covers can be read here.
-    if ((g_cur_draw.count == 4 || g_cur_draw.count == 6) && S.attr_count) {
-        const VertexAttribInfo& at = S.attr[0];
-        const GState::Bind& ub = S.ubo[kVertex][0];
-        if ((at.format == 0x16 || at.format == 0x22) && at.stream >= 0 && at.stream < 16 && ub.addr && ub.size >= 32) {
-            const VertexStreamInfo& si = S.stream[at.stream];
-            const GState::Bind& vb = S.vtx[at.stream];
-            const uint8_t* base = vb.addr ? static_cast<const uint8_t*>(host_ptr(vb.addr)) : nullptr;
-            const uint8_t* mp = static_cast<const uint8_t*>(host_ptr(ub.addr));
-            if (base && mp && !si.divisor && si.stride >= at.relative_offset + 8) {
-                float m[4];
-                std::memcpy(m, mp + (k < 1.0f ? sizeof m : 0), sizeof m);
-                float lo = 1e9f, hi = -1e9f;
-                for (uint32_t j = 0; j < 4; ++j) {
-                    float v[2];
-                    std::memcpy(v, base + uint64_t(g_cur_draw.first + j) * static_cast<uint64_t>(si.stride) + at.relative_offset, sizeof v);
-                    const float x = m[0] * v[0] + m[1] * v[1] + m[3];
-                    lo = std::min(lo, x);
-                    hi = std::max(hi, x);
-                }
-                if (lo <= -0.98f && hi >= 0.98f) return 1.0f;   // NaN corners fall through to the narrowed case
-            }
-        }
-    }
+    // picture untouched.
+    if (ui_quad_spans(k < 1.0f, k < 1.0f ? k : 1.0f / k, 1.0f)) return 1.0f;
     if (in_layer && k > 1.0f && whole_vp && ui_layer_is_identity()) {
         g_cur_layer.x = 1.0f / k;
         g_cur_sc_squeeze = k;
@@ -6871,7 +6892,7 @@ static int trace_attr_components(const uint8_t* p, int fmt, double out[4], const
 }
 
 void do_draw_elements(const P_DrawElements& p) {
-    g_cur_draw = {p.mode, static_cast<uint32_t>(std::max<int32_t>(0, p.base_vertex)), p.count, true};
+    g_cur_draw = {p.mode, static_cast<uint32_t>(std::max<int32_t>(0, p.base_vertex)), p.count, true, p.index_address, static_cast<uint32_t>(p.type), p.base_vertex};
     count_primitives(p.mode, p.count, p.instance_count);
     VkPrimitiveTopology topo;
     if (!begin_draw(static_cast<int>(p.mode), true, static_cast<int>(p.type), &topo)) { counters().draws_skipped.fetch_add(1); return; }
