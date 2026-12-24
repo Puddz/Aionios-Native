@@ -15,6 +15,10 @@
 //                  two spare performance cores of a Core Ultra 9 285HX it was 81 to 97 fps. When the console core model kept a core
 //                  for it (sched.cpp, reserve_render_core: SMT CPUs), that core alone;
 //   <hex mask>     affinity = that mask (ideal = its lowest processor).
+// The second render thread (vk-cmd, [gfx] cmd_thread) is placed with it under `spare`: affinity = the guest threads' pool without the core
+// kept for the render thread and the one kept by [sched] solo_core, ideal processor = a hardware thread in there that no console core has as
+// its own, on a physical core without one if there is such a core. It is never confined to the render thread's cores: on two shared cores
+// the two threads at times met on one processor, and single frames then took 19 to 47 ms.
 // [sched] place_log = 1 logs every registered host thread's ideal processor once the game runs (diagnostic).
 // A placer thread waits for the console core model to be decided (the game's main thread asks for it once the title's boot code has set its
 // defaults), then looks for the named threads in the diag registry every 2 s for 120 s, applies the setting once to each, and exits. It must
@@ -151,6 +155,36 @@ void place(const ThreadRecord& r, const std::string& how, const SchedInfo& si) {
     CloseHandle(h);
 }
 
+// The hardware thread vk-cmd starts from, out of `aff`: see the head of the file. -1: every processor there is a console core's.
+int cmd_ideal(uint64_t aff, const SchedInfo& si) {
+    uint64_t taken = 0;
+    for (int i = 0; i < si.cores; ++i) taken |= si.host_masks[i];
+    const uint64_t left = aff & ~taken;
+    int found = -1;
+    for (int b = 63; b >= 0; --b)
+        if ((left >> b & 1) && !(phys_core_of(b) & taken)) { found = b; break; }
+    for (int i = si.cores - 1; i >= 0 && found < 0; --i)      // the second hardware thread of the least busy console core: 5, then 4, ...
+        for (int b = 63; b >= 0; --b)
+            if ((left & phys_core_of(low_bit(si.host_masks[i]))) >> b & 1) { found = b; break; }
+    return found;
+}
+
+void place_cmd(const ThreadRecord& r, const SchedInfo& si) {
+    const uint64_t aff = si.pool & ~si.render_core & ~solo_core_of(si);
+    HANDLE h = aff ? OpenThread(THREAD_SET_INFORMATION | THREAD_QUERY_INFORMATION, FALSE, r.host_tid) : nullptr;
+    if (!h) return;
+    const int before = ideal_of(h), ideal = cmd_ideal(aff, si);
+    SetThreadAffinityMask(h, static_cast<DWORD_PTR>(aff));
+    if (ideal >= 0) {
+        PROCESSOR_NUMBER pn{};
+        pn.Number = static_cast<BYTE>(ideal);
+        SetThreadIdealProcessorEx(h, &pn, nullptr);
+    }
+    NXLOG_I("sched", "render_place = spare: %s (tid %u) ideal processor %d -> %d, affinity %llx", r.name.c_str(), r.host_tid, before, ideal_of(h),
+            (unsigned long long)aff);
+    CloseHandle(h);
+}
+
 std::string read_how() {
     std::string how = config_get_str("sched", "render_place", "off");
     for (char& ch : how) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
@@ -159,6 +193,7 @@ std::string read_how() {
 
 void placer(bool log) {
     std::unordered_set<uint32_t> done;
+    bool cmd_done = false;
     bool logged = false;
     while (!sched_decided()) Sleep(250);
     for (int i = 0; i < 60; i++) {
@@ -171,6 +206,13 @@ void placer(bool log) {
         if (how != "off")
             for (const ThreadRecord& r : recs)
                 if (r.name == "nvn-render" && done.insert(r.host_tid).second) place(r, how, si);
+        // the thread starts with the render thread's first command, a little after the render thread
+        if (how != "spare" || !si.soft || !config_get_bool("gfx", "cmd_thread", false)) cmd_done = true;
+        for (const ThreadRecord& r : recs)
+            if (!cmd_done && r.name == "vk-cmd") {
+                place_cmd(r, si);
+                cmd_done = true;
+            }
         if (log && !logged && i >= 14) {        // ~30 s in: the game's threads and the runtime's pools exist
             logged = true;
             std::string line;
@@ -184,7 +226,7 @@ void placer(bool log) {
             }
             NXLOG_I("sched", "host threads (name=ideal processor/priority):%s", line.c_str());
         }
-        if ((how == "off" || !done.empty()) && (!log || logged)) return;
+        if ((how == "off" || (!done.empty() && cmd_done)) && (!log || logged)) return;
     }
 }
 

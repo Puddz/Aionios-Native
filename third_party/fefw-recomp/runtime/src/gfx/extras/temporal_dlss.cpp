@@ -245,9 +245,9 @@ public:
                                    sl::ResourceTag(&mv, sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eValidUntilPresent, &in_ext),
                                    sl::ResourceTag(&out, sl::kBufferTypeScalingOutputColor, sl::ResourceLifecycle::eValidUntilPresent, &out_ext)};
         auto* slcb = reinterpret_cast<sl::CommandBuffer*>(cb);
+        nxrt::gfx::cmd_thread_sync();   // Streamline records into the command buffer itself
         if (s.tag(*frame, vp, tags, 4, slcb) != sl::Result::eOk) return fail("slSetTagForFrame");
         const sl::BaseStructure* inputs[] = {&vp};
-        nxrt::gfx::cmd_thread_sync();   // Streamline records into the command buffer itself
         const sl::Result er = s.evaluate(sl::kFeatureDLSS, *frame, inputs, 1, slcb);
         // eWarnOutOfVRAM (39) is Streamline's warning that the process is over the card's video memory budget, not a failure: it
         // came on a 6 GB RTX 3060 Laptop after 35 minutes and used to turn DLSS off until the game restarted (issue #1).

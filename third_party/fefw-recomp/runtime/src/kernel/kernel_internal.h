@@ -25,6 +25,7 @@ void (*blocked_hook_here())();
 namespace nxrt::kernel {
 void install_thread_diag();                       // [kernel] thread_log: nn::os thread creation / core queries logged (thread_diag.cpp)
 void thread_diag_note_created(uint32_t handle);   // svcCreateThread: the handle it made, for the nn::os::CreateThread log line
+uint64_t solo_core_of(const SchedInfo& si);       // the physical core [sched] solo_core keeps for one console core's threads (sched.cpp); 0: none
 void install_host_placement();                    // [sched] render_place / place_log (host_place.cpp)
 uint64_t phys_core_of(int p);                     // the processors of the physical core that holds processor p of group 0 (host_place.cpp)
 // A host thread whose only affinity is the physical core `own` (starvation_guard.cpp, the core watch): the affinity to give it now. Watched from

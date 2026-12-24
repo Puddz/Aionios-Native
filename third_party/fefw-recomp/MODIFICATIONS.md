@@ -907,3 +907,9 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2026-12-24: FSR and DLSS are told which way the depth runs (`TemporalFrame::depth_inverted`, from the flags the game makes its DLSS network with;
   runtime/src/gfx/extras/temporal.h, temporal.cpp, temporal_ffx.cpp, temporal_dlss.cpp, runtime/src/gfx/nvn/api_dlss_replay.cpp). Both were always told
   "reversed", which is right for Pokopia and wrong for XC3: FSR left trails behind moving edges.
+- 2026-12-24: `[gfx] cmd_thread` is on for Xenoblade Chronicles 3 on processors with six or more hardware threads (xc3/src/xc3_boot.cpp). The render
+  thread sleeps instead of spinning when it waits for the second thread for longer than about 50 us (runtime/src/gfx/vk_cmd_thread.cpp): with both on
+  one processor a frame took 19 to 47 ms. With `[sched] render_place = spare` the second thread gets a place: the guest threads' pool without the cores
+  kept for the render thread and `solo_core`, starting from a hardware thread no console core uses (runtime/src/kernel/host_place.cpp; `solo_core_of` in
+  sched.cpp and kernel_internal.h). The command buffer is complete before Streamline's tags get it (runtime/src/gfx/extras/framegen.cpp,
+  temporal_dlss.cpp). New build profile (xc3/release/pgo). Regenerated runtime/docs/CONFIG.md.

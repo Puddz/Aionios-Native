@@ -409,6 +409,15 @@ int sched_current_core() {
     return t ? (t->ideal_core >= 0 ? t->ideal_core : 0) : 0;
 }
 
+uint64_t solo_core_of(const SchedInfo& si) {
+    static const int solo = static_cast<int>(config_get_int("sched", "solo_core", -1));
+    if (!si.active || !si.soft || solo < 0 || solo >= si.cores) return 0;
+    uint64_t phys = 0;
+    for (uint64_t f : cores_fastest_first(si.pool, true))
+        if (f & si.host_masks[solo]) phys = f & si.pool;
+    return std::popcount(static_cast<unsigned long long>(phys)) >= 2 ? phys : 0;
+}
+
 void sched_apply(KThread& t) {
     HANDLE h = static_cast<HANDLE>(t.host_handle);
     if (!h) return;
@@ -422,22 +431,17 @@ void sched_apply(KThread& t) {
         // threads whose ideal core is N; every other guest thread leaves it. Only on a core with two or more hardware threads: on a CPU
         // without SMT the pool would lose a whole core. Xenoblade 3 sets 2, the core of its own render thread, which sets the frame time in
         // busy places: without it other guest threads ran on that core's second hardware thread and took from it.
-        static const int solo = static_cast<int>(config_get_int("sched", "solo_core", -1));
-        if (solo >= 0 && solo < si.cores) {
-            uint64_t phys = 0;
-            for (uint64_t f : cores_fastest_first(si.pool, true))
-                if (f & si.host_masks[solo]) phys = f & si.pool;
-            if (std::popcount(static_cast<unsigned long long>(phys)) >= 2) {
-                static bool logged = false;
-                if (!logged) {
-                    logged = true;
-                    NXLOG_I("sched", "solo_core = %d: physical core %llx is kept for the threads of console core %d", solo, (unsigned long long)phys, solo);
-                }
-                const bool its_own = c % si.cores == solo;
-                if (!its_own) core_watch_drop(t.host_tid);
-                const uint64_t mine = its_own ? core_watch_mask(t.host_tid, phys, si.pool, t.name) : (si.pool & ~phys);
-                if (mine) m = static_cast<DWORD_PTR>(mine);
+        if (const uint64_t phys = solo_core_of(si)) {
+            static const int solo = static_cast<int>(config_get_int("sched", "solo_core", -1));
+            static bool logged = false;
+            if (!logged) {
+                logged = true;
+                NXLOG_I("sched", "solo_core = %d: physical core %llx is kept for the threads of console core %d", solo, (unsigned long long)phys, solo);
             }
+            const bool its_own = c % si.cores == solo;
+            if (!its_own) core_watch_drop(t.host_tid);
+            const uint64_t mine = its_own ? core_watch_mask(t.host_tid, phys, si.pool, t.name) : (si.pool & ~phys);
+            if (mine) m = static_cast<DWORD_PTR>(mine);
         }
         SetThreadAffinityMask(h, m);
         PROCESSOR_NUMBER pn{};

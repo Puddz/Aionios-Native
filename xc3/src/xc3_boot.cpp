@@ -1320,6 +1320,11 @@ int main(int argc, char **argv) {
     // so controls.ini's HDR, low latency, keep_aspect, ASTC quality and windowed size all take effect at boot.
     nxrt::play::load();
     const nxrt::play::DisplayConfig play_disp = nxrt::play::display();
+    // [gfx] cmd_thread: a second thread hands the render thread's calls to the driver. Where the render thread is the limit the game gets
+    // faster (Colony 9 unlocked at 1440p on a 7800X3D: 164 to 200 fps, held to six cores 166 to 203, Ribbi Flats 180 to 191; no change in
+    // the City, where the game itself is the limit), and at 60 fps the render thread's frame is 5.1 instead of 7.0 ms. Off below six
+    // hardware threads: on four, the mean rose 10 % but the slowest frames got slower.
+    if (!nxrt::config_has("gfx", "cmd_thread")) nxrt::config_set("gfx", "cmd_thread", std::thread::hardware_concurrency() >= 6 ? "true" : "false");
     // [nvn] submit_batch = frame above 60 fps: the frame's command buffers go to the GPU in one vkQueueSubmit2, the present's, instead of
     // one each. At 144 fps the render thread has little slack (Colony 9: replay 6.2 ms of 6.9), and a submission that the driver held for
     // 1.6 ms every few seconds made a late frame. Alternated pairs on v0.1.64 (7800X3D): fewer slow frames in all six places, 1% low equal or

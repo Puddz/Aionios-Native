@@ -481,6 +481,7 @@ void framegen_inputs(void* gfx_device, VkCommandBuffer cb, const FramegenInputs&
     const sl::Extent ext{0, 0, in.size.width, in.size.height};
     sl::ResourceTag tags[2] = {sl::ResourceTag(&dep, sl::kBufferTypeDepth, sl::ResourceLifecycle::eValidUntilPresent, &ext),
                                sl::ResourceTag(&mv, sl::kBufferTypeMotionVectors, sl::ResourceLifecycle::eValidUntilPresent, &ext)};
+    nxrt::gfx::cmd_thread_sync();   // Streamline is given the command buffer
     r = s.f.tag(*t, vp, tags, 2, reinterpret_cast<sl::CommandBuffer*>(cb));
     if (r != sl::Result::eOk) {
         NXLOG_E(kTag, "slSetTagForFrame failed (%d)", static_cast<int>(r));
@@ -507,6 +508,7 @@ void framegen_hudless(VkCommandBuffer cb, VkImage image, VkImageView view, VkFor
     r.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     const sl::Extent ext{0, 0, size.width, size.height};
     sl::ResourceTag tag(&r, sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eValidUntilPresent, &ext);
+    nxrt::gfx::cmd_thread_sync();   // Streamline is given the command buffer
     const sl::Result res = s.f.tag(*t, sl::ViewportHandle(0u), &tag, 1, reinterpret_cast<sl::CommandBuffer*>(cb));
     static bool told = false;
     if (res != sl::Result::eOk && !told) {
@@ -584,6 +586,7 @@ void framegen_present_begin(VkCommandBuffer cb, VkExtent2D backbuffer, VkExtent2
             sl::FrameToken* t = nullptr;
             const sl::Extent sub{static_cast<uint32_t>(rect[1]), static_cast<uint32_t>(rect[0]), static_cast<uint32_t>(rect[2]), static_cast<uint32_t>(rect[3])};
             sl::ResourceTag bt(nullptr, sl::kBufferTypeBackbuffer, sl::ResourceLifecycle::eValidUntilPresent, &sub);
+            nxrt::gfx::cmd_thread_sync();   // Streamline is given the command buffer
             if (s.f.token(t, &s.index) == sl::Result::eOk && t) s.f.tag(*t, sl::ViewportHandle(0u), &bt, 1, reinterpret_cast<sl::CommandBuffer*>(cb));
         }
     }

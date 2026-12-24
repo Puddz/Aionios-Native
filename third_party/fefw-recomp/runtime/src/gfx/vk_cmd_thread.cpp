@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// [gfx] cmd_thread (default off): the render thread's vkCmd* calls are written into a ring and issued to the driver by a second
+// [gfx] cmd_thread (the runtime's default is off, Xenoblade 3 turns it on): the render thread's vkCmd* calls are written into a ring and issued to the driver by a second
 // thread, in the same order. The NVN replay spends about 40 % of its time inside the driver (binding pipelines and descriptor sets,
 // beginning passes, draws); on a processor whose cache does not hold both the replay's and the driver's data, the two also push each
 // other out of it. With the calls on another core the replay only pays for writing the record.
@@ -10,7 +10,8 @@
 //    the ring. The others wait until the ring is empty and then call the driver directly (cmd_thread_sync), and so does everything
 //    that needs the command buffer or its pool to be complete or untouched: vkBegin/EndCommandBuffer, vkQueueSubmit, pool resets,
 //    allocation and freeing of command buffers, destruction of objects a recorded command may name.
-//  - Code that hands the command buffer to someone else (DLSS, FSR) calls cmd_thread_sync() first.
+//  - Code that hands the command buffer to someone else (DLSS, FSR, frame generation's tags) calls cmd_thread_sync() first.
+//  - A wait for the ring is a short busy wait and then a sleep, never an endless spin: the worker may need this very processor.
 // The driver sees one thread per command buffer at a time, as Vulkan requires: the worker while records are pending, the render thread
 // once they are not.
 #include <atomic>
@@ -24,6 +25,7 @@
 #include <immintrin.h>
 
 #include "nxrt/config.h"
+#include "nxrt/diag.h"
 #include "nxrt/gfx.h"
 #include "nxrt/log.h"
 
@@ -44,6 +46,7 @@ uint8_t* g_ring = nullptr;
 alignas(64) std::atomic<uint64_t> g_tail{0};        // written up to here (producer)
 alignas(64) std::atomic<uint64_t> g_head{0};        // issued up to here (worker)
 alignas(64) std::atomic<uint32_t> g_sleeping{0};    // the worker waits for a publish
+alignas(64) std::atomic<uint32_t> g_drain_wait{0};  // the render thread waits for an empty ring
 std::atomic<bool> g_installed{false};
 std::atomic<bool> g_started{false};
 std::atomic<uint64_t> g_n_recs{0}, g_n_syncs{0}, g_n_sync_waits{0};
@@ -68,13 +71,28 @@ inline void publish() {
     }
 }
 
-inline void wait_room(uint64_t need) {
-    while (p_tail + need - p_head_seen > kCap) {
-        p_head_seen = g_head.load(std::memory_order_acquire);
-        if (p_tail + need - p_head_seen <= kCap) break;
-        publish();
+// Waits until the worker has issued everything published so far (the caller has published all it wrote). A short busy wait first, then
+// the thread sleeps: Windows may have put the worker on this very processor, where it cannot run while this thread spins, and the frame
+// then took 20 to 40 ms (one turn of Windows' scheduler).
+constexpr uint64_t kSpinCycles = 200000;   // about 50 us
+void wait_empty() {
+    const uint64_t t0 = __rdtsc();
+    while (g_head.load(std::memory_order_acquire) != p_tail) {
         _mm_pause();
+        if (__rdtsc() - t0 < kSpinCycles) continue;
+        g_drain_wait.store(1, std::memory_order_seq_cst);
+        if (g_head.load(std::memory_order_seq_cst) != p_tail) g_drain_wait.wait(1, std::memory_order_seq_cst);
+        g_drain_wait.store(0, std::memory_order_relaxed);
     }
+    p_head_seen = p_tail;
+}
+
+inline void wait_room(uint64_t need) {
+    if (p_tail + need - p_head_seen <= kCap) return;
+    p_head_seen = g_head.load(std::memory_order_acquire);
+    if (p_tail + need - p_head_seen <= kCap) return;
+    publish();
+    wait_empty();
 }
 
 // Room for a record of `bytes` payload; the payload is 16-byte aligned and contiguous.
@@ -105,12 +123,12 @@ void sync_now() {
     if (p_tail == g_head.load(std::memory_order_acquire)) { if (p_unpublished) publish(); return; }
     publish();
     g_n_sync_waits.fetch_add(1, std::memory_order_relaxed);
-    while (g_head.load(std::memory_order_acquire) != p_tail) _mm_pause();
-    p_head_seen = p_tail;
+    wait_empty();
 }
 
 void worker() {
     log_set_thread_name("vk-cmd");
+    diag_register_thread("vk-cmd", nullptr);   // for the placer (kernel/host_place.cpp) and the stall sampler
     uint64_t h = 0;
     uint64_t recs = 0;
     auto last = std::chrono::steady_clock::now();
@@ -140,6 +158,11 @@ void worker() {
             if (r->run) { r->run(reinterpret_cast<const uint8_t*>(r + 1)); ++recs; }
             h += r->size;
             g_head.store(h, std::memory_order_release);
+        }
+        std::atomic_thread_fence(std::memory_order_seq_cst);     // the store of g_head before the look at g_drain_wait
+        if (g_drain_wait.load(std::memory_order_relaxed)) {
+            g_drain_wait.store(0, std::memory_order_seq_cst);
+            g_drain_wait.notify_one();
         }
     }
 }
