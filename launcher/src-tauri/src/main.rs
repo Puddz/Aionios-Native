@@ -320,6 +320,12 @@ fn get_dlss(app: AppHandle, st: State<AppState>) -> Result<(), String> {
     spawn_job(&app, &st, "dlss", "dlss", Vec::new())
 }
 
+/// Downloads AMD's FSR DLLs (from AMD's own FidelityFX SDK repository, checksums pinned in the engine).
+#[tauri::command]
+fn get_fsr(app: AppHandle, st: State<AppState>) -> Result<(), String> {
+    spawn_job(&app, &st, "fsr", "fsr", Vec::new())
+}
+
 #[tauri::command]
 fn cancel(st: State<AppState>) {
     if let Some(c) = st.job.lock().unwrap().as_mut() {
@@ -518,6 +524,7 @@ fn main() {
             prepare,
             play,
             get_dlss,
+            get_fsr,
             cancel,
             open_folder,
             get_settings,

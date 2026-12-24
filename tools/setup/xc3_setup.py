@@ -140,7 +140,7 @@ class Reporter:
             self._emit("progress %.4f %s" % (total, text))
 
     def raw_progress(self, frac, text):
-        """A progress line for a job outside prepare's stages (the DLSS download): frac is the whole job's."""
+        """A progress line for a job outside prepare's stages (the DLSS or FSR download): frac is the whole job's."""
         now = time.time()
         if frac >= 1.0 or frac - self.last >= 0.01 or now - self.last_t >= 1.0:
             self.last, self.last_t = frac, now
@@ -1466,6 +1466,75 @@ def ensure_dlss(L, r):
     return True
 
 
+# ---- AMD FSR ----------------------------------------------------------------------------------------------------
+# The same calls can go to AMD FSR 3.1 or FSR 4 instead ([dlss] upscaler = fsr3 or fsr4). AMD publishes the two signed DLLs
+# in its FidelityFX SDK repository (MIT); one upscaler DLL holds both versions. They are not in this project's release
+# either: they are read on demand and checked against the checksums below. The runtime looks for them in upscalers\fsr3.
+FSR_TAG = "v2.4.0"
+FSR_URL = "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/%s/Kits/FidelityFX/" % FSR_TAG
+FSR_FILES = {   # the name here: (the file in AMD's repository, its size, its checksum)
+    "amd_fidelityfx_loader_vk.dll": (
+        "signedbin/amd_fidelityfx_loader_vk.dll", 39184,
+        "38a56a01fb3565c0757d9f5c1e4e69de4b65e5f2e5769b323b200dc1f142bab9"),
+    "amd_fidelityfx_upscaler_vk.dll": (
+        "signedbin/amd_fidelityfx_upscaler_vk.dll", 36135696,
+        "4a7e895af6e0b615d40a84d59eb8c2b1054ad91cdd0c739567940270d51bdab7"),
+    "amd_fidelityfx.license.md": (
+        "docs/license.md", 65770,
+        "32357259b965d6a8001e9e508ba60eda6034027c5923a7d226ffbaff813c2bfb"),
+}
+
+
+def fsr_dir(L):
+    return L.bin / "upscalers" / "fsr3"
+
+
+def fsr_ready(L):
+    d = fsr_dir(L)
+    return all((d / n).is_file() for n in FSR_FILES)
+
+
+def ensure_fsr(L, r):
+    """Fetch AMD's FSR DLLs into upscalers\\fsr3 (only the missing or damaged ones). True when all are there."""
+    import urllib.request
+    d = fsr_dir(L)
+    todo = [n for n, (_, _, sha) in FSR_FILES.items() if not (d / n).is_file() or sha256_file(d / n) != sha]
+    if not todo:
+        return True
+    d.mkdir(parents=True, exist_ok=True)
+    r.log("fsr: reading %d file(s) from AMD's FidelityFX SDK %s: %s" % (len(todo), FSR_TAG, FSR_URL))
+    total, done = sum(FSR_FILES[n][1] for n in todo), 0
+    try:
+        for n in todo:
+            path, size, sha = FSR_FILES[n]
+            tmp = d / (n + ".part")
+            h, got = hashlib.sha256(), 0
+            req = urllib.request.Request(FSR_URL + path, headers={"User-Agent": "aionios-setup"})
+            with urllib.request.urlopen(req, timeout=60) as resp, open(tmp, "wb") as fo:
+                while got <= size:   # never more than the file that is meant
+                    chunk = resp.read(1 << 20)
+                    if not chunk:
+                        break
+                    fo.write(chunk)
+                    h.update(chunk)
+                    got += len(chunk)
+                    r.raw_progress(min(1.0, (done + got) / total),
+                                   "Downloading AMD FSR (%d of %d MB)" % ((done + got) >> 20, total >> 20))
+            if got != size or h.hexdigest() != sha:
+                tmp.unlink()
+                raise OSError("%s does not match its checksum" % n)
+            replace_file(tmp, d / n)
+            done += size
+    except OSError as e:
+        r.log("error: AMD FSR could not be downloaded: %s" % e)
+        return False
+    (d / "SOURCE.txt").write_text(
+        "AMD FidelityFX SDK %s (MIT, see amd_fidelityfx.license.md): the signed Vulkan loader and upscaler DLLs, taken\n"
+        "unmodified from %s\n" % (FSR_TAG, FSR_URL), encoding="utf-8")
+    r.raw_progress(1.0, "AMD FSR ready")
+    return True
+
+
 def ini_get(path, section, key, default=""):
     """One value from nxrt.ini (the last occurrence wins, like the runtime)."""
     val, cur = default, ""
@@ -1489,6 +1558,10 @@ def wants_dlss(L):
             or ini_get(L.ini, "upscale", "mode").lower() in ("dlss", "dlaa"))
 
 
+def wants_fsr(L):
+    return ini_get(L.ini, "dlss", "upscaler").lower() in ("fsr3", "fsr4", "fsr")
+
+
 def wants_framegen(L):
     return ini_get(L.ini, "dlss", "frame_gen").lower() in ("1", "dlss", "dlssg", "on", "4", "dynamic")
 
@@ -1497,6 +1570,12 @@ def cmd_dlss(a):
     L = Layout(a)
     r = Reporter(L.logs / "setup.log")
     return EXIT_OK if ensure_dlss(L, r) else EXIT_FAIL
+
+
+def cmd_fsr(a):
+    L = Layout(a)
+    r = Reporter(L.logs / "setup.log")
+    return EXIT_OK if ensure_fsr(L, r) else EXIT_FAIL
 
 
 IRIS_LIMIT = 16 * 1024 * 1024
@@ -1694,6 +1773,8 @@ def cmd_play(a):
     # the runtime says so in its log and upscales with the built-in temporal upscaler instead.
     if (wants_dlss(L) or wants_framegen(L)) and not dlss_ready(L):
         ensure_dlss(L, Reporter(L.logs / "setup.log"))
+    if wants_fsr(L) and not fsr_ready(L) and not ini_get(L.ini, "upscale", "fsr_dll"):   # the same for AMD FSR
+        ensure_fsr(L, Reporter(L.logs / "setup.log"))
     log = L.logs / ("play-%s.log" % time.strftime("%Y%m%d-%H%M%S"))
     argv = [str(L.exe), "--exefs", str(L.code_exefs()), "--link", "host", "--gfx", "headless" if a.headless else "window",
             "--log", str(log)]
@@ -1746,6 +1827,7 @@ def cmd_status(a):
         "shaders": sum(1 for _ in L.spirv.glob("*.spv")) if L.spirv.is_dir() else 0,
         "missing_tools": check_tools(L),
         "dlss": dlss_ready(L),
+        "fsr": fsr_ready(L),
     }
     print(json.dumps(out))
     return EXIT_OK
@@ -1970,6 +2052,8 @@ def main(argv=None):
     common(p)
     p = sub.add_parser("dlss", help="download NVIDIA's DLSS DLLs (from NVIDIA's own release) into the data folder")
     common(p)
+    p = sub.add_parser("fsr", help="download AMD's FSR DLLs (from AMD's own repository) into the data folder")
+    common(p)
     p = sub.add_parser("report", help="pack saves, settings, logs and F8 marks into one zip for a bug report")
     common(p)
     p.add_argument("--out", help="the zip to write (default: <data>/reports/Aionios-report-<time>.zip)")
@@ -1982,7 +2066,7 @@ def main(argv=None):
     # RecompLauncher passes --game={input:game} as one argument; argparse already accepts that form.
     a = ap.parse_args(argv)
     return {"install-iris": cmd_install_iris, "prepare": cmd_prepare, "play": cmd_play, "shaders": cmd_shaders, "status": cmd_status,
-            "dlss": cmd_dlss, "emit-env": cmd_emit_env, "report": cmd_report, "load-report": cmd_load_report}[a.cmd](a)
+            "dlss": cmd_dlss, "fsr": cmd_fsr, "emit-env": cmd_emit_env, "report": cmd_report, "load-report": cmd_load_report}[a.cmd](a)
 
 
 if __name__ == "__main__":

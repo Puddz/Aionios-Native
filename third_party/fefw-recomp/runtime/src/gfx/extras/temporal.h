@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Temporal upscaling / anti-aliasing on the HDR scene before the game's tone map: AMD FSR 3.1 (FidelityFX API, temporal_ffx.cpp) and NVIDIA DLSS /
+// Temporal upscaling / anti-aliasing on the HDR scene before the game's tone map: AMD FSR 3.1 and FSR 4 (FidelityFX API, temporal_ffx.cpp) and NVIDIA DLSS /
 // DLAA (Streamline, temporal_dlss.cpp). Both SDKs are loaded at run time; nothing is linked.
 //
 // Inputs (docs/S14.md, "Temporal upscaling"):
@@ -79,7 +79,9 @@ bool temporal_dlss_started();   // Streamline was initialised before the Vulkan 
 // [dlss] preset: the DLSS model ("default", "J", "K", "L", "M") for every mode; the live call applies on the next evaluation.
 void set_dlss_preset_live(const char* preset);
 std::string dlss_preset_current();
-// Live FSR version override (e.g. "3.1", "4.1", "2.3"): tears down and rebuilds the FidelityFX context on the next evaluation.
+// What a [dlss] upscaler word asks the FidelityFX DLL for: "4" (the newest 4.x) for fsr4, else [upscale] fsr_version ("3.1"; a developer switch).
+std::string ffx_version_for(const std::string& upscaler);
+// Live FSR version override (e.g. "3.1", "4", "2.3"): tears down and rebuilds the FidelityFX context on the next evaluation.
 void set_ffx_version_live(const char* version);
 std::string temporal_ffx_active_version();   // e.g. "FSR 3.1.6" / "FSR 4.1.2" once a context has been created
 

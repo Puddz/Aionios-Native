@@ -64,13 +64,11 @@ GameViewportInfo scale_viewport_info(const GameViewportInfo& gvi, float scene_sc
 GameViewportInfo scaled_game_viewport_info();
 
 // Live 3D DLSS/FSR upscaler override for the F1 settings menu.
-// upscaler: "fsr3" | "taau" | "bilinear" | "dlss" | "auto" (empty/null = keep current).
-// fsr_version: "3.1" | "4.1" | "2.3" (empty/null = keep current).
+// upscaler: "fsr3" | "fsr4" | "taau" | "bilinear" | "dlss" | "auto" (empty/null = keep current).
 // sharpness: 0.0..1.0 (< 0 = keep current).
-void set_dlss_live(const char* upscaler, const char* fsr_version, float sharpness);
+void set_dlss_live(const char* upscaler, float sharpness);
 struct DlssLiveInfo {
     std::string upscaler;
-    std::string fsr_version;
     std::string active_name;
     float sharpness = 0.0f;
     bool fsr_available = false;

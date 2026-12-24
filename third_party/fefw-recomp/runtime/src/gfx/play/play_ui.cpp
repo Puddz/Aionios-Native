@@ -149,11 +149,12 @@ constexpr const char* kModeOffEn[] = {"Native (100%)", "67%", "58%", "50%", "33%
 constexpr int kGameResCount = static_cast<int>(sizeof kModeDlssZh / sizeof kModeDlssZh[0]);
 static_assert(kGameResCount == kRenderQualityCount, "one label per render quality");
 
-// The upscalers XC3 has: its own temporal one, DLSS and none. The last entry is shown only for a [dlss] upscaler = fsr3 set by hand
-// in nxrt.ini (XC3 gives FSR 3 no motion vectors, so the launcher and this page do not offer it).
-constexpr const char* kGame3dUpZh[] = {"时序 (内置)", "NVIDIA DLSS (RTX 显卡)", "双线性", "FSR 3 (nxrt.ini)"};
-constexpr const char* kGame3dUpEn[] = {"Temporal (built in)", "NVIDIA DLSS (RTX cards)", "Bilinear", "FSR 3 (nxrt.ini)"};
-constexpr int kGame3dUpCount = 3;
+// The upscalers XC3 can use, the launcher's list. All of them get the game's own depth, motion vectors and jitter, the ones it hands to the
+// console's DLSS.
+constexpr const char* kGame3dUpKeys[] = {"taau", "dlss", "fsr3", "fsr4", "bilinear"};
+constexpr const char* kGame3dUpZh[] = {"时序 (内置)", "NVIDIA DLSS (RTX 显卡)", "AMD FSR 3.1 (所有显卡)", "AMD FSR 4 (Radeon RX 6000 及更新)", "双线性"};
+constexpr const char* kGame3dUpEn[] = {"Temporal (built in)", "NVIDIA DLSS (RTX cards)", "AMD FSR 3.1 (any card)", "AMD FSR 4 (Radeon RX 6000 and newer)", "Bilinear"};
+constexpr int kGame3dUpCount = static_cast<int>(sizeof kGame3dUpKeys / sizeof kGame3dUpKeys[0]);
 
 // DLSS models, the launcher's list. L and M are meant for the Performance modes.
 constexpr const char* kDlssPresetKeys[] = {"default", "K", "J", "L", "M"};
@@ -177,19 +178,9 @@ constexpr extras::UpscaleMode kSpatialUpModes[] = {
 constexpr int kSpatialUpCount = static_cast<int>(sizeof kSpatialUpModes / sizeof kSpatialUpModes[0]);
 
 int game3d_up_index(const Game3dSettings& g) {
-    if (g.upscaler == "dlss") return 1;
-    if (g.upscaler == "bilinear") return 2;
-    if (g.upscaler == "fsr3") return 3;
+    for (int i = 0; i < kGame3dUpCount; ++i)
+        if (g.upscaler == kGame3dUpKeys[i]) return i;
     return 0;
-}
-
-void set_game3d_up_index(Game3dSettings& g, int idx) {
-    switch (idx) {
-        case 1: g.upscaler = "dlss"; break;
-        case 2: g.upscaler = "bilinear"; break;
-        case 3: g.upscaler = "fsr3"; break;
-        default: g.upscaler = "taau"; break;
-    }
 }
 
 struct SwitchButton {
@@ -1225,12 +1216,29 @@ void tab_graphics(const LiveStatus& live, Page& p, float bottom_h) {
     {
         int gidx = game3d_up_index(g3d);
         if (card_choice("dlss_up", "超分器", "Upscaler",
-                        "3D 画面使用的超分 / 抗锯齿技术，点「应用并保存」后实时切换并写入 nxrt.ini。「关闭」不使用 DLSS 或 FSR。",
-                        "How the 3D picture is brought up to the resolution. Temporal is the game's own and works on every GPU; DLSS needs an "
-                        "NVIDIA RTX card. Switches live when applied and is saved to nxrt.ini.",
-                        &gidx, kGame3dUpZh, kGame3dUpEn, gidx == 3 ? 4 : kGame3dUpCount, false, true)) {
-            set_game3d_up_index(g3d, gidx);
+                        "3D 画面使用的超分 / 抗锯齿技术，点「应用并保存」后实时切换并写入 nxrt.ini。内置时序适用于所有显卡；DLSS 需要 NVIDIA RTX 显卡；"
+                        "FSR 3.1 适用于所有显卡；FSR 4 需要 Radeon RX 6000、7000 或 9000 系列显卡（或最新的部分 Ryzen 核显），其他显卡使用 FSR 3.1。",
+                        "How the 3D picture is brought up to the resolution. Temporal is built in and works on every card; DLSS needs an "
+                        "NVIDIA RTX card. AMD FSR 3.1 works on every card; FSR 4 needs a Radeon RX 6000, 7000 or 9000 card (or one of the "
+                        "newest Ryzen chips with built-in graphics), every other card gets FSR 3.1. Switches live when applied.",
+                        &gidx, kGame3dUpZh, kGame3dUpEn, kGame3dUpCount, false, true)) {
+            g3d.upscaler = kGame3dUpKeys[gidx];
             mark(p);
+        }
+        const bool is_fsr = g3d.upscaler == "fsr3" || g3d.upscaler == "fsr4";
+        if (is_fsr) {
+            const nvn::DlssLiveInfo now = nvn::dlss_live_info();
+            const char* hint = nullptr;
+            if (!now.fsr_available)
+                hint = tr("找不到 AMD FSR 文件：可在启动器的「设置 → 超分」中从 AMD 下载。现在使用内置时序。",
+                          "AMD's FSR files are missing: the launcher downloads them from AMD (Settings, under Upscaler). Until then the built-in one is used.");
+            else if (g3d.upscaler == "fsr4" && now.upscaler == "fsr4" && now.active_name.rfind("FSR 3", 0) == 0)
+                hint = tr("AMD 不在这张显卡上提供 FSR 4：现在使用 FSR 3.1。", "AMD does not offer FSR 4 on this card: FSR 3.1 is used.");
+            if (hint) {
+                ImGui::PushStyleColor(ImGuiCol_Text, kGold);
+                ImGui::TextWrapped("%s", hint);
+                ImGui::PopStyleColor();
+            }
         }
         // The mode: the share of the output the 3D scene renders at, named after the upscaler (DLSS / FSR modes, plain shares when off)
         const bool is_dlss = g3d.upscaler == "dlss", is_off = g3d.upscaler == "bilinear";
@@ -1305,10 +1313,10 @@ void tab_graphics(const LiveStatus& live, Page& p, float bottom_h) {
                             "card or newer; the launcher downloads the files it needs from NVIDIA. Takes effect after a restart.",
                             "dlss", "frame_gen", "0", kFg, kFgZh, kFgEn, 3);
         }
-        // FSR 3's own sharpening: only for an upscaler = fsr3 set by hand (XC3's temporal upscaler and DLSS have none)
-        if (g3d.upscaler == "fsr3" && card_slider_f("dlss_sharp", "3D 超分锐度 (FSR RCAS)", "3D Upscaler sharpness",
-                          "控制 FSR 3.1.6 / 4.1.2 / 2.3.4 内置锐化强度（0.00 关闭，1.00 最强，推荐 0.40 ~ 0.60），点应用后实时生效且不卡顿。",
-                          "FSR RCAS sharpening strength (0.00 off, 1.00 max, 0.40-0.60 recommended). Applies live.",
+        // FSR's own sharpening ([dlss] sharpness, the launcher's FSR sharpness); the built-in upscaler and DLSS have none
+        if (is_fsr && card_slider_f("dlss_sharp", "FSR 锐化", "FSR sharpness",
+                          "FSR 自带的锐化强度：0 为关闭，1 为最强。只对 AMD FSR 有效，点应用后实时生效。",
+                          "How strongly FSR sharpens the finished picture: 0 is off, 1 the strongest. For AMD FSR only. Applies live.",
                           &g3d.sharpness, 0.0, 1.0, 0.05, "%.2f", false, true)) {
             mark(p);
         }

@@ -10,6 +10,7 @@ python tools\setup\xc3_setup.py play    --data D:\Aionios\recompdata
 python tools\setup\xc3_setup.py shaders --data D:\Aionios\recompdata      # what the last run dumped
 python tools\setup\xc3_setup.py status  --data D:\Aionios\recompdata      # one JSON object
 python tools\setup\xc3_setup.py dlss    --data D:\Aionios\recompdata      # fetch NVIDIA's DLSS DLLs (see below)
+python tools\setup\xc3_setup.py fsr     --data D:\Aionios\recompdata      # fetch AMD's FSR DLLs (see below)
 python tools\setup\xc3_setup.py emit-env                                  # GAME_ENV, read by tools\run\play.ps1
 ```
 
@@ -70,6 +71,16 @@ chosen and the files are missing; if the download fails the runtime falls back t
 
 With `[dlss] frame_gen = 1` (the launcher's Frame generation) two more files come from the same release:
 `sl.dlss_g` and `nvngx_dlssg` (about 8 MB, checked against `DLSSG_FILES`). `dlss` and `play` fetch them only then.
+
+## AMD FSR
+
+`[dlss] upscaler = fsr3` or `fsr4` hands the same calls to AMD FSR through the FidelityFX API
+(`runtime/src/gfx/extras/temporal_ffx.cpp`). `fsr` reads the two signed Vulkan DLLs (`amd_fidelityfx_loader_vk`,
+`amd_fidelityfx_upscaler_vk`) and AMD's licence out of the tag v2.4.0 of the FidelityFX SDK repository (35 MB), checks
+each against `FSR_FILES`, and puts them in `<data>\bin\upscalers\fsr3`, where the runtime looks. `play` does the same
+first when one of the two is chosen and a file is missing (not when `[upscale] fsr_dll` names a DLL of the player's
+own); if the download fails the runtime uses its built-in temporal upscaler. One DLL holds FSR 3.1 and FSR 4, and says
+itself which of them the card can run.
 
 ## Other files
 

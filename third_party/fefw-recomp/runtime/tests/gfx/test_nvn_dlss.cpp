@@ -9,9 +9,11 @@
 #include <vector>
 
 #include "api_dlss.h"
+#include "extras/temporal.h"
 #include "nvn_app.h"
 #include "nvn_cmd.h"
 #include "nvn_impl.h"
+#include "nxrt/nvn_backend.h"
 NXTEST_GROUP(gfx_nvn_dlss)
 
 using namespace nvnapp;
@@ -727,4 +729,18 @@ NXTEST(history_reset_is_honoured) {
     std::printf("    mean distance from grey after the checkerboard appears: %.4f with the reset, %.4f without\n", dev[0], dev[1]);
     CHECK(dev[0] > 0.2);
     CHECK(dev[1] < 0.5 * dev[0]);
+}
+
+// The words of [dlss] upscaler as the menu hands them over: fsr3 and fsr4 are one upscaler (AMD's DLL) with two versions of it asked for.
+NXTEST_ALONE(upscaler_words) {
+    const struct { const char *said, *kept; } words[] = {{"taau", "taau"}, {"FSR4", "fsr4"}, {"fsr", "fsr3"}, {"fsr3", "fsr3"}, {"dlss", "dlss"}, {"spatial", "bilinear"}, {"fsr5", "taau"}};
+    for (const auto& w : words) {
+        nxrt::nvn::set_dlss_live(w.said, 0.25f);
+        CHECK_EQ(nxrt::nvn::dlss_live_info().upscaler, std::string(w.kept));
+    }
+    nxrt::nvn::set_dlss_live(nullptr, 2.0f);   // the sharpness alone, held at 1
+    CHECK_EQ(nxrt::nvn::dlss_live_info().upscaler, std::string("taau"));
+    CHECK(nxrt::nvn::dlss_live_info().sharpness == 1.0f);
+    CHECK_EQ(nxrt::extras::ffx_version_for("FSR4"), std::string("4"));
+    CHECK_EQ(nxrt::extras::ffx_version_for("fsr3"), std::string("3.1"));
 }

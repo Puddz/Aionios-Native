@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// AMD FSR 3.1 through the FidelityFX API (temporal.h). The Vulkan DLLs are loaded at run time: the FSR SDK v2.4.0 pair
+// AMD FSR 3.1 and FSR 4 through the FidelityFX API (temporal.h). The Vulkan DLLs are loaded at run time: the FSR SDK v2.4.0 pair
 // amd_fidelityfx_loader_vk.dll + amd_fidelityfx_upscaler_vk.dll (MIT, signed), or the v1.1.4 amd_fidelityfx_vk.dll; [upscale] fsr_dll names
-// one explicitly, otherwise upscalers\fsr3\ (the release package) or the executable's folder is searched. The upscaler version is the newest the DLL offers for this GPU (FSR 3.1.x; FSR 4 where AMD supports it).
+// one explicitly, otherwise upscalers\fsr3\ (where the launcher's download puts them) or the executable's folder is searched. One upscaler DLL
+// holds both: [dlss] upscaler = fsr3 asks it for 3.1, fsr4 for 4.x, which it offers on the Radeon cards AMD supports only; elsewhere fsr4 runs as 3.1.
 #include <windows.h>
 
 #include <atomic>
@@ -39,7 +40,7 @@ std::string effective_want_version() {
         std::lock_guard<std::mutex> lk(g_ver_mu);
         if (!g_live_want_version.empty()) return g_live_want_version;
     }
-    return nxrt::config_get_str("upscale", "fsr_version", "3.1");
+    return ffx_version_for(nxrt::config_get_str("dlss", "upscaler", "taau"));
 }
 
 std::wstring exe_dir() {
@@ -392,8 +393,9 @@ public:
         // amdvlk dies on the barrier it records a few milliseconds after such a change (docs/handover/41 95.10). The NS1
         // recomp never sees that because it tears the FidelityFX context down whenever the size changes; [upscale]
         // fsr_follow_size does the same here. Always enable per-size isolation for FSR 4.x to protect amdvlk.
+        // A card the DLL offers no FSR 4 for runs 3.1 instead, which takes every size in one context.
         const std::string want_v = effective_want_version();
-        bool follow_size = nxrt::config_get_bool("upscale", "fsr_follow_size", false) || (!want_v.empty() && want_v[0] == '4') ||
+        bool follow_size = nxrt::config_get_bool("upscale", "fsr_follow_size", false) || (!want_v.empty() && want_v[0] == '4' && offered('4')) ||
                            version_.rfind("FSR 4", 0) == 0;
         if (follow_size != follow_size_active_) {
             reset_contexts();
@@ -469,6 +471,48 @@ public:
     }
 
 private:
+    // The versions this DLL offers for this card, the newest first ("4.1.2", "3.1.6", "2.3.4"). Asked once: neither changes while the game runs.
+    struct Version {
+        std::string name;
+        uint64_t id = 0;
+    };
+    const std::vector<Version>& versions() {
+        if (versions_asked_) return versions_;
+        versions_asked_ = true;
+        ffxCreateBackendVKDesc be = {};
+        be.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_VK;
+        be.deviceContext.vkDevice = dev_->device();
+        be.deviceContext.vkPhysicalDevice = dev_->physical();
+        be.deviceContext.vkDeviceProcAddr = fx_device_proc;
+        ffxQueryDescGetVersions qv = {};
+        qv.header.type = FFX_API_QUERY_DESC_TYPE_GET_VERSIONS;
+        qv.createDescType = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
+        qv.device = &be.deviceContext;
+        uint64_t count = 8, ids[8] = {};
+        const char* names[8] = {};
+        qv.outputCount = &count;
+        qv.versionIds = ids;
+        qv.versionNames = names;
+        const ffxReturnCode_t r = query_(nullptr, &qv.header);
+        if (r != FFX_API_RETURN_OK) {
+            NXLOG_W(kTag, "GET_VERSIONS failed (%u): the DLL's own choice is used", static_cast<unsigned>(r));
+            return versions_;
+        }
+        std::string list;
+        for (uint64_t i = 0; i < count && i < 8; ++i) {
+            versions_.push_back({names[i] ? names[i] : "?", ids[i]});
+            if (!list.empty()) list += ", ";
+            list += versions_.back().name;
+        }
+        NXLOG_I(kTag, "versions this DLL offers for this card: %s", list.c_str());
+        return versions_;
+    }
+    bool offered(char major) {
+        for (const Version& v : versions())
+            if (!v.name.empty() && v.name[0] == major) return true;
+        return false;
+    }
+
     bool make(VkExtent2D render, VkExtent2D out) {
         if (ctx_) {
             dev_->wait_idle();
@@ -480,7 +524,7 @@ private:
         be.deviceContext.vkDevice = dev_->device();
         be.deviceContext.vkPhysicalDevice = dev_->physical();
         be.deviceContext.vkDeviceProcAddr = fx_device_proc;
-        // [upscale] fsr_version picks the provider: the 4.x DLL carries both implementations (its strings list
+        // [dlss] upscaler (fsr3 or fsr4) picks the provider: the 4.x DLL carries both implementations (its strings list
         // fsr3upscaler and fsr4_*; the provider names are "3.1.6" and "4.1.2"), and without an override the DLL hands
         // out the newest one. FFX selects a version with ffxQuery(GET_VERSIONS) + ffxOverrideVersion chained into the
         // create desc. The FSR 4 model used to be unusable on RDNA2 (0.1 fps, HANDOVER 92); that was the cost of the
@@ -498,38 +542,23 @@ private:
         bool api4 = false;
         bool override_ready = false;
         if (!want_version.empty()) {
-            ffxQueryDescGetVersions qv = {};
-            qv.header.type = FFX_API_QUERY_DESC_TYPE_GET_VERSIONS;
-            qv.createDescType = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
-            qv.device = &be.deviceContext;
-            uint64_t count = 8, ids[8] = {};
-            const char* names[8] = {};
-            qv.outputCount = &count;
-            qv.versionIds = ids;
-            qv.versionNames = names;
-            const ffxReturnCode_t qr = query_(nullptr, &qv.header);
-            if (qr == FFX_API_RETURN_OK && count > 0) {
-                std::string list;
-                for (uint64_t i = 0; i < count && i < 8; ++i) {
-                    if (!list.empty()) list += ", ";
-                    list += names[i] ? names[i] : "?";
-                }
-                static std::string told_versions;
-                if (told_versions != list) { told_versions = list; NXLOG_I(kTag, "versions this DLL offers: %s (want %s)", list.c_str(), want_version.c_str()); }
-                for (uint64_t i = 0; i < count && i < 8; ++i) {
-                    if (names[i] && std::string(names[i]).rfind(want_version, 0) == 0) {
-                        ov.header.type = FFX_API_DESC_TYPE_OVERRIDE_VERSION;
-                        ov.versionId = ids[i];
-                        ov.header.pNext = &be.header;
-                        override_ready = true;
-                        api4 = names[i][0] == '4';
-                        NXLOG_I(kTag, "version override: %s (id %llu) instead of the DLL default", names[i],
-                                static_cast<unsigned long long>(ids[i]));
-                        break;
-                    }
-                }
-            } else {
-                NXLOG_W(kTag, "GET_VERSIONS failed (%u): the fsr_version setting is ignored", static_cast<unsigned>(qr));
+            const Version* pick = nullptr;
+            for (const Version& v : versions())
+                if (v.name.rfind(want_version, 0) == 0) { pick = &v; break; }
+            if (!pick && want_version[0] == '4') {   // not a card AMD gives FSR 4 to: 3.1 by name, not whatever the DLL thinks best
+                static bool told = false;
+                if (!told) NXLOG_W(kTag, "FSR 4 is not offered for this card (AMD supports it on some Radeon cards only): FSR 3.1 instead");
+                told = true;
+                for (const Version& v : versions())
+                    if (v.name.rfind("3.", 0) == 0) { pick = &v; break; }
+            }
+            if (pick) {
+                ov.header.type = FFX_API_DESC_TYPE_OVERRIDE_VERSION;
+                ov.versionId = pick->id;
+                ov.header.pNext = &be.header;
+                override_ready = true;
+                api4 = pick->name[0] == '4';
+                NXLOG_I(kTag, "version %s asked for (id %llu, wanted %s)", pick->name.c_str(), static_cast<unsigned long long>(pick->id), want_version.c_str());
             }
         }
         if (api4) {
@@ -664,6 +693,8 @@ private:
         max_out_ = {};
     }
 
+    std::vector<Version> versions_;
+    bool versions_asked_ = false;
     uint64_t slot_tick_ = 0;
     uint32_t seen_gen_ = 0;
     bool follow_size_active_ = false;
@@ -676,6 +707,13 @@ private:
 };
 
 }  // namespace
+
+std::string ffx_version_for(const std::string& upscaler) {
+    std::string u = upscaler;
+    for (char& c : u)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    return u == "fsr4" ? "4" : nxrt::config_get_str("upscale", "fsr_version", "3.1");
+}
 
 void set_ffx_version_live(const char* version) {
     const std::string next = version ? version : "";

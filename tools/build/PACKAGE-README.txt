@@ -37,6 +37,13 @@ they are downloaded once (about 58 MB) from NVIDIA's official Streamline release
 recompdata\bin\upscalers\streamline. nvngx_dlss.dll is under NVIDIA's own licence (nvngx_dlss.license.txt beside it).
 Render quality picks the DLSS mode; Native is DLAA.
 
+AMD FSR
+-------
+Two more choices in the same list. "AMD FSR 3.1" runs on any card. "AMD FSR 4" is for Radeon RX 6000 and newer; on
+any other card the game uses FSR 3.1 instead and says so in the F1 overlay. AMD's files are not part of this package
+either: they are downloaded once (about 35 MB) from AMD's own FidelityFX repository on GitHub, checked, and kept in
+recompdata\bin\upscalers\fsr3, with AMD's licence beside them. "FSR sharpness" sharpens the picture afterwards.
+
 Requirements
 ------------
 Windows 10 or 11 (64-bit), a GPU with Vulkan 1.3 and up-to-date drivers, 16 GB of RAM (24 GB or more is better),

@@ -894,3 +894,10 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   multiple of 4, and such blocks can be written back (runtime/include/nxrt/tex_patch.h, runtime/src/gfx/nvn/nvn_tex_patch.cpp). New key
   `[xc3] title_banner` with an F1 card "Title logo" (runtime/src/gfx/play/play_ui.cpp): which ribbon the title screen's logo has
   (xc3/src/xc3_title.h). Regenerated runtime/docs/CONFIG.md.
+- 2026-12-24: AMD FSR 4 as a choice of its own: `[dlss] upscaler = fsr4` asks AMD's DLL for FSR 4, `fsr3` for FSR 3.1; a card AMD gives no FSR 4 runs
+  3.1 and the log and the F1 menu say so. The DLL is asked once which versions it has for the card (runtime/src/gfx/extras/temporal_ffx.cpp, temporal.h,
+  runtime/src/gfx/nvn/api_dlss_replay.cpp, runtime/include/nxrt/nvn_backend.h). FSR gets the game's own camera (near, far, field of view: new
+  `camera_near`, `camera_far`, `camera_fov_y` in runtime/include/nxrt/gfx_tuning.h, set by the game module). On AMD cards that have them
+  `VK_KHR_cooperative_matrix` and `VK_EXT_shader_float8`, which FSR 4 uses on the RX 9000 cards, are turned on (runtime/src/gfx/vk_device.cpp). F1 cards
+  "Upscaler" and "FSR sharpness" (runtime/src/gfx/play/play_ui.cpp, play.cpp, play_types.h); `[upscale] fsr_version` is a developer switch now. New case in
+  runtime/tests/gfx/test_nvn_dlss.cpp. runtime/THIRD_PARTY_NOTICES.md: the licence of AMD's v2.4.0 Vulkan DLLs is MIT. Regenerated runtime/docs/CONFIG.md.

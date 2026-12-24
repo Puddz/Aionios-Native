@@ -4,6 +4,7 @@
 //   taau      the built-in temporal upscaler (extras/taau.h), default: jitter, motion vectors, depth, the bias mask and the reset are used
 //   bilinear  the input at its unjittered position, no history (a reference, and what Eden showed before its tensor fix)
 //   fsr3      AMD FSR 3.1 through the FidelityFX DLLs (extras/temporal_ffx.cpp), else taau
+//   fsr4      AMD FSR 4 through the same DLLs on the Radeon cards AMD supports, FSR 3.1 on every other card, else taau
 //   dlss      NVIDIA DLSS through Streamline (extras/temporal_dlss.cpp; Streamline is started before the Vulkan instance), else taau
 //   auto      dlss when Streamline started, else fsr3 when its DLLs are there, else taau
 // A network keeps one history (two rgba16f images at the output size, used in turn), as NGX keeps one per feature. The evaluation index does
@@ -45,7 +46,7 @@ using gpu::Frame;
 
 constexpr const char* kTag = "nvn.dlss";
 
-enum class Upscaler { Taau, Bilinear, Fsr3, Dlss, Auto };
+enum class Upscaler { Taau, Bilinear, Fsr3, Dlss, Auto };   // Fsr3: AMD's DLL, which version it runs is temporal_ffx.cpp's business (fsr3, fsr4)
 
 struct Settings {
     Upscaler upscaler = Upscaler::Taau;
@@ -68,37 +69,33 @@ std::atomic<uint32_t> g_live_seq{0};
 bool g_live_has_upscaler = false;
 Upscaler g_live_upscaler = Upscaler::Taau;
 std::string g_live_upscaler_str;
-std::string g_live_fsr_version;
 bool g_live_has_sharp = false;
 float g_live_sharpness = 0.0f;
 
-Upscaler parse_upscaler_str(std::string u) {
+// A [dlss] upscaler word: what runs, and the word as the settings write it. `known` is false for a word that means nothing (taau then).
+struct UpscalerWord {
+    Upscaler u = Upscaler::Taau;
+    const char* key = "taau";
+    bool known = true;
+};
+UpscalerWord parse_upscaler_str(std::string u) {
     for (char& c : u) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    if (u == "bilinear" || u == "spatial") return Upscaler::Bilinear;
-    if (u == "fsr3" || u == "fsr") return Upscaler::Fsr3;
-    if (u == "dlss") return Upscaler::Dlss;
-    if (u == "auto") return Upscaler::Auto;
-    return Upscaler::Taau;
-}
-
-const char* upscaler_key(Upscaler u) {
-    switch (u) {
-        case Upscaler::Bilinear: return "bilinear";
-        case Upscaler::Fsr3: return "fsr3";
-        case Upscaler::Dlss: return "dlss";
-        case Upscaler::Auto: return "auto";
-        default: return "taau";
-    }
+    if (u == "taau") return {Upscaler::Taau, "taau"};
+    if (u == "bilinear" || u == "spatial") return {Upscaler::Bilinear, "bilinear"};
+    if (u == "fsr3" || u == "fsr") return {Upscaler::Fsr3, "fsr3"};
+    if (u == "fsr4") return {Upscaler::Fsr3, "fsr4"};
+    if (u == "dlss") return {Upscaler::Dlss, "dlss"};
+    if (u == "auto") return {Upscaler::Auto, "auto"};
+    return {Upscaler::Taau, "taau", false};
 }
 
 const Settings& settings() {
     static Settings s = [] {
         Settings r;
-        std::string u = config_get_str("dlss", "upscaler", "taau");
-        for (char& c : u) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        r.upscaler = parse_upscaler_str(u);
-        if (u != "taau" && u != "bilinear" && u != "spatial" && u != "fsr3" && u != "fsr" && u != "dlss" && u != "auto")
-            NXLOG_W(kTag, "[dlss] upscaler = %s is not known: taau", u.c_str());
+        const std::string u = config_get_str("dlss", "upscaler", "taau");
+        const UpscalerWord w = parse_upscaler_str(u);
+        r.upscaler = w.u;
+        if (!w.known) NXLOG_W(kTag, "[dlss] upscaler = %s is not known: taau", u.c_str());
         r.stabilize = config_get_bool("dlss", "dlaa_stabilize", true);
         r.jitter_sign = static_cast<int>(config_get_int("dlss", "jitter_sign", 0));
         r.mv_sign = static_cast<int>(config_get_int("dlss", "mv_sign", 0));
@@ -144,11 +141,9 @@ const Settings& settings() {
                     trim(v);
                     if (k.empty() || v.empty()) continue;
                     if (k == "upscaler") {
-                        for (char& c : v) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                        const Upscaler u = v == "bilinear" || v == "spatial" ? Upscaler::Bilinear
-                                         : v == "fsr3" || v == "fsr" ? Upscaler::Fsr3
-                                         : v == "dlss" ? Upscaler::Dlss
-                                         : v == "auto" ? Upscaler::Auto : Upscaler::Taau;
+                        const UpscalerWord w = parse_upscaler_str(v);
+                        const Upscaler u = w.u;
+                        if (u == Upscaler::Fsr3) extras::set_ffx_version_live(extras::ffx_version_for(w.key).c_str());
                         if (static_cast<int>(u) != g_upscaler_seen) {
                             g_upscaler_seen = static_cast<int>(u);
                             s.upscaler = u;
@@ -178,7 +173,7 @@ const char* upscaler_name(Upscaler u) {
     switch (u) {
         case Upscaler::Taau: return "taau (built-in temporal)";
         case Upscaler::Bilinear: return "bilinear";
-        case Upscaler::Fsr3: return "FSR 3";
+        case Upscaler::Fsr3: return "AMD FSR";
         case Upscaler::Dlss: return "DLSS (Streamline)";
         default: return "auto";
     }
@@ -674,6 +669,11 @@ bool run_sdk(Frame& f, Upscaler u, NetGpu& n, const DlssEval& e, const extras::T
     tf.reset = reset;
     tf.frame_ms = frame_ms;
     tf.sharpness = settings().sharpness;
+    if (u == Upscaler::Fsr3) {   // FSR tells what was uncovered by distances in metres; DLSS does without
+        const float zn = gfx::tuning().camera_near.load(std::memory_order_relaxed), zf = gfx::tuning().camera_far.load(std::memory_order_relaxed),
+                    fov = gfx::tuning().camera_fov_y.load(std::memory_order_relaxed);
+        if (zn > 0.0f && zf > zn && fov > 0.0f) tf.near_z = zn, tf.far_z = zf, tf.fov_y = fov;
+    }
     static const float kIdentity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     for (float* m : {tf.view_to_clip, tf.clip_to_view, tf.clip_to_prev_clip, tf.prev_clip_to_clip}) std::memcpy(m, kIdentity, sizeof kIdentity);
     if (!be->evaluate(f.cb, tf)) return false;
@@ -982,28 +982,22 @@ void dlss_replay_shutdown() {
     extras::Taau::shutdown();
 }
 
-void dlss_set_live_impl(const char* upscaler, const char* fsr_version, float sharpness) {
+void dlss_set_live_impl(const char* upscaler, float sharpness) {
     bool bump_gen = false;
     std::string log_up;
-    std::string log_fv;
+    std::string fsr_version;
     float log_sharp = -1.0f;
     {
         std::lock_guard<std::mutex> lk(g_live_mu);
         if (upscaler && *upscaler) {
-            const Upscaler u = parse_upscaler_str(upscaler);
-            const std::string key = upscaler_key(u);
-            const Upscaler prev_u = g_live_has_upscaler ? g_live_upscaler : parse_upscaler_str(config_get_str("dlss", "upscaler", "taau"));
-            if (prev_u != u) bump_gen = true;
-            g_live_upscaler = u;
-            g_live_upscaler_str = key;
+            const UpscalerWord w = parse_upscaler_str(upscaler);
+            const std::string prev = g_live_has_upscaler ? g_live_upscaler_str : parse_upscaler_str(config_get_str("dlss", "upscaler", "taau")).key;
+            if (prev != w.key) bump_gen = true;
+            g_live_upscaler = w.u;
+            g_live_upscaler_str = w.key;
             g_live_has_upscaler = true;
-            log_up = key;
-        }
-        if (fsr_version && *fsr_version) {
-            const std::string prev_fv = !g_live_fsr_version.empty() ? g_live_fsr_version : config_get_str("upscale", "fsr_version", "3.1");
-            if (prev_fv != fsr_version) bump_gen = true;
-            g_live_fsr_version = fsr_version;
-            log_fv = fsr_version;
+            log_up = w.key;
+            if (w.u == Upscaler::Fsr3) fsr_version = extras::ffx_version_for(w.key);
         }
         if (sharpness >= 0.0f) {
             g_live_sharpness = std::clamp(sharpness, 0.0f, 1.0f);
@@ -1011,11 +1005,10 @@ void dlss_set_live_impl(const char* upscaler, const char* fsr_version, float sha
             log_sharp = g_live_sharpness;
         }
     }
-    if (!log_fv.empty()) extras::set_ffx_version_live(log_fv.c_str());
+    if (!fsr_version.empty()) extras::set_ffx_version_live(fsr_version.c_str());
     if (bump_gen) g_upscaler_gen.fetch_add(1, std::memory_order_release);
     g_live_seq.fetch_add(1, std::memory_order_release);
-    NXLOG_I("nvn.dlss", "live menu switch: upscaler=%s fsr_version=%s sharpness=%.2f (reset=%d)",
-            log_up.empty() ? "-" : log_up.c_str(), log_fv.empty() ? "-" : log_fv.c_str(),
+    NXLOG_I("nvn.dlss", "live menu switch: upscaler=%s sharpness=%.2f (reset=%d)", log_up.empty() ? "-" : log_up.c_str(),
             static_cast<double>(log_sharp), bump_gen ? 1 : 0);
 }
 
@@ -1024,7 +1017,6 @@ DlssLiveInfo dlss_live_info_impl() {
     {
         std::lock_guard<std::mutex> lk(g_live_mu);
         info.upscaler = g_live_has_upscaler ? g_live_upscaler_str : config_get_str("dlss", "upscaler", "taau");
-        info.fsr_version = !g_live_fsr_version.empty() ? g_live_fsr_version : config_get_str("upscale", "fsr_version", "3.1");
         info.sharpness = g_live_has_sharp ? g_live_sharpness
                                           : static_cast<float>(std::clamp(config_get_double("dlss", "sharpness", 0.0), 0.0, 1.0));
     }
@@ -1032,7 +1024,7 @@ DlssLiveInfo dlss_live_info_impl() {
     const int cur = g_in_use.load(std::memory_order_relaxed);
     if (cur == static_cast<int>(Upscaler::Fsr3)) {
         const std::string v = extras::temporal_ffx_active_version();
-        info.active_name = v.empty() ? "FSR 3" : v;
+        info.active_name = v.empty() ? upscaler_name(Upscaler::Fsr3) : v;
     } else if (cur >= 0) {
         info.active_name = upscaler_name(static_cast<Upscaler>(cur));
     }
@@ -1043,8 +1035,8 @@ DlssLiveInfo dlss_live_info_impl() {
 
 namespace nxrt::nvn {
 
-void set_dlss_live(const char* upscaler, const char* fsr_version, float sharpness) {
-    be::dlss_set_live_impl(upscaler, fsr_version, sharpness);
+void set_dlss_live(const char* upscaler, float sharpness) {
+    be::dlss_set_live_impl(upscaler, sharpness);
 }
 
 DlssLiveInfo dlss_live_info() {

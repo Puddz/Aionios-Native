@@ -884,6 +884,13 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     const bool x_ll2 = x_pid && has_dext(VK_NV_LOW_LATENCY_2_EXTENSION_NAME);
     if (x_ll2) dev_exts.push_back(VK_NV_LOW_LATENCY_2_EXTENSION_NAME);
     const bool x_aal = !headless && add_ext(VK_AMD_ANTI_LAG_EXTENSION_NAME, &aal);
+    // FSR 4 (extras/temporal_ffx.cpp) runs its network on 8-bit floats through cooperative matrices where the card has both, the Radeon RX 9000
+    // cards; AMD's DLL looks at what the card can do and leaves it to the program to turn them on, as AMD's own sample does. Its other cards use
+    // 8-bit integers, which are core Vulkan. Nothing else here uses them, so no other maker's card gets them.
+    VkPhysicalDeviceCooperativeMatrixFeaturesKHR acm = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COOPERATIVE_MATRIX_FEATURES_KHR};
+    VkPhysicalDeviceShaderFloat8FeaturesEXT af8 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT8_FEATURES_EXT};
+    const bool x_f8 = props_.vendorID == 0x1002 && has_dext(VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME) && has_dext(VK_EXT_SHADER_FLOAT8_EXTENSION_NAME) &&
+                      add_ext(VK_KHR_COOPERATIVE_MATRIX_EXTENSION_NAME, &acm) && add_ext(VK_EXT_SHADER_FLOAT8_EXTENSION_NAME, &af8);
     VkPhysicalDeviceShaderEarlyAndLateFragmentTestsFeaturesAMD aeal = {
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_EARLY_AND_LATE_FRAGMENT_TESTS_FEATURES_AMD};
     const bool x_eal = add_ext(VK_AMD_SHADER_EARLY_AND_LATE_FRAGMENT_TESTS_EXTENSION_NAME, &aeal);
@@ -921,6 +928,9 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     a13.dynamicRendering = VK_TRUE;
     a13.synchronization2 = VK_TRUE;
     a13.robustImageAccess = VK_FALSE;
+    acm.cooperativeMatrixRobustBufferAccess = VK_FALSE;
+    if (x_f8)
+        NXLOG_I(kTag, "8-bit floats in cooperative matrices, for FSR 4: %d, %d", acm.cooperativeMatrix, af8.shaderFloat8 && af8.shaderFloat8CooperativeMatrix);
     avail.features.robustBufferAccess = VK_FALSE;
     // XC3's stream-out geometry shaders emit points without writing PointSize. On pre-maintenance5
     // devices enabling programmable GS sizes would require that write even under discard (08776).

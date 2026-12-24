@@ -76,8 +76,9 @@ for more details.
 - Choose a monitor, window mode, resolution up to 4K, field of view, HDR, V-sync and a frame limit from 30 to 240 FPS.
 - Play at **16:9, 16:10, 21:9 or 32:9**. Keep the HUD and menus centred at their original proportions or stretch them. With a centred HUD, the battle Arts palette can sit in the screen's corner. Films keep their 16:9 shape on a wide display.
 - **Edit HUD** (F1, Display): move, resize, fade or hide each part of the HUD and each panel of the game's menus, [as shown above](#edit-the-hud-in-the-game-like-in-world-of-warcraft). Sliders for the size of the battle display and its two sides are there too.
-- Choose the built-in temporal upscaler or NVIDIA DLSS/DLAA. On RTX 40-series and newer cards, enable frame
-  generation full-time or only when needed. The launcher downloads NVIDIA's files on request.
+- Choose the built-in temporal upscaler, NVIDIA DLSS/DLAA, AMD FSR 3.1 (any card) or AMD FSR 4 (Radeon RX 6000 and
+  newer). On RTX 40-series and newer cards, enable frame generation full-time or only when needed. The launcher
+  downloads NVIDIA's and AMD's files on request.
 - Adjust texture filtering, shadow quality, low latency and how far away scenery, shadows, grass, field models and pickups appear.
 - Setup packs translated shaders for faster loading, and a list of known shader combinations lets the game build them
   before you see them. New areas can still stutter when something is not on the list yet; the game then remembers it.

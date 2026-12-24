@@ -2154,6 +2154,18 @@ int main(int argc, char **argv) {
             return 1;
         });
     }
+    // The 3D view's camera, for AMD FSR: it compares depths in metres and wants the distances of the near and far planes and the field of
+    // view, which the game's own call to the console's DLSS does not carry. Where the game sets the view up they stand in s5, s3 and s6
+    // (0.1 to 0.35 m, 40 or 80 km, 40 to 70 degrees seen).
+    nxrt::hook_add_mid(g_main_base + 0xfcd1a8, [](Ctx* c, uint64_t, void*) -> int {
+        const float n = c->v[5].f[0], f = c->v[3].f[0], fov = c->v[6].f[0];
+        if (n > 0.0f && n < f && f < 1e9f && fov > 0.05f && fov < 3.0f) {
+            nxrt::gfx::tuning().camera_near.store(n, std::memory_order_relaxed);
+            nxrt::gfx::tuning().camera_far.store(f, std::memory_order_relaxed);
+            nxrt::gfx::tuning().camera_fov_y.store(fov, std::memory_order_relaxed);
+        }
+        return 0;
+    });
     // Keep XC3's 16:9 render targets. Scale the camera and culling aspect by
     // display aspect / (16:9), then fit the HUD on the shorter axis at replay.
     {

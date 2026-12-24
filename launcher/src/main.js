@@ -14,8 +14,8 @@ const ui = {
 };
 
 let status = null;
-let running = null;      // 'prepare' | 'play' | 'dlss' | null
-let upscalerBefore = 'taau';   // what to go back to when the DLSS download fails
+let running = null;      // 'prepare' | 'play' | 'dlss' | 'fsr' | null
+let upscalerBefore = 'taau';   // what to go back to when the DLSS or FSR download fails
 let dlssFor = 'upscaler';      // the setting a running DLSS download is for: 'upscaler' or 'frame_gen'
 let lastError = '';
 
@@ -184,10 +184,20 @@ async function loadSettings() {
   }
   showVault((values.show_vault ?? '0') === '1');
   upscalerBefore = values.upscaler || 'taau';
-  $('dlss-note').hidden = upscalerBefore !== 'dlss';
+  showUpscalerNotes(upscalerBefore);
   $('settings-hint').textContent = built
     ? 'Settings are saved as you change them and apply the next time the game starts.'
     : 'Settings become available once the game is built.';
+}
+
+// Whose files an upscaler needs: 'dlss' (NVIDIA's), 'fsr' (AMD's) or null. It is also the name of the engine's download
+// and of the "are they here" flag in its status.
+const upscalerFiles = (value) => (value === 'dlss' ? 'dlss' : value === 'fsr3' || value === 'fsr4' ? 'fsr' : null);
+const filesName = { dlss: 'NVIDIA DLSS', fsr: 'AMD FSR' };
+
+function showUpscalerNotes(value) {
+  $('dlss-note').hidden = upscalerFiles(value) !== 'dlss';
+  $('fsr-note').hidden = upscalerFiles(value) !== 'fsr';
 }
 
 async function saveSetting(s, value) {
@@ -196,13 +206,14 @@ async function saveSetting(s, value) {
     if (s.id === 'iris') await loadMods();
     if (s.id === 'show_vault') showVault(value === '1');
     if (s.id === 'upscaler') {
-      $('dlss-note').hidden = value !== 'dlss';
-      if (value === 'dlss' && !(status && status.engine && status.engine.dlss)) {
+      showUpscalerNotes(value);
+      const files = upscalerFiles(value);
+      if (files && !(status && status.engine && status.engine[files])) {
         lastError = '';
-        $('settings-hint').textContent = 'Downloading NVIDIA DLSS…';
+        $('settings-hint').textContent = `Downloading ${filesName[files]}…`;
         dlssFor = 'upscaler';
-        await invoke('get_dlss');
-        setBusy('dlss');
+        await invoke(files === 'fsr' ? 'get_fsr' : 'get_dlss');
+        setBusy(files);
         return;
       }
       upscalerBefore = value;
@@ -242,7 +253,7 @@ listen('engine-line', ({ payload }) => {
     if (w) { lastError = w[1]; ui.logBox.open = true; }
     const e = /^error:\s*(.*)$/.exec(line);
     if (e) lastError = e[1];
-  } else if (job === 'dlss') {
+  } else if (job === 'dlss' || job === 'fsr') {
     const m = /^progress\s+([0-9.]+)\s*(.*)$/.exec(line);
     if (m) $('settings-hint').textContent = m[2] + (parseFloat(m[1]) < 1 ? `  ·  ${(parseFloat(m[1]) * 100).toFixed(0)}%` : '');
     const e = /^error:\s*(.*)$/.exec(line);
@@ -265,16 +276,16 @@ listen('engine-done', async ({ payload }) => {
       ui.logBox.open = true;
       toast(lastError || 'The setup stopped.', true);
     }
-  } else if (job === 'dlss') {
+  } else if (job === 'dlss' || job === 'fsr') {
     if (code === 0) {
-      toast((dlssFor === 'frame_gen' ? 'DLSS Frame Generation' : 'NVIDIA DLSS') + ' is ready. It applies the next time the game starts.');
+      toast((dlssFor === 'frame_gen' ? 'DLSS Frame Generation' : filesName[job]) + ' is ready. It applies the next time the game starts.');
     } else if (dlssFor === 'frame_gen') {
       await invoke('set_setting', { id: 'frame_gen', value: '0' }).catch(() => {});
       toast('DLSS Frame Generation could not be downloaded' + (lastError ? ': ' + lastError : '.'), true);
     } else {
       // Without the DLLs the runtime would fall back on its own; say so now and put the old choice back.
-      await invoke('set_setting', { id: 'upscaler', value: upscalerBefore === 'dlss' ? 'taau' : upscalerBefore }).catch(() => {});
-      toast('NVIDIA DLSS could not be downloaded' + (lastError ? ': ' + lastError : '.'), true);
+      await invoke('set_setting', { id: 'upscaler', value: upscalerFiles(upscalerBefore) === job ? 'taau' : upscalerBefore }).catch(() => {});
+      toast(lastError || filesName[job] + ' could not be downloaded.', true);
     }
   } else if (job === 'play') {
     ui.playState.textContent = code === 0 ? '' : `The game ended with code ${code}. The log is in the Logs folder.`;

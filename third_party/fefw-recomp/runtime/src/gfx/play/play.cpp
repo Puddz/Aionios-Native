@@ -422,16 +422,11 @@ Game3dSettings hydrate_game3d_from_config() {
     std::string up = config_get_str("dlss", "upscaler", "taau");
     for (char& c : up) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     if (up == "auto") up = extras::temporal_dlss_started() ? "dlss" : "fsr3";
-    if (up != "dlss" && up != "fsr3" && up != "taau" && up != "bilinear") up = up == "fsr" ? "fsr3" : "taau";
+    if (up != "dlss" && up != "fsr3" && up != "fsr4" && up != "taau" && up != "bilinear") up = up == "fsr" ? "fsr3" : "taau";
     r.upscaler = up;
     r.dlss_preset = extras::dlss_preset_current();
 
-    std::string fv = config_get_str("upscale", "fsr_version", "3.1");
-    if (fv.rfind("4", 0) == 0) fv = "4.1";
-    else if (fv.rfind("2", 0) == 0) fv = "2.3";
-    else fv = "3.1";
-    r.fsr_version = fv;
-    r.sharpness = std::clamp(config_get_double("dlss", "sharpness", 0.5), 0.0, 1.0);
+    r.sharpness = std::clamp(config_get_double("dlss", "sharpness", 0.0), 0.0, 1.0);
     {
         std::string ores = config_get_str("am", "resolution", "");
         const auto first = ores.find_first_not_of(" \t\r\n");
@@ -451,18 +446,15 @@ Game3dSettings hydrate_game3d_from_config() {
 }
 
 void apply_game3d_settings(const Game3dSettings& old_g, const Game3dSettings& g3d) {
-    const bool up_changed = (g3d.upscaler != old_g.upscaler || g3d.fsr_version != old_g.fsr_version ||
-                             std::fabs(g3d.sharpness - old_g.sharpness) > 1e-4);
+    const bool up_changed = g3d.upscaler != old_g.upscaler || std::fabs(g3d.sharpness - old_g.sharpness) > 1e-4;
     if (up_changed) {
-        nvn::set_dlss_live(g3d.upscaler.c_str(), g3d.fsr_version.c_str(), static_cast<float>(g3d.sharpness));
+        nvn::set_dlss_live(g3d.upscaler.c_str(), static_cast<float>(g3d.sharpness));
         std::string err;
         char sbuf[32];
         std::snprintf(sbuf, sizeof sbuf, "%.2f", std::clamp(g3d.sharpness, 0.0, 1.0));
         const bool ok1 = config_write("dlss", "upscaler", g3d.upscaler, &err);
         const bool ok2 = config_write("dlss", "sharpness", sbuf, &err);
-        const bool ok3 = config_write("upscale", "fsr_version", g3d.fsr_version, &err);
-        const bool ok4 = config_write("upscale", "fsr_follow_size", (!g3d.fsr_version.empty() && g3d.fsr_version[0] == '4') ? "1" : "0", &err);
-        if (!ok1 || !ok2 || !ok3 || !ok4) NXLOG_W(kTag, "cannot persist 3D upscaler settings to nxrt.ini: %s", err.c_str());
+        if (!ok1 || !ok2) NXLOG_W(kTag, "cannot persist 3D upscaler settings to nxrt.ini: %s", err.c_str());
     }
     if (g3d.dlss_preset != old_g.dlss_preset) {   // the DLSS model: live, and kept for the next start
         extras::set_dlss_preset_live(g3d.dlss_preset.c_str());

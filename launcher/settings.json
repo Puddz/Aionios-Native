@@ -555,12 +555,19 @@
     },
     {
       "id": "upscaler", "label": "Upscaler", "group": "Graphics", "in": "main", "key": "dlss/upscaler", "default": "taau",
-      "help": "NVIDIA DLSS needs an RTX card; the launcher downloads NVIDIA's files the first time it is chosen.",
+      "help": "How the 3D picture is brought up to the resolution. NVIDIA DLSS needs an RTX card. AMD FSR 3.1 works on every card. AMD FSR 4 needs a Radeon RX 6000, 7000 or 9000 card, or one of the newest Ryzen chips with built-in graphics; every other card gets FSR 3.1. NVIDIA's or AMD's files are downloaded the first time one of theirs is chosen.",
       "choices": [
         { "value": "taau", "label": "Temporal (built in)" },
         { "value": "dlss", "label": "NVIDIA DLSS (RTX cards)" },
+        { "value": "fsr3", "label": "AMD FSR 3.1 (any card)" },
+        { "value": "fsr4", "label": "AMD FSR 4 (Radeon RX 6000 and newer)" },
         { "value": "bilinear", "label": "Bilinear" }
       ]
+    },
+    {
+      "id": "fsr_sharpness", "label": "FSR sharpness", "group": "Graphics", "in": "main", "key": "dlss/sharpness", "default": "0",
+      "help": "How strongly AMD FSR sharpens the finished picture: 0% is off. It does nothing with the other upscalers. Applies live in the F1 menu.",
+      "slider": { "min": 0, "max": 1, "step": 0.05, "percent": true }
     },
     {
       "id": "hwdec", "label": "Hardware video decoding", "group": "Graphics", "in": "main", "key": "media/hwdec", "default": "off",
