@@ -9,18 +9,20 @@
 // Model (one process-wide state, guarded by one mutex):
 //   * posix time of a clock = host UTC (GetSystemTimePreciseAsFileTime) + that clock's offset. The user and the local clock share the
 //     local offset (on the console the user clock is the local clock); the network and the ephemeral network clock have their own.
-//   * steady clock: ticks since start-up (kernel::system_tick, 19.2 MHz, 1 tick = 625/12 ns) + a fixed epoch of 3600 s + the internal
-//     offset + the test offset (both in ns, TimeSpanType). Seconds are the floor of that sum; the sequence is monotonic.
+//   * steady clock: ticks since start-up (kernel::system_tick, 19.2 MHz, 1 tick = 625/12 ns) + the host UTC at start-up counted from 2000,
+//     as the console's clock chip counts it + the internal offset + the test offset (both in ns, TimeSpanType). Seconds are the floor of
+//     that sum; the sequence is monotonic. It has to go on while the game is closed: what a title gives once a day (XC3's amiibo) is
+//     refused when the steady clock says that less time has passed than the user clock does (ClaimPeriodicBenefitWithUserSystemClock).
 //   * every change of an offset rewrites the shared memory, so the guest's fast GetCurrentTime path sees the same values.
 //
 // Time shared memory (0x1000 bytes, offsets as TimeSharedMemory.cs writes them). A block is a u32 index at `off`, `pad` bytes, then two
 // slots; the live slot is (index & 1). Writers bump the index after writing the free slot.
-//   0x000 SteadyClockContext x2 (pad 4; slots 0x008, 0x020; 0x18 each): u64 internal_offset (= epoch + internal + test, ns), uuid source
+//   0x000 SteadyClockContext x2 (pad 4; slots 0x008, 0x020; 0x18 each): u64 internal_offset (the steady clock less the tick, ns), uuid source
 //   0x038 Local SystemClockContext x2 (pad 4; slots 0x040, 0x060; 0x20 each): i64 offset, {i64 time_point, uuid}
 //   0x080 Network SystemClockContext x2 (pad 4; slots 0x088, 0x0A8)
 //   0x0C8 automatic correction flag x2 (pad 0; slots 0x0CC, 0x0CD; 1 byte each)
 //   0x0D0 ContinuousAdjustmentTimePoint x2 (pad 4; slots 0x0D8, 0x110; 0x38 each): u64 clock_offset (= start tick in ns),
-//         i64 multiplier (1), i64 divisor_log2 (0), SystemClockContext {offset 0, {time_point 0, uuid}}
+//         i64 multiplier (0), i64 divisor_log2 (0), SystemClockContext {the steady clock less the tick in ns, twice: {offset, {time_point, uuid}}}
 // The user clock has no slot of its own (the layout of the console has none): it is the local context.
 #include <array>
 #include <atomic>
@@ -51,9 +53,8 @@ namespace nxrt::services {
 namespace {
 
 // ---- constants ----------------------------------------------------------------------------------------------------------------
-constexpr uint64_t kSteadyEpochSeconds = 3600;                          // fixed epoch offset of the steady clock (this runtime's choice)
-constexpr uint64_t kSteadyEpochNs = kSteadyEpochSeconds * 1000000000ull;
-constexpr uint8_t kSourceId[16] = {'n', 'x', 'r', 't', '-', 's', 't', 'e', 'a', 'd', 'y', '-', 'c', 'l', 'k', '1'};   // clock_source_id
+// clock_source_id. Saves hold it: "1" was a steady clock that began at 3600 s again at every start, so its times say nothing about this one.
+constexpr uint8_t kSourceId[16] = {'n', 'x', 'r', 't', '-', 's', 't', 'e', 'a', 'd', 'y', '-', 'c', 'l', 'k', '2'};
 constexpr uint32_t kShmSize = 0x1000;
 constexpr int64_t kRtcEpochUnix = 946684800;                            // 2000-01-01T00:00:00Z in posix seconds (RTC counts from here)
 
@@ -103,7 +104,8 @@ static_assert(sizeof(Adjust) == 0x38);
 // ---- state --------------------------------------------------------------------------------------------------------------------
 struct State {
     bool created = false;
-    uint64_t tick0_ns = 0;                                // raw tick at start-up, in ns (the ContinuousAdjustment clock_offset)
+    uint64_t tick0_ns = 0;                                // raw tick at start-up, in ns
+    int64_t epoch_ns = 0;                                 // the steady clock at start-up
     int64_t internal_ns = 0, test_ns = 0;                 // steady clock offsets (TimeSpanType, ns)
     int64_t local_delta = 0, network_delta = 0, ephemeral_delta = 0;   // seconds added to host UTC per clock
     bool auto_correction = false;
@@ -153,8 +155,18 @@ int64_t host_unix_now() {
 #endif
 }
 
+// The host UTC in ns since 2000 (3600 s when the host clock is before that).
+int64_t host_since_2000_ns() {
+#if defined(_WIN32)
+    const int64_t ns = (static_cast<int64_t>(tt::wall_filetime()) - 125911584000000000ll) * 100;
+#else
+    const int64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count() - kRtcEpochUnix * 1000000000ll;
+#endif
+    return ns > 3600000000000ll ? ns : 3600000000000ll;
+}
+
 int64_t steady_total_ns(const State& s) {
-    return static_cast<int64_t>(raw_ticks_ns() - s.tick0_ns) + static_cast<int64_t>(kSteadyEpochNs) + s.internal_ns + s.test_ns;
+    return static_cast<int64_t>(raw_ticks_ns() - s.tick0_ns) + s.epoch_ns + s.internal_ns + s.test_ns;
 }
 int64_t steady_secs(const State& s) { return steady_total_ns(s) / 1000000000; }
 
@@ -242,8 +254,10 @@ void write_shm(State& s) {
     if (!b) return;
     const Now n = now_of(s);
 
+    // What the guest adds to its own system tick to get the steady clock.
+    const int64_t steady_minus_tick = s.epoch_ns - static_cast<int64_t>(s.tick0_ns) + s.internal_ns + s.test_ns;
     SteadyCtx sc{};
-    sc.internal_offset = static_cast<uint64_t>(static_cast<int64_t>(kSteadyEpochNs) + s.internal_ns + s.test_ns);
+    sc.internal_offset = static_cast<uint64_t>(steady_minus_tick);
     std::memcpy(sc.source, kSourceId, 16);
     lifo_write(b, kOffSteady, kPadSteady, &sc, sizeof sc);
 
@@ -255,10 +269,15 @@ void write_shm(State& s) {
     const uint8_t ac = s.auto_correction ? 1 : 0;
     lifo_write(b, kOffAutoCorr, kPadAutoCorr, &ac, 1);
 
+    // XC3's library works out: tick + min((tick - clock_offset) * multiplier >> divisor_log2 + ctx.offset, ctx.time_point). With no
+    // multiplier and both ends of the slope at the same value that is the tick plus this value. Up to v0.1.109 the two ends were 0, so the
+    // title took the tick alone, the time since the PC was started, for the steady clock, and its saves were dated wrong by it.
     Adjust adj{};
     adj.clock_offset = s.tick0_ns;
-    adj.multiplier = 1;
+    adj.multiplier = 0;
     adj.divisor_log2 = 0;
+    adj.ctx.offset = steady_minus_tick;
+    adj.ctx.time_point = steady_minus_tick;
     std::memcpy(adj.ctx.source, kSourceId, 16);
     lifo_write(b, kOffAdjust, kPadAdjust, &adj, sizeof adj);
 }
@@ -266,6 +285,7 @@ void write_shm(State& s) {
 // Start-up state: every offset zero, the start tick taken now, the shared memory zeroed and written once.
 void init_locked(State& s) {
     s.tick0_ns = raw_ticks_ns();
+    s.epoch_ns = host_since_2000_ns();
     s.internal_ns = 0;
     s.test_ns = 0;
     s.local_delta = 0;
@@ -331,6 +351,13 @@ uint32_t make_snapshot(State& st, const SysCtx& user, const SysCtx& network, uin
     cs.type = type;
     *out = cs;
     return 0;
+}
+
+// The two snapshots handed to commands 500 and 501.
+bool read_snapshots(const ipc::Request& req, ClockSnapshot (&cs)[2]) {
+    for (size_t i = 0; i < 2; ++i)
+        if (req.in_buf(i).size < sizeof cs[i] || buf_read(req.in_buf(i), &cs[i], sizeof cs[i]) != sizeof cs[i]) return false;
+    return true;
 }
 
 void push_uuid(ipc::Response& rsp) { rsp.out.insert(rsp.out.end(), kSourceId, kSourceId + 16); }
@@ -607,6 +634,35 @@ std::shared_ptr<ipc::Service> make_static(const char* name, uint32_t perm) {
             const uint32_t r = make_snapshot(state_locked(), user, network, type, &cs);
             if (r) return r;
             buf_write(req.out_buf(0), &cs, sizeof cs);
+            return 0;
+        });
+        // CalculateStandardUserSystemClockDifferenceByUser(snapshot A, snapshot B, both buffer 0x19) -> TimeSpanType (ns): how far the user
+        // moved the clock from A to B. Nothing when the steady clock is another one or the clock was set by the network in both (Ryubing).
+        s.add_cmd(500, "CalculateStandardUserSystemClockDifferenceByUser", [](ipc::Request& req, ipc::Response& rsp) -> uint32_t {
+            ClockSnapshot cs[2];
+            if (!read_snapshots(req, cs)) return err_out_of_range();
+            const SysCtx &a = cs[0].user_ctx, &b = cs[1].user_ctx;
+            uint64_t seconds = 0;
+            if (std::memcmp(a.source, b.source, 16) == 0 && !(cs[0].auto_correction && cs[1].auto_correction))
+                seconds = static_cast<uint64_t>(b.offset) - static_cast<uint64_t>(a.offset);
+            // A console keeps the offset; here it is the difference of two clocks that are read one after the other.
+            if (seconds + 1 <= 2) seconds = 0;
+            rsp.push<uint64_t>(seconds * 1000000000ull);
+            return 0;
+        });
+        // CalculateSpanBetween(snapshot A, snapshot B) -> TimeSpanType (ns): by the steady clock, and by the network clock when A and B come
+        // from different steady clocks (a save of another console). TimeNotFound when neither can say it.
+        s.add_cmd(501, "CalculateSpanBetween", [](ipc::Request& req, ipc::Response& rsp) -> uint32_t {
+            ClockSnapshot cs[2];
+            if (!read_snapshots(req, cs)) return err_out_of_range();
+            uint64_t seconds = 0;
+            if (std::memcmp(cs[0].steady_source, cs[1].steady_source, 16) == 0)
+                seconds = static_cast<uint64_t>(cs[1].steady_time_point) - static_cast<uint64_t>(cs[0].steady_time_point);
+            else if (cs[0].network_time != 0 && cs[1].network_time != 0)
+                seconds = static_cast<uint64_t>(cs[1].network_time) - static_cast<uint64_t>(cs[0].network_time);
+            else
+                return res(116, 200);
+            rsp.push<uint64_t>(seconds * 1000000000ull);
             return 0;
         });
         s.add_cmd(100, "IsStandardUserSystemClockAutomaticCorrectionEnabled", [](ipc::Request&, ipc::Response& rsp) -> uint32_t {

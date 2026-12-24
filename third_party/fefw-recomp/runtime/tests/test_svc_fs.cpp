@@ -5,7 +5,9 @@
 #include <windows.h>
 
 #include <cctype>
+#include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 
@@ -288,11 +290,13 @@ namespace {
 struct HookLog {
     int reads = 0, writes = 0;
     std::string last_path;
+    int64_t written = 0;
 };
 HookLog g_hook_log;
 // Uppercases what the guest stores and appends '!' to the first byte it loads, so either direction is visible.
-void test_save_hook(const char* path, int64_t, uint8_t* data, uint64_t size, bool write) {
+void test_save_hook(const char* path, int64_t, uint8_t* data, uint64_t size, bool write, int64_t written) {
     g_hook_log.last_path = path;
+    g_hook_log.written = written;
     if (write) {
         ++g_hook_log.writes;
         for (uint64_t i = 0; i < size; ++i) data[i] = static_cast<uint8_t>(std::toupper(data[i]));
@@ -331,6 +335,7 @@ NXTEST(save_io_hook_filters_save_reads_and_writes_only) {
     CHECK(file.call(0, Args().u32(0).pad(4).i64(0).i64(8).buf_b(buf, 8)).ok());
     CHECK_EQ(std::string(buf, 8), std::string("!BCDEFGH"));     // stored uppercased, loaded through the hook
     CHECK_EQ(g_hook_log.reads, 1);
+    CHECK(std::abs(g_hook_log.written - static_cast<int64_t>(std::time(nullptr))) <= 60);   // the file's own time
 
     nxrt::services::fsapi::set_save_io_hook(nullptr);
     CHECK(file.call(0, Args().u32(0).pad(4).i64(0).i64(8).buf_b(buf, 8)).ok());

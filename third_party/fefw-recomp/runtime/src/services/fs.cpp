@@ -241,10 +241,10 @@ struct OpenCount {
 
 std::atomic<fsapi::SaveIoHook> g_save_io_hook{nullptr};
 
-std::shared_ptr<Service> make_file(std::shared_ptr<fs::VFile> f, const std::string& path, bool save) {
+std::shared_ptr<Service> make_file(std::shared_ptr<fs::VFile> f, const std::string& path, bool save, int64_t written) {
     auto open = std::make_shared<OpenCount>(g_open_files);
-    return make_iface("nn::fssrv::sf::IFile", [f, path, save, open](Service& s) {
-        s.add_cmd(0, "Read", [f, path, save, open](Request& req, Response& rsp) -> uint32_t {
+    return make_iface("nn::fssrv::sf::IFile", [f, path, save, written, open](Service& s) {
+        s.add_cmd(0, "Read", [f, path, save, written, open](Request& req, Response& rsp) -> uint32_t {
             const int64_t off = req.arg<int64_t>(8);
             const uint64_t size = req.arg<uint64_t>(16);
             const ipc::Buffer out = req.out_buf(0);
@@ -254,13 +254,13 @@ std::shared_ptr<Service> make_file(std::shared_ptr<fs::VFile> f, const std::stri
             const uint32_t r = f->read(off, dst, std::min(size, out.size), &got);
             if (r) return r;
             if (save && got) {
-                if (const fsapi::SaveIoHook hook = g_save_io_hook.load(std::memory_order_acquire)) hook(path.c_str(), off, dst, got, false);
+                if (const fsapi::SaveIoHook hook = g_save_io_hook.load(std::memory_order_acquire)) hook(path.c_str(), off, dst, got, false, written);
             }
             g_bytes_read.add(static_cast<int64_t>(got));
             rsp.push<uint64_t>(got);
             return 0;
         });
-        s.add_cmd(1, "Write", [f, path, save](Request& req, Response&) -> uint32_t {
+        s.add_cmd(1, "Write", [f, path, save, written](Request& req, Response&) -> uint32_t {
             const int64_t off = req.arg<int64_t>(8);
             const uint64_t size = req.arg<uint64_t>(16);
             const ipc::Buffer in = req.in_buf(0);
@@ -271,7 +271,7 @@ std::shared_ptr<Service> make_file(std::shared_ptr<fs::VFile> f, const std::stri
             if (save && size) {
                 if (const fsapi::SaveIoHook hook = g_save_io_hook.load(std::memory_order_acquire)) {
                     copy.assign(static_cast<const uint8_t*>(src), static_cast<const uint8_t*>(src) + size);
-                    hook(path.c_str(), off, copy.data(), size, true);
+                    hook(path.c_str(), off, copy.data(), size, true, written);
                     src = copy.data();
                 }
             }
@@ -388,7 +388,10 @@ std::shared_ptr<Service> make_filesystem(std::shared_ptr<Volume> v, std::string 
                 NXLOG_D("fs", "OpenFile %s%s (mode %u) -> 0x%x", label.c_str(), p.c_str(), req.arg<uint32_t>(0), r);
                 return r;
             }
-            rsp.push_object(make_file(f, p, label.rfind("save:", 0) == 0));
+            const bool save = label.rfind("save:", 0) == 0;
+            fs::FileTimes t;
+            if (save && v->file_times(p, &t)) t = {};
+            rsp.push_object(make_file(f, p, save, t.modified));
             return 0;
         });
         s.add_cmd(9, "OpenDirectory", [v, label](Request& req, Response& rsp) -> uint32_t {

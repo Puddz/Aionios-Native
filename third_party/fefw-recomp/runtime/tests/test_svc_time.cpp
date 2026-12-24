@@ -6,6 +6,8 @@
 // 0x70C74, TimeZoneConversionFailed (903) = 0x70E74, TimeZoneNotFound (989) = 0x7BA74.
 // Tests whose name ends in `_needs_tz` depend on src/services/timezone.cpp (tz::to_calendar / tz::to_posix); on a branch where that
 // file is still the placeholder they fail for that reason only.
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstring>
 #include <vector>
@@ -28,8 +30,7 @@ constexpr uint32_t kOutOfRange = 0x70C74;
 constexpr uint32_t kTzConversionFailed = 0x70E74;
 constexpr uint32_t kTzNotFound = 0x7BA74;
 constexpr int64_t kEpochUnix2000 = 946684800;        // 2000-01-01T00:00:00Z
-constexpr int64_t kSteadyEpochNs = 3600000000000ll;  // 3600 s, the start of the steady clock
-constexpr uint8_t kSourceId[16] = {'n', 'x', 'r', 't', '-', 's', 't', 'e', 'a', 'd', 'y', '-', 'c', 'l', 'k', '1'};
+constexpr uint8_t kSourceId[16] = {'n', 'x', 'r', 't', '-', 's', 't', 'e', 'a', 'd', 'y', '-', 'c', 'l', 'k', '2'};
 
 int64_t host_unix() {
     return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -128,7 +129,7 @@ NXTEST(svc_time_system_clock_context) {
     REQUIRE(r.out.size() >= 0x20);
     const int64_t offset = r.get<int64_t>(0);
     const int64_t time_point = r.get<int64_t>(8);
-    CHECK(time_point >= 3600);                        // steady clock starts at the 3600 s epoch
+    CHECK(abs64(time_point - (host_unix() - kEpochUnix2000)) <= 3);   // the steady clock goes on while the game is closed
     CHECK(abs64(offset + time_point - host_unix()) <= 3);   // posix = steady + offset
     CHECK(std::memcmp(r.out.data() + 16, kSourceId, 16) == 0);
 }
@@ -216,11 +217,13 @@ NXTEST(svc_time_shared_memory_layout) {
     REQUIRE(base != nullptr);
     CHECK_EQ(size, 0x1000u);
 
-    // Steady clock context, pad 4 at 0x00: internal offset = 3600 s epoch (no offsets set), source uuid.
+    // Steady clock context, pad 4 at 0x00: internal offset = what the guest adds to its own tick to get the steady clock (the time since
+    // 2000, no offsets set), source uuid.
     const uint8_t* steady = live_slot(base, 0x00, 4, 0x18);
     int64_t internal = 0;
     std::memcpy(&internal, steady, 8);
-    CHECK_EQ(internal, kSteadyEpochNs);
+    const auto tick_ns = [] { return static_cast<int64_t>(static_cast<double>(kernel::system_tick()) * 1e9 / static_cast<double>(kernel::tick_hz())); };
+    CHECK(abs64((internal + tick_ns()) / 1000000000 - (host_unix() - kEpochUnix2000)) <= 3);
     CHECK(std::memcmp(steady + 8, kSourceId, 16) == 0);
 
     // Local and network system clock contexts, pad 4 at 0x38 and 0x80: {i64 offset, {i64 time_point, uuid}}, 0x20 each.
@@ -238,16 +241,19 @@ NXTEST(svc_time_shared_memory_layout) {
     CHECK_EQ(*live_slot(base, 0xC8, 0, 1), 0u);
 
     // ContinuousAdjustmentTimePoint, pad 4 at 0xD0, 0x38 per slot: {u64 clock_offset, i64 multiplier, i64 divisor_log2,
-    // SystemClockContext {i64 offset, {i64 time_point, uuid}}}: multiplier 1, divisor 0, context steady time point 0, source uuid.
+    // SystemClockContext {i64 offset, {i64 time_point, uuid}}}, source uuid. The console's library (GetStandardSteadyClockCurrentTimePoint)
+    // makes the steady clock from this alone, and the posix time by adding a system clock context's offset. Done here the way it does it.
     const uint8_t* adj = live_slot(base, 0xD0, 4, 0x38);
-    int64_t mult = 0, div = -1, ctx_tp = -1;
-    std::memcpy(&mult, adj + 8, 8);
-    std::memcpy(&div, adj + 16, 8);
-    std::memcpy(&ctx_tp, adj + 32, 8);
-    CHECK_EQ(mult, 1);
-    CHECK_EQ(div, 0);
-    CHECK_EQ(ctx_tp, 0);
+    int64_t a[5];
+    std::memcpy(a, adj, sizeof a);
     CHECK(std::memcmp(adj + 40, kSourceId, 16) == 0);
+    const int64_t t = tick_ns();
+    const int64_t slope = (((t - a[0]) * a[1]) >> a[2]) + a[3];
+    const int64_t steady_s = (t + (a[1] < 0 ? std::max(slope, a[4]) : std::min(slope, a[4]))) / 1000000000;
+    CHECK(abs64(steady_s - (host_unix() - kEpochUnix2000)) <= 3);
+    int64_t local_offset = 0;
+    std::memcpy(&local_offset, live_slot(base, 0x38, 4, 0x20), 8);
+    CHECK(abs64(steady_s + local_offset - host_unix()) <= 3);
 }
 
 NXTEST(svc_time_shared_memory_follows_set_current_time) {
@@ -270,6 +276,8 @@ NXTEST(svc_time_shared_memory_keeps_posix_across_steady_offset) {
     nxsvc::Session steady = st.sub(st.call(2));
     const uint8_t* base = shm_of(st);
     REQUIRE(base != nullptr);
+    int64_t before = 0;
+    std::memcpy(&before, live_slot(base, 0x00, 4, 0x18), 8);
     REQUIRE(steady.call(3, nxsvc::Args().i64(1000000000000ll)).ok());   // +1000 s on the steady clock
     const uint8_t* local = live_slot(base, 0x38, 4, 0x20);
     int64_t offset = 0, tp = 0;
@@ -281,7 +289,49 @@ NXTEST(svc_time_shared_memory_keeps_posix_across_steady_offset) {
     const uint8_t* steady_ctx = live_slot(base, 0x00, 4, 0x18);
     int64_t internal = 0;
     std::memcpy(&internal, steady_ctx, 8);
-    CHECK_EQ(internal, kSteadyEpochNs + 1000000000000ll);
+    CHECK_EQ(internal, before + 1000000000000ll);
+}
+
+// What a title asks before it gives something once a day: how far the user moved the clock, and how much time has passed.
+NXTEST(svc_time_snapshot_differences) {
+    nxsvc::Env env;
+    nxsvc::Session st = nxsvc::connect("time:u");
+    std::array<uint8_t, 0xD0> now{}, then{};
+    REQUIRE(st.call(400, nxsvc::Args().u8(1).buf_b(now.data(), now.size())).ok());
+    const auto add = [](std::array<uint8_t, 0xD0>& cs, size_t at, int64_t seconds) {
+        int64_t v = 0;
+        std::memcpy(&v, cs.data() + at, 8);
+        v += seconds;
+        std::memcpy(cs.data() + at, &v, 8);
+    };
+    const auto ask = [&](uint32_t cmd) {
+        return st.call(cmd, nxsvc::Args().buf_a(then.data(), then.size()).buf_a(now.data(), now.size()));
+    };
+    constexpr int64_t kDay = 86400, kNs = 1000000000;
+    // A day ago on this PC: the user clock and the steady clock agree, so nobody moved the clock.
+    then = now;
+    for (size_t at : {0x08u, 0x28u, 0x40u, 0x48u, 0x90u}) add(then, at, -kDay);   // both contexts' time points, both times, the steady clock
+    CHECK_EQ(ask(500).get<int64_t>(0), 0);
+    CHECK_EQ(ask(501).get<int64_t>(0), kDay * kNs);
+    // The clock was put forward by an hour since then; one second is how the two host clocks are read.
+    add(then, 0x00, -3600);
+    CHECK_EQ(ask(500).get<int64_t>(0), 3600 * kNs);
+    add(then, 0x00, 3599);
+    CHECK_EQ(ask(500).get<int64_t>(0), 0);
+    add(then, 0x00, 2);
+    CHECK_EQ(ask(500).get<int64_t>(0), 0);
+    add(then, 0x00, 59);
+    CHECK_EQ(ask(500).get<int64_t>(0), -60 * kNs);
+    // A snapshot of another console: its steady clock says nothing, the network clock does, and without one there is no answer.
+    then[0x10] ^= 0xff;
+    then[0x98] ^= 0xff;
+    add(then, 0x90, 12345);
+    CHECK_EQ(ask(500).get<int64_t>(0), 0);
+    CHECK_EQ(ask(501).get<int64_t>(0), kDay * kNs);
+    std::memset(then.data() + 0x48, 0, 8);
+    CHECK_EQ(ask(501).result, 0x19074u);
+    // A buffer that is too short.
+    CHECK_EQ(st.call(500, nxsvc::Args().buf_a(then.data(), 0x40).buf_a(now.data(), now.size())).result, kOutOfRange);
 }
 
 NXTEST(svc_time_automatic_correction_flag) {

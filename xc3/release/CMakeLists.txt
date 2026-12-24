@@ -148,6 +148,7 @@ add_library(xc3_rt SHARED
     "${XC3_ROOT}/xc3/src/xc3_ether.cpp"
     "${XC3_ROOT}/xc3/src/xc3_music.cpp"
     "${XC3_ROOT}/xc3/src/xc3_combat_buttons.cpp"
+    "${XC3_ROOT}/xc3/src/xc3_save_date.cpp"
     "${XC3_ROOT}/xc3/src/x2_opus301.cpp"
     "${XC3_ROOT}/xc3/src/x2_audio301.cpp"
     src/xc3_rt.def)

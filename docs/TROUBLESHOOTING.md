@@ -188,6 +188,13 @@ the 100 MiB bindings still read system memory, and with the write-back on the fr
 The runtime decodes Opus in software and hands it to the host's audio device. If there is silence, check the log for
 `audio:` lines naming the output device.
 
+## Continue loads an older save
+
+**Continue** loads the save with the newest date inside. Versions up to 0.1.109 dated saves wrongly: ahead by as long as the PC had
+been on, less an hour. After a restart of the PC a new save could therefore look older than one from days before, and Continue went back
+to that one; **Load Game** still lists them all. Later versions write the right date and, for a save that is dated later than its file was
+written, show the game the file's own time (`save date:` in the log). The files are not changed for it.
+
 ## The build (prepare) stops
 
 `xc3_setup.py prepare` (what `Aionios.exe --prepare` runs) prints the reason last, before a non-zero exit, and a

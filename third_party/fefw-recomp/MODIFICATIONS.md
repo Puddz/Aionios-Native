@@ -869,3 +869,11 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   "Buttons in combat") and runtime/include/nxrt/play.h (`LivePadConfig::combat_by_position`). New case in runtime/tests/gfx/test_play_config.cpp.
 - 2026-12-24: a controls.ini without [meta], which a launcher makes before the first start, keeps what it holds: `vsync = 0` and `label_abxy = 1`
   were taken for old factory values and reset (runtime/src/gfx/play/play_config.cpp). New case in runtime/tests/gfx/test_play_config.cpp.
+- 2026-12-24: the steady clock goes on while the game is closed (it counts from 2000 by the host clock; before, every start began at 3600 s again), and
+  time:u answers commands 500 and 501 (how far the user moved the clock, how much time passed between two snapshots; before, both said 0). XC3 asks them
+  before it takes a new day for a new day (runtime/src/services/time.cpp). runtime/tests/test_svc_time.cpp: new case and new values.
+- 2026-12-24: the clock's shared memory gives the title the steady clock the service has. XC3's library reads the continuous adjustment block alone;
+  with both ends of its slope at 0 the title took the time since the PC was started for it, and the time of day it worked out was wrong by that, less
+  an hour: XC3's saves were dated days ahead (runtime/src/services/time.cpp, runtime/tests/test_svc_time.cpp does the library's sum).
+- 2026-12-24: the save-data hook (`fsapi::SaveIoHook`) is told when the file had last been written (runtime/include/nxrt/services_api.h,
+  runtime/src/services/fs.cpp, runtime/tests/test_svc_fs.cpp). XC3 uses it to correct the date in saves of earlier versions as they are read.

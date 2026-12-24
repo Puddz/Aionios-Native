@@ -17,8 +17,9 @@ uint32_t ensure_account_save(uint64_t uid_hi, uint64_t uid_lo, bool* created);
 uint32_t account_save_size(uint64_t uid_hi, uint64_t uid_lo, int64_t* size, int64_t* journal);
 // A title hook over save-data file I/O. Called after every save-data IFile::Read on the bytes returned, and before every Write on a
 // private copy of the guest's bytes, so a hook can repair what is loaded and what is stored without touching the game's own buffer.
-// `path` is the path inside the save ("/bf2savefile.sav"). One hook at a time; nullptr removes it.
-using SaveIoHook = void (*)(const char* path, int64_t offset, uint8_t* data, uint64_t size, bool write);
+// `path` is the path inside the save ("/bf2savefile.sav"). `written`: when the file had last been written as it was opened (posix seconds,
+// 0 when that is not known). One hook at a time; nullptr removes it.
+using SaveIoHook = void (*)(const char* path, int64_t offset, uint8_t* data, uint64_t size, bool write, int64_t written);
 void set_save_io_hook(SaveIoHook hook);
 }  // namespace fsapi
 
