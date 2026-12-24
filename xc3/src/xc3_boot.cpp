@@ -1293,7 +1293,7 @@ int main(int argc, char **argv) {
     // [gfx] driver_store: NVIDIA's driver keeps what it compiled in a folder of the game's own, where other programs cannot push it out (vk_device.cpp).
     if (!nxrt::config_has("gfx", "driver_store")) nxrt::config_set("gfx", "driver_store", "cache/driver");
 
-    // The three settings that change the code of shaders come before the shader preparation, which compiles that code (--prepare-shaders below, and
+    // The settings that change the code of shaders come before the shader preparation, which compiles that code (--prepare-shaders below, and
     // the check at each start). Up to v0.1.104 they were set after it: it prepared about 2,600 shaders in a form the game does not use.
     // [nvn] fragcoord_pixel_centre: the ambient occlusion shader (quarter size, c43c0661) and the pass that filters its result over time
     // (a115b587) gather depth texels and weigh them themselves in console pixels. At the 3x scale of a 4K resolution those weights cycled
@@ -1310,6 +1310,11 @@ int main(int argc, char **argv) {
     // 1280x720 picture. At a higher render scale each dot covered several pixels: clumps of holes in a rock or a bush while it changed, and
     // the ambient occlusion and the shadows after it turned dark for that time (GitHub issue #18). One dot is one pixel again.
     if (!nxrt::config_has("nvn", "dither_per_pixel")) nxrt::config_set("nvn", "dither_per_pixel", "true");
+    // [nvn] blur_history: the background blur of story scenes works on a half-size picture that takes the darkest of four points of the scene for
+    // each pixel. The game mixes it with the previous frames only where it changes a lot, so rock in shade, whose fine cracks are met in one frame
+    // and missed in the next, flickered in blurred spots (GitHub issue #32; at the console's own resolution too). A new frame now counts for an
+    // eighth at most; the game's own rules against trails stay.
+    if (!nxrt::config_has("nvn", "blur_history")) nxrt::config_set("nvn", "blur_history", "8");
 
     // Load play settings BEFORE creating the window, Vulkan device/renderer and NVN back end (nxrt/play.h start-up order),
     // so controls.ini's HDR, low latency, keep_aspect, ASTC quality and windowed size all take effect at boot.

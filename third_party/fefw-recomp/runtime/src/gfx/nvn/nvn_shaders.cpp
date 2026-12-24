@@ -10,6 +10,7 @@
 // neither the names nor the numbers carry is the c[0] offset a storage buffer's address was loaded from; that comes
 // from the harness's results.tsv (apply_harness).
 #include "nvn_shaders.h"
+#include "nvn_spirv_blur_history.h"
 #include "nvn_spirv_dither.h"
 #include "nvn_spirv_nan.h"
 
@@ -883,6 +884,8 @@ bool move_pool_arrays(std::vector<uint32_t>& w, ShaderReflection& refl, std::str
     if (fine_dither && refl.stage == ShaderStage::Fragment && nxrt::nvn::dither_per_pixel(w))
         for (DescriptorBinding& b : refl.bindings)
             if (b.nvn.source == NvnSource::SupportBuffer) b.used = true;   // declared by every translated shader, read by this one from now on
+    static const float history = static_cast<float>(std::clamp<int64_t>(nxrt::config_get_int("nvn", "blur_history", 1), 1, 60));
+    if (history > 1.0f && refl.stage == ShaderStage::Fragment) nxrt::nvn::blur_history(w, history);
     auto fail = [&](std::string why) {
         if (error) *error = std::move(why);
         return false;
