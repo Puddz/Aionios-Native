@@ -112,8 +112,8 @@ for more details.
 - Install [Iris](docs/SETTINGS.md#optional-iris-combat-meter) separately for combat analytics: download `Iris.zip`
   from [Puddz/Aionios-Iris](https://github.com/Puddz/Aionios-Iris/releases). With Iris enabled,
   **F2** opens history and settings and **F3** toggles the meter. Standalone Heroes' Vault sessions disable Iris.
-- Look for **Aionios Native Edition** on the English title screen. The port changes the banner at runtime
-  without editing your game files.
+- The title screen says **Aionios Native Edition** under the logo. **Title logo** in the settings brings back the game's own
+  Nintendo Switch 2 Edition ribbon or takes the ribbon away. Your game files are not edited.
 
 See [Settings](docs/SETTINGS.md) for the full list and [Renderer validation](docs/RENDERER-VALIDATION.md)
 for test results and known limitations.

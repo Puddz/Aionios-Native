@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Round-trip tests for the BC3 (DXT5) encoder in nxrt/tex_patch.h (src/gfx/nvn/nvn_tex_patch.cpp):
 // RGBA8 -> encode_bc3_rgba -> spec-conformant BC3 decode, verifying invalid-arg checks, flat colours,
-// opposing two-colour edges, multi-block colour/alpha gradients, and transparent-border UI glyphs.
+// opposing two-colour edges, multi-block colour/alpha gradients, and transparent-border UI glyphs. And a BC7 texture's levels read and written whole.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -10,6 +10,10 @@
 
 #include <nxrt/tex_patch.h>
 
+#include "nvn_core.h"
+#include "nvn_format.h"
+#include "nvn_texture_layout.h"
+#include "tegra_tiling.h"
 #include "test_framework.h"
 NXTEST_GROUP(gfx_nvn_tex_patch)
 
@@ -221,4 +225,78 @@ NXTEST(bc3_roundtrip_transparent_border_and_empty_block) {
             }
         }
     }
+}
+
+// 40x24 with 6 levels: 40x24, 20x12, 10x6, 5x3, 2x1, 1x1. From the third on a level ends inside a block.
+NXTEST(bc7_levels_whole) {
+    using namespace nxrt::nvn;
+    using namespace nxrt::nvn::be;
+    using nxrt::gfx::Bc7Level;
+    TextureBuilderInfo b;
+    b.target = NVN_TEXTURE_TARGET_2D;
+    b.width = 40;
+    b.height = 24;
+    b.depth = 1;
+    b.levels = 6;
+    b.format = NVN_FORMAT_BPTC_UNORM;
+    const TexLayout L = compute_texture_layout(b);
+    REQUIRE(L.valid && L.block_linear && L.levels == 6);
+    // Every block says its level and place in it.
+    std::vector<uint8_t> lin(L.layout.linear_size, 0), mem(L.storage_size, 0);
+    for (size_t l = 0; l < L.layout.levels.size(); ++l) {
+        const auto& lv = L.layout.levels[l];
+        for (uint32_t y = 0; y < lv.blocks_y; ++y)
+            for (uint32_t x = 0; x < lv.blocks_x; ++x) {
+                uint8_t* blk = lin.data() + lv.linear_offset + y * lv.linear_row_stride + x * 16;
+                blk[0] = static_cast<uint8_t>(l + 1);
+                blk[1] = static_cast<uint8_t>(x);
+                blk[2] = static_cast<uint8_t>(y);
+            }
+    }
+    tegra::tile(L.desc, L.layout, lin.data(), mem.data());
+    const Ref<Texture> tex(new Texture());
+    tex->b = b;
+    tex->fmt = L.fmt;
+    tex->mem = mem.data();
+    tex->storage_size = L.storage_size;
+    tex->levels = L.levels;
+    tex->id = 0x7e57b7c7;
+    texture_registry_add(tex.get());
+
+    std::vector<Bc7Level> inside, whole;
+    CHECK(nxrt::gfx::texture_read_bc7_levels(tex->id, &inside));
+    CHECK(nxrt::gfx::texture_read_bc7_levels(tex->id, &whole, true));
+    CHECK_EQ(inside.size(), 3u);    // 5x3 has no whole block
+    CHECK_EQ(inside.back().width, 8u);
+    CHECK_EQ(inside.back().height, 4u);
+    const uint32_t size[6][2] = {{40, 24}, {20, 12}, {12, 8}, {8, 4}, {4, 4}, {4, 4}};
+    REQUIRE(whole.size() == 6);
+    for (size_t l = 0; l < 6; ++l) {
+        CHECK_EQ(whole[l].width, size[l][0]);
+        CHECK_EQ(whole[l].height, size[l][1]);
+        const uint8_t* last = &whole[l].blocks[whole[l].blocks.size() - 16];
+        CHECK_EQ(int(last[0]), int(l + 1));
+        CHECK_EQ(int(last[1]), int(size[l][0] / 4 - 1));
+        CHECK_EQ(int(last[2]), int(size[l][1] / 4 - 1));
+    }
+
+    // Written back changed in every last block, and nowhere else.
+    for (Bc7Level& l : whole) l.blocks[l.blocks.size() - 16] = 0x77;
+    CHECK(nxrt::gfx::texture_write_bc7_levels(tex->id, whole));
+    std::vector<Bc7Level> again;
+    CHECK(nxrt::gfx::texture_read_bc7_levels(tex->id, &again, true));
+    REQUIRE(again.size() == 6);
+    for (size_t l = 0; l < 6; ++l) CHECK(again[l].blocks == whole[l].blocks);
+    std::vector<uint8_t> now(L.layout.linear_size, 0);
+    tegra::untile(L.desc, L.layout, mem.data(), now.data());
+    int changed = 0;
+    for (size_t i = 0; i < now.size(); ++i) changed += now[i] != lin[i];
+    CHECK_EQ(changed, 6);
+
+    // A level larger than the texture's is refused.
+    whole.resize(3);
+    whole[2].width = 16;
+    whole[2].blocks.resize(static_cast<size_t>(16 / 4) * (8 / 4) * 16);
+    CHECK(!nxrt::gfx::texture_write_bc7_levels(tex->id, whole));
+    texture_registry_remove(tex.get());
 }

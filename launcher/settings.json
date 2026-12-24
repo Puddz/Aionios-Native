@@ -754,6 +754,15 @@
       ]
     },
     {
+      "id": "title_banner", "label": "Title logo", "group": "Game", "in": "main", "key": "xc3/title_banner", "default": "aionios",
+      "help": "The red ribbon under the logo on the title screen: Aionios Native Edition, the game's own Nintendo Switch 2 Edition, or no ribbon, as on the first Switch. Applies live in the F1 menu.",
+      "choices": [
+        { "value": "aionios", "label": "Aionios Native Edition" },
+        { "value": "switch2", "label": "Nintendo Switch 2 Edition" },
+        { "value": "none", "label": "No ribbon" }
+      ]
+    },
+    {
       "id": "amiibo_file", "label": "amiibo file", "group": "Game", "in": "main", "key": "amiibo/file", "default": "", "dynamic": "amiibo_files",
       "help": "Uses a dump (.bin) of a figure you own in place of the figure. Put the file into the amiibo folder (Folders, amiibo), choose it here, then open the main menu, System, amiibo in the game. It is read once each time you open that page. To scan several in a row, change the file in the F1 menu (Gameplay) while the page is open. None reads a real figure through a Pro Controller.",
       "choices": [

@@ -1,19 +1,59 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// The ribbon under the title screen's logo ([xc3] title_banner): "Aionios Native Edition" (the default), the game's own "Nintendo Switch 2
+// Edition", or none, which leaves the logo as it is on the first Switch.
+//
+// The ribbon is a picture of its own, one for each language (menu/image/mnu001_cont01*.wilay, BC7, 1912x376). There are three drawings of
+// it, told apart by a hash of the blocks its lettering covers, so a picture from a mod is left alone. The logo's subtitle, which the
+// Japanese, Chinese and Korean versions have, is in the same picture above the ribbon and is never touched. The game's own blocks are kept
+// while it runs, so another choice in the F1 menu applies at once.
 #pragma once
 #include <windows.h>
+
+#include <algorithm>
+#include <array>
 #include <chrono>
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
-#include <nxrt/tex_patch.h>
+
+#include <nxrt/config.h>
 #include <nxrt/log.h>
+#include <nxrt/tex_patch.h>
 
 namespace xc3::title {
 
-// English edition ribbon. Match just the lettering strip, leaving the logo,
-// end ornaments and any differently branded or localised texture alone.
-// Block alignment through mip 3 keeps the text legible at smaller sizes.
-inline constexpr nxrt::gfx::Bc7Match strip{1912, 376, 288, 256, 1344, 96, 0x6a6d7830dba3c048ull};
+enum Banner : int { kAionios, kSwitch2, kNone, kBanners };
 
-inline std::vector<uint8_t> lettering() {
+inline Banner banner_of(const std::string &value) {
+    return value == "switch2" ? kSwitch2 : value == "none" ? kNone : kAionios;
+}
+
+namespace detail {
+
+using Levels = std::vector<nxrt::gfx::Bc7Level>;
+
+constexpr uint32_t kWidth = 1912, kHeight = 376;
+constexpr int kNvnFormatBptcUnorm = 0x4d;  // NVN_FORMAT_BPTC_UNORM (77)
+
+struct Ribbon {
+    const char *name;
+    uint32_t top;                       // everything from this row down is the ribbon (whole blocks down to an eighth of the size)
+    nxrt::gfx::Bc7Match strip;          // where the lettering goes: the red between the ornaments, and the game's blocks there
+    int x, y, w, h;                     // the letters in it
+    double red, fall;                   // its gradient: the red of the first row, and how much it loses each row
+};
+using Ribbons = std::array<Ribbon, 3>;
+constexpr Ribbons kRibbons{{
+    {"Western", 224, {kWidth, kHeight, 288, 256, 1344, 96, 0x6a6d7830dba3c048ull}, 32, 6, 1272, 80, 242.0, 0.5},
+    {"Japanese and Chinese", 192, {kWidth, kHeight, 208, 240, 1504, 112, 0x010f591453d02705ull}, 48, 11, 1400, 88, 244.5, 0.463},
+    {"Korean", 224, {kWidth, kHeight, 272, 256, 1376, 96, 0x4c510f653ecdced4ull}, 40, 4, 1288, 81, 241.5, 0.5},
+}};
+
+// The strip with the port's lettering, straight-alpha RGBA. Empty: no such font.
+inline std::vector<uint8_t> lettering(const Ribbon &r) {
     // Rasterise the system font at high resolution, then fit its ink bounds
     // (including the italic overhang) into the centre of the red gradient.
     constexpr int width = 6144, height = 512;
@@ -46,19 +86,20 @@ inline std::vector<uint8_t> lettering() {
             }
         }
         if (right > left && bottom > top && right < width && bottom < height) {
-            result.resize(strip.w * strip.h * 4);
-            for (int y = 0; y < int(strip.h); ++y) {
-                for (int x = 0; x < int(strip.w); ++x) {
+            const int w = static_cast<int>(r.strip.w), h = static_cast<int>(r.strip.h);
+            result.resize(static_cast<size_t>(w) * h * 4);
+            for (int y = 0; y < h; ++y) {
+                const int red = static_cast<int>(r.red - r.fall * y);
+                for (int x = 0; x < w; ++x) {
                     int sum = 0;
-                    if (x >= 32 && x < 1304 && y >= 6 && y < 86) {
+                    if (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) {
                         for (int j = 0; j < 4; ++j)
                             for (int i = 0; i < 4; ++i)
-                                sum += ink(left + ((x - 32) * 4 + i) * (right - left) / (1272 * 4),
-                                           top + ((y - 6) * 4 + j) * (bottom - top) / (80 * 4));
+                                sum += ink(left + ((x - r.x) * 4 + i) * (right - left) / (r.w * 4),
+                                           top + ((y - r.y) * 4 + j) * (bottom - top) / (r.h * 4));
                     }
                     const int alpha = (sum + 8) / 16;
-                    const int red = 242 - (y + 1) / 2;
-                    auto* pixel = result.data() + 4 * (y * strip.w + x);
+                    auto* pixel = result.data() + 4 * (static_cast<size_t>(y) * w + x);
                     pixel[0] = uint8_t(red + (255 - red) * alpha / 255);
                     pixel[1] = pixel[2] = uint8_t(alpha);
                     pixel[3] = 255;
@@ -72,15 +113,115 @@ inline std::vector<uint8_t> lettering() {
     return result;
 }
 
+// FNV-1a 64 over the strip's blocks, row by row (as nxrt::gfx::Bc7Match).
+inline uint64_t strip_hash(const Levels &levels, const nxrt::gfx::Bc7Match &m) {
+    uint64_t hash = 0xcbf29ce484222325ull;
+    if (levels.empty() || levels[0].width != m.width || levels[0].height != m.height) return 0;
+    for (uint32_t y = m.y / 4; y < (m.y + m.h) / 4; ++y) {
+        const uint8_t *row = &levels[0].blocks[(static_cast<size_t>(y) * (m.width / 4) + m.x / 4) * 16];
+        for (size_t i = 0; i < static_cast<size_t>(m.w / 4) * 16; ++i) hash = (hash ^ row[i]) * 0x100000001b3ull;
+    }
+    return hash;
+}
+
+// The picture without its ribbon: transparent blocks from row `top` of level 0 down, on every level.
+inline Levels without_ribbon(Levels levels, uint32_t top) {
+    constexpr uint8_t clear[16] = {0x40};  // BC7 mode 6 with every endpoint and index 0
+    for (size_t l = 0; l < levels.size(); ++l) {
+        auto &level = levels[l];
+        const size_t from = static_cast<size_t>((top >> l) / 4) * (level.width / 4) * 16;
+        for (size_t at = from; at < level.blocks.size(); at += 16) std::memcpy(&level.blocks[at], clear, 16);
+    }
+    return levels;
+}
+
+class Watcher {
+public:
+    explicit Watcher(const Ribbons &ribbons = kRibbons) : ribbons_(ribbons) {}
+
+    // Looks for the picture among the textures of its size. A texture is looked at once, after the game has drawn with it.
+    void look() {
+        static const nxrt::gfx::TexShape shape{kNvnFormatBptcUnorm, kWidth, kHeight};
+        for (const auto &t : nxrt::gfx::texture_hash_prefixes(&shape, 1, 16, &seen_)) {
+            if (!t.uploaded) continue;
+            seen_.insert(std::upper_bound(seen_.begin(), seen_.end(), t.key()), t.key());
+            Levels now;
+            if (!nxrt::gfx::texture_read_bc7_levels(t.id, &now, true)) continue;
+            for (size_t r = 0; r < ribbons_.size(); ++r) {
+                auto &own = pictures_[r];
+                if (own[kSwitch2].empty() && strip_hash(now, ribbons_[r].strip) == ribbons_[r].strip.hash) own[kSwitch2] = now;
+                if (holds(r, now) == kBanners) continue;
+                textures_.push_back({t.id, r});
+                break;
+            }
+        }
+    }
+
+    void update(Banner want) {
+        for (auto &t : textures_)
+            if (t.applied != want && !put(t, want)) t.lost = true;
+        std::erase_if(textures_, [](const Tracked &t) { return t.lost; });
+    }
+
+private:
+    struct Tracked {
+        uint32_t id = 0;
+        size_t ribbon = 0;
+        Banner applied = kBanners;      // not known yet
+        bool lost = false;
+    };
+
+    // Which of the ribbon's pictures that is; kBanners: none of them.
+    Banner holds(size_t ribbon, const Levels &now) const {
+        for (int b = 0; b < kBanners; ++b) {
+            const Levels &own = pictures_[ribbon][b];
+            if (!own.empty() && !now.empty() && own[0].blocks == now[0].blocks) return static_cast<Banner>(b);
+        }
+        return kBanners;
+    }
+
+    bool put(Tracked &t, Banner want) {
+        const Ribbon &ribbon = ribbons_[t.ribbon];
+        auto &own = pictures_[t.ribbon];
+        Levels now;
+        // The game may have put something else into that storage since the last look.
+        if (!nxrt::gfx::texture_read_bc7_levels(t.id, &now, true)) return false;
+        const Banner has = holds(t.ribbon, now);
+        if (has == kBanners) return false;
+        t.applied = want;
+        if (has == want) return true;
+        if (want == kNone && own[want].empty()) own[want] = without_ribbon(own[kSwitch2], ribbon.top);
+        if (!own[want].empty()) {
+            if (!nxrt::gfx::texture_write_bc7_levels(t.id, own[want])) return false;
+        } else {
+            if (has != kSwitch2 && !nxrt::gfx::texture_write_bc7_levels(t.id, own[kSwitch2])) return false;
+            const auto pixels = lettering(ribbon);
+            if (pixels.empty()) return true;    // no such font: the game's own
+            if (nxrt::gfx::texture_patch_bc7_matching(ribbon.strip, pixels.data(), nullptr) <= 0 ||
+                !nxrt::gfx::texture_read_bc7_levels(t.id, &own[want], true)) return false;
+        }
+        static constexpr const char *kNames[] = {"Aionios Native Edition", "the game's own", "none"};
+        NXLOG_I("xc3.title", "title banner: %s (%s picture)", kNames[want], ribbon.name);
+        return true;
+    }
+
+    Ribbons ribbons_;
+    std::array<std::array<Levels, kBanners>, std::tuple_size_v<Ribbons>> pictures_;   // by ribbon and choice, made when they are first needed (the game shows one language while it runs)
+    std::vector<Tracked> textures_;
+    std::vector<uint64_t> seen_;
+};
+
+}  // namespace detail
+
+// Run on the game's frame gate.
 inline void tick() {
     using namespace std::chrono;
     static steady_clock::time_point next;
     const auto now = steady_clock::now();
     if (now < next) return;
     next = now + milliseconds(200);
-    static const auto pixels = lettering();
-    static std::vector<uint32_t> checked;
-    if (!pixels.empty() && nxrt::gfx::texture_patch_bc7_matching(strip, pixels.data(), &checked))
-        NXLOG_I("xc3.title", "Applied Aionios Native Edition banner");
+    static detail::Watcher watcher;
+    watcher.look();
+    watcher.update(banner_of(nxrt::config_get_str("xc3", "title_banner", "aionios")));
 }
 }  // namespace xc3::title

@@ -50,7 +50,7 @@ template <class Fn> bool with_level(Texture* t, uint32_t level, uint32_t x, uint
     if (!tl.valid || !tl.block_linear || level >= tl.layout.levels.size() || layer >= std::max(tl.layers, 1u)) return false;
     const tegra::LevelLayout& lv = tl.layout.levels[level];
     const uint64_t at = lv.tiled_offset + static_cast<uint64_t>(layer) * tl.layout.tiled_layer_stride;
-    if (x + w > lv.width || y + h > lv.height || at + lv.tiled_size > t->storage_size) return false;
+    if (x + w > ((lv.width + 3) & ~3u) || y + h > ((lv.height + 3) & ~3u) || at + lv.tiled_size > t->storage_size) return false;
     std::vector<uint8_t> lin(static_cast<size_t>(lv.linear_slice_size));
     std::lock_guard<std::mutex> lk(g_mu);
     uint8_t* tiled = t->mem + at;
@@ -515,7 +515,7 @@ bool texture_hash_prefix(uint32_t id, size_t prefix_size, uint64_t* hash) {
     return true;
 }
 
-bool texture_read_bc7_levels(uint32_t id, std::vector<Bc7Level>* levels) {
+bool texture_read_bc7_levels(uint32_t id, std::vector<Bc7Level>* levels, bool whole) {
     Ref<Texture> r = texture_by_id(id);
     if (!r || !levels || !is_bc7(*r)) return false;
     const nvn::be::TexLayout tl = nvn::be::compute_texture_layout(r->b);
@@ -523,8 +523,8 @@ bool texture_read_bc7_levels(uint32_t id, std::vector<Bc7Level>* levels) {
     levels->clear();
     for (uint32_t l = 0; l < tl.layout.levels.size(); ++l) {
         Bc7Level out;
-        out.width = tl.layout.levels[l].width & ~3u;
-        out.height = tl.layout.levels[l].height & ~3u;
+        out.width = (tl.layout.levels[l].width + (whole ? 3 : 0)) & ~3u;
+        out.height = (tl.layout.levels[l].height + (whole ? 3 : 0)) & ~3u;
         if (!out.width || !out.height) break;
         const size_t row = static_cast<size_t>(out.width / 4) * 16;
         out.blocks.resize(row * (out.height / 4));

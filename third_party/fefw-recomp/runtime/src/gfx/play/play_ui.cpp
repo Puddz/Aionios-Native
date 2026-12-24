@@ -1927,6 +1927,13 @@ void tab_gameplay(const LiveStatus& live, Page& p, float bottom_h) {
                         "开启后，可以在原野和战斗中操控同行的英雄：按住 ZL，再按 L 或 R 切换到该英雄。游戏本身只能操控六名主角。在 Future Redeemed 中也有效。把存档带到主机或旧版本之前，请先切换回六名主角之一。实时生效。",
                         "On lets you take control of the hero travelling with you, in the field and in battle: hold ZL and press L or R until it is their turn. The game itself only offers the main six. Works in Future Redeemed too. Before you take a save to a console or an older version, switch back to one of the six. Applies live.",
                         "xc3", "hero_leader", "false", kHero, kHeroZh, kHeroEn, 2, false);
+        static constexpr const char* kBanner[] = {"aionios", "switch2", "none"};
+        static constexpr const char* kBannerZh[] = {"Aionios Native Edition", "Nintendo Switch 2 Edition", "无横幅"};
+        static constexpr const char* kBannerEn[] = {"Aionios Native Edition", "Nintendo Switch 2 Edition", "No ribbon"};
+        card_ini_choice(p, "title_banner", "标题徽标", "Title logo",
+                        "标题画面徽标下方的红色横幅：Aionios Native Edition、游戏原有的 Nintendo Switch 2 Edition，或不显示横幅（与初代 Switch 相同）。实时生效。",
+                        "The red ribbon under the logo on the title screen: Aionios Native Edition, the game's own Nintendo Switch 2 Edition, or no ribbon, as on the first Switch. Applies live.",
+                        "xc3", "title_banner", "aionios", kBanner, kBannerZh, kBannerEn, 3, false);
     }
     {   // [amiibo] file in nxrt.ini: a dump of a figure in the place of the figure. The folder is looked through once a second.
         namespace amiibo = nxrt::services::amiibo;

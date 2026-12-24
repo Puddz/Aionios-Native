@@ -890,3 +890,7 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2026-12-24: with a HUD narrowed to 16:9 on a wide or tall display, full-width backdrops keep the whole width in two cases they did not: a quad that
   picks its corners through indices other than the first four, and one on a perspective layer of the HUD. One so large that it still covers the picture
   is narrowed with the rest now (new runtime/src/gfx/nvn/nvn_ui_quad.h, `ui_quad_spans` in nvn_replay.cpp). New runtime/tests/gfx/test_ui_quad.cpp.
+- 2026-12-24: `texture_read_bc7_levels` can read every level of a texture whole, with the blocks that reach past the edges of a level whose size is no
+  multiple of 4, and such blocks can be written back (runtime/include/nxrt/tex_patch.h, runtime/src/gfx/nvn/nvn_tex_patch.cpp). New key
+  `[xc3] title_banner` with an F1 card "Title logo" (runtime/src/gfx/play/play_ui.cpp): which ribbon the title screen's logo has
+  (xc3/src/xc3_title.h). Regenerated runtime/docs/CONFIG.md.

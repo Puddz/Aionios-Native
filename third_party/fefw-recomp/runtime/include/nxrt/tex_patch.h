@@ -99,10 +99,11 @@ bool texture_hash_prefix(uint32_t id, size_t prefix_size, uint64_t* hash);
 // Layer 0 of a live BC7 texture, level by level: the size in texels (rounded down to whole blocks) and the blocks, row-major, 16 bytes
 // each. read stops at the first level smaller than a block. write takes the first levels.size() levels as read gave them, or any of them
 // left empty to skip it, and marks the texture written by the CPU, so it is uploaded again before its next use.
+// `whole`: every level to the last, its size rounded up instead, so the blocks that reach past its edges are there too.
 struct Bc7Level {
     uint32_t width = 0, height = 0;
     std::vector<uint8_t> blocks;
 };
-bool texture_read_bc7_levels(uint32_t id, std::vector<Bc7Level>* levels);
+bool texture_read_bc7_levels(uint32_t id, std::vector<Bc7Level>* levels, bool whole = false);
 bool texture_write_bc7_levels(uint32_t id, const std::vector<Bc7Level>& levels);
 }  // namespace nxrt::gfx

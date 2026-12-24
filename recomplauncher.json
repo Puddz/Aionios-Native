@@ -2098,6 +2098,36 @@
       "group": "Game"
     },
     {
+      "id": "title_banner",
+      "label": "Title logo",
+      "help": "The red ribbon under the logo on the title screen: Aionios Native Edition, the game's own Nintendo Switch 2 Edition, or no ribbon, as on the first Switch. Applies live in the F1 menu.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "Aionios Native Edition",
+          "set": {
+            "xc3/title_banner": "aionios"
+          }
+        },
+        {
+          "label": "Nintendo Switch 2 Edition",
+          "set": {
+            "xc3/title_banner": "switch2"
+          }
+        },
+        {
+          "label": "No ribbon",
+          "set": {
+            "xc3/title_banner": "none"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/title_banner": "aionios"
+      },
+      "group": "Game"
+    },
+    {
       "id": "save_backups",
       "label": "Save backups",
       "help": "Before each save, the save folder as it was is copied into save_backups next to it: the last 10, plus one for each of the last 7 days you played.",

@@ -31,7 +31,7 @@ namespace input {
 size_t gamepad_count() { return pads; }
 }
 namespace gfx {
-bool texture_read_bc7_levels(uint32_t id, std::vector<Bc7Level>* levels) {
+bool texture_read_bc7_levels(uint32_t id, std::vector<Bc7Level>* levels, bool) {
     if (!textures.count(id)) return false;
     *levels = textures[id]->levels;
     return true;

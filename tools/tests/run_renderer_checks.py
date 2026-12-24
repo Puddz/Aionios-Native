@@ -44,6 +44,7 @@ def main() -> None:
         run(build("test_combat_buttons"))
         run(build("test_save_date"))
         run(build("test_prompts", "-I", volk, "-I", vendor / "runtime/include"))
+        run(build("test_title", "-I", volk, "-I", vendor / "runtime/include", "-lgdi32"))
         run(build("test_counter_scan", "-I", volk, "-I", nvn / "third_party", "-I", vendor / "runtime/include"))
         run(build("test_geometry_xfb", nvn / "nvn_spirv_patch.cpp"), work / "geom.spv")
         run("spirv-val", "--target-env", "vulkan1.3", work / "geom.spv")
