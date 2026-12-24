@@ -901,3 +901,6 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   `VK_KHR_cooperative_matrix` and `VK_EXT_shader_float8`, which FSR 4 uses on the RX 9000 cards, are turned on (runtime/src/gfx/vk_device.cpp). F1 cards
   "Upscaler" and "FSR sharpness" (runtime/src/gfx/play/play_ui.cpp, play.cpp, play_types.h); `[upscale] fsr_version` is a developer switch now. New case in
   runtime/tests/gfx/test_nvn_dlss.cpp. runtime/THIRD_PARTY_NOTICES.md: the licence of AMD's v2.4.0 Vulkan DLLs is MIT. Regenerated runtime/docs/CONFIG.md.
+- 2026-12-24: the Audio tab has a group "Battle Music" with six cards: which piece of the game's own music plays in each kind of battle (`[xc3]
+  battle_music_regular`, `_sea`, `_elite`, `_unique`, `_boss`, `_moebius`; runtime/src/gfx/play/play_ui.cpp). The work is done in the game module
+  (xc3/src/xc3_music.cpp, xc3_battle_music.h). Regenerated runtime/docs/CONFIG.md.

@@ -91,6 +91,7 @@ for more details.
 - Configure key bindings, stick dead zones, rumble strength and HD Rumble on supported controllers.
 - Select an audio device, speaker layout and volume.
 - Switch off the Chain Attack music or the main menu's music: the music of the battle or the area plays on instead.
+- Choose the battle music: another of the game's own pieces for regular battles, sea battles, elite and unique monsters, bosses or Moebius.
 
 ### Launcher, saves and mods
 

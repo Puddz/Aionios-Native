@@ -1755,7 +1755,7 @@ int main(int argc, char **argv) {
     xc3_camera_install(main_base); // [xc3] blend_fast_turns: a fast camera turn is not taken for a cut (xc3_camera.cpp)
     xc3_release_delay_install(main_base); // [xc3] release_by_time: files given back by the clock, not by frames, above 60 fps (xc3_release_delay.cpp)
     xc3_ether_install(main_base);   // Ether Channels: never more orbs in the air than the game has room for (xc3_ether.cpp)
-    xc3_music_install(main_base);   // [xc3] chain_attack_music, menu_music: play on instead of changing to that music (xc3_music.cpp)
+    xc3_music_install(main_base);   // [xc3] chain_attack_music, menu_music: play on instead of changing to that music; battle_music_*: other battle music (xc3_music.cpp)
     xc3_save_date_install();        // [xc3] save_dates: a save dated later than its file was written is read with the file's time (xc3_save_date.cpp)
     xc3::combat_buttons::install(main_base);    // [pad] combat_by_position: fights and shortcuts by position, menus by label (xc3_combat_buttons.cpp)
 

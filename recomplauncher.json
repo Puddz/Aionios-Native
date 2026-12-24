@@ -2269,6 +2269,870 @@
       "group": "Audio"
     },
     {
+      "id": "battle_music_regular",
+      "label": "Music: regular battles",
+      "help": "The music of battles with ordinary enemies. Challenge Battle 3 and 4 and the Future Redeemed music need the Expansion Pass; without it the game's own plays. Applies live in the F1 menu.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "The game's own",
+          "set": {
+            "xc3/battle_music_regular": "game"
+          }
+        },
+        {
+          "label": "Regular battle",
+          "set": {
+            "xc3/battle_music_regular": "regular"
+          }
+        },
+        {
+          "label": "Keves battle",
+          "set": {
+            "xc3/battle_music_regular": "keves"
+          }
+        },
+        {
+          "label": "Agnus battle",
+          "set": {
+            "xc3/battle_music_regular": "agnus"
+          }
+        },
+        {
+          "label": "Sea battle",
+          "set": {
+            "xc3/battle_music_regular": "sea"
+          }
+        },
+        {
+          "label": "Elite monster",
+          "set": {
+            "xc3/battle_music_regular": "elite"
+          }
+        },
+        {
+          "label": "Unique monster",
+          "set": {
+            "xc3/battle_music_regular": "unique"
+          }
+        },
+        {
+          "label": "Boss",
+          "set": {
+            "xc3/battle_music_regular": "boss"
+          }
+        },
+        {
+          "label": "Moebius 1",
+          "set": {
+            "xc3/battle_music_regular": "moebius1"
+          }
+        },
+        {
+          "label": "Moebius 2",
+          "set": {
+            "xc3/battle_music_regular": "moebius2"
+          }
+        },
+        {
+          "label": "Story battle 1",
+          "set": {
+            "xc3/battle_music_regular": "story1"
+          }
+        },
+        {
+          "label": "Story battle 2",
+          "set": {
+            "xc3/battle_music_regular": "story2"
+          }
+        },
+        {
+          "label": "Story battle 3",
+          "set": {
+            "xc3/battle_music_regular": "story3"
+          }
+        },
+        {
+          "label": "Story battle 4",
+          "set": {
+            "xc3/battle_music_regular": "story4"
+          }
+        },
+        {
+          "label": "Superboss",
+          "set": {
+            "xc3/battle_music_regular": "superboss"
+          }
+        },
+        {
+          "label": "Challenge Battle 1",
+          "set": {
+            "xc3/battle_music_regular": "challenge1"
+          }
+        },
+        {
+          "label": "Challenge Battle 2",
+          "set": {
+            "xc3/battle_music_regular": "challenge2"
+          }
+        },
+        {
+          "label": "Challenge Battle 3",
+          "set": {
+            "xc3/battle_music_regular": "challenge3"
+          }
+        },
+        {
+          "label": "Challenge Battle 4",
+          "set": {
+            "xc3/battle_music_regular": "challenge4"
+          }
+        },
+        {
+          "label": "Future Redeemed fog enemy",
+          "set": {
+            "xc3/battle_music_regular": "redeemed_fog"
+          }
+        },
+        {
+          "label": "Future Redeemed boss 1",
+          "set": {
+            "xc3/battle_music_regular": "redeemed_boss1"
+          }
+        },
+        {
+          "label": "Future Redeemed boss 2",
+          "set": {
+            "xc3/battle_music_regular": "redeemed_boss2"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/battle_music_regular": "game"
+      },
+      "group": "Audio"
+    },
+    {
+      "id": "battle_music_sea",
+      "label": "Music: sea battles",
+      "help": "The music of battles with enemies in the sea. Challenge Battle 3 and 4 and the Future Redeemed music need the Expansion Pass; without it the game's own plays. Applies live in the F1 menu.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "The game's own",
+          "set": {
+            "xc3/battle_music_sea": "game"
+          }
+        },
+        {
+          "label": "Regular battle",
+          "set": {
+            "xc3/battle_music_sea": "regular"
+          }
+        },
+        {
+          "label": "Keves battle",
+          "set": {
+            "xc3/battle_music_sea": "keves"
+          }
+        },
+        {
+          "label": "Agnus battle",
+          "set": {
+            "xc3/battle_music_sea": "agnus"
+          }
+        },
+        {
+          "label": "Sea battle",
+          "set": {
+            "xc3/battle_music_sea": "sea"
+          }
+        },
+        {
+          "label": "Elite monster",
+          "set": {
+            "xc3/battle_music_sea": "elite"
+          }
+        },
+        {
+          "label": "Unique monster",
+          "set": {
+            "xc3/battle_music_sea": "unique"
+          }
+        },
+        {
+          "label": "Boss",
+          "set": {
+            "xc3/battle_music_sea": "boss"
+          }
+        },
+        {
+          "label": "Moebius 1",
+          "set": {
+            "xc3/battle_music_sea": "moebius1"
+          }
+        },
+        {
+          "label": "Moebius 2",
+          "set": {
+            "xc3/battle_music_sea": "moebius2"
+          }
+        },
+        {
+          "label": "Story battle 1",
+          "set": {
+            "xc3/battle_music_sea": "story1"
+          }
+        },
+        {
+          "label": "Story battle 2",
+          "set": {
+            "xc3/battle_music_sea": "story2"
+          }
+        },
+        {
+          "label": "Story battle 3",
+          "set": {
+            "xc3/battle_music_sea": "story3"
+          }
+        },
+        {
+          "label": "Story battle 4",
+          "set": {
+            "xc3/battle_music_sea": "story4"
+          }
+        },
+        {
+          "label": "Superboss",
+          "set": {
+            "xc3/battle_music_sea": "superboss"
+          }
+        },
+        {
+          "label": "Challenge Battle 1",
+          "set": {
+            "xc3/battle_music_sea": "challenge1"
+          }
+        },
+        {
+          "label": "Challenge Battle 2",
+          "set": {
+            "xc3/battle_music_sea": "challenge2"
+          }
+        },
+        {
+          "label": "Challenge Battle 3",
+          "set": {
+            "xc3/battle_music_sea": "challenge3"
+          }
+        },
+        {
+          "label": "Challenge Battle 4",
+          "set": {
+            "xc3/battle_music_sea": "challenge4"
+          }
+        },
+        {
+          "label": "Future Redeemed fog enemy",
+          "set": {
+            "xc3/battle_music_sea": "redeemed_fog"
+          }
+        },
+        {
+          "label": "Future Redeemed boss 1",
+          "set": {
+            "xc3/battle_music_sea": "redeemed_boss1"
+          }
+        },
+        {
+          "label": "Future Redeemed boss 2",
+          "set": {
+            "xc3/battle_music_sea": "redeemed_boss2"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/battle_music_sea": "game"
+      },
+      "group": "Audio"
+    },
+    {
+      "id": "battle_music_elite",
+      "label": "Music: elite monsters",
+      "help": "The music of battles with elite monsters. Challenge Battle 3 and 4 and the Future Redeemed music need the Expansion Pass; without it the game's own plays. Applies live in the F1 menu.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "The game's own",
+          "set": {
+            "xc3/battle_music_elite": "game"
+          }
+        },
+        {
+          "label": "Regular battle",
+          "set": {
+            "xc3/battle_music_elite": "regular"
+          }
+        },
+        {
+          "label": "Keves battle",
+          "set": {
+            "xc3/battle_music_elite": "keves"
+          }
+        },
+        {
+          "label": "Agnus battle",
+          "set": {
+            "xc3/battle_music_elite": "agnus"
+          }
+        },
+        {
+          "label": "Sea battle",
+          "set": {
+            "xc3/battle_music_elite": "sea"
+          }
+        },
+        {
+          "label": "Elite monster",
+          "set": {
+            "xc3/battle_music_elite": "elite"
+          }
+        },
+        {
+          "label": "Unique monster",
+          "set": {
+            "xc3/battle_music_elite": "unique"
+          }
+        },
+        {
+          "label": "Boss",
+          "set": {
+            "xc3/battle_music_elite": "boss"
+          }
+        },
+        {
+          "label": "Moebius 1",
+          "set": {
+            "xc3/battle_music_elite": "moebius1"
+          }
+        },
+        {
+          "label": "Moebius 2",
+          "set": {
+            "xc3/battle_music_elite": "moebius2"
+          }
+        },
+        {
+          "label": "Story battle 1",
+          "set": {
+            "xc3/battle_music_elite": "story1"
+          }
+        },
+        {
+          "label": "Story battle 2",
+          "set": {
+            "xc3/battle_music_elite": "story2"
+          }
+        },
+        {
+          "label": "Story battle 3",
+          "set": {
+            "xc3/battle_music_elite": "story3"
+          }
+        },
+        {
+          "label": "Story battle 4",
+          "set": {
+            "xc3/battle_music_elite": "story4"
+          }
+        },
+        {
+          "label": "Superboss",
+          "set": {
+            "xc3/battle_music_elite": "superboss"
+          }
+        },
+        {
+          "label": "Challenge Battle 1",
+          "set": {
+            "xc3/battle_music_elite": "challenge1"
+          }
+        },
+        {
+          "label": "Challenge Battle 2",
+          "set": {
+            "xc3/battle_music_elite": "challenge2"
+          }
+        },
+        {
+          "label": "Challenge Battle 3",
+          "set": {
+            "xc3/battle_music_elite": "challenge3"
+          }
+        },
+        {
+          "label": "Challenge Battle 4",
+          "set": {
+            "xc3/battle_music_elite": "challenge4"
+          }
+        },
+        {
+          "label": "Future Redeemed fog enemy",
+          "set": {
+            "xc3/battle_music_elite": "redeemed_fog"
+          }
+        },
+        {
+          "label": "Future Redeemed boss 1",
+          "set": {
+            "xc3/battle_music_elite": "redeemed_boss1"
+          }
+        },
+        {
+          "label": "Future Redeemed boss 2",
+          "set": {
+            "xc3/battle_music_elite": "redeemed_boss2"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/battle_music_elite": "game"
+      },
+      "group": "Audio"
+    },
+    {
+      "id": "battle_music_unique",
+      "label": "Music: unique monsters",
+      "help": "The music of battles with unique monsters. Challenge Battle 3 and 4 and the Future Redeemed music need the Expansion Pass; without it the game's own plays. Applies live in the F1 menu.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "The game's own",
+          "set": {
+            "xc3/battle_music_unique": "game"
+          }
+        },
+        {
+          "label": "Regular battle",
+          "set": {
+            "xc3/battle_music_unique": "regular"
+          }
+        },
+        {
+          "label": "Keves battle",
+          "set": {
+            "xc3/battle_music_unique": "keves"
+          }
+        },
+        {
+          "label": "Agnus battle",
+          "set": {
+            "xc3/battle_music_unique": "agnus"
+          }
+        },
+        {
+          "label": "Sea battle",
+          "set": {
+            "xc3/battle_music_unique": "sea"
+          }
+        },
+        {
+          "label": "Elite monster",
+          "set": {
+            "xc3/battle_music_unique": "elite"
+          }
+        },
+        {
+          "label": "Unique monster",
+          "set": {
+            "xc3/battle_music_unique": "unique"
+          }
+        },
+        {
+          "label": "Boss",
+          "set": {
+            "xc3/battle_music_unique": "boss"
+          }
+        },
+        {
+          "label": "Moebius 1",
+          "set": {
+            "xc3/battle_music_unique": "moebius1"
+          }
+        },
+        {
+          "label": "Moebius 2",
+          "set": {
+            "xc3/battle_music_unique": "moebius2"
+          }
+        },
+        {
+          "label": "Story battle 1",
+          "set": {
+            "xc3/battle_music_unique": "story1"
+          }
+        },
+        {
+          "label": "Story battle 2",
+          "set": {
+            "xc3/battle_music_unique": "story2"
+          }
+        },
+        {
+          "label": "Story battle 3",
+          "set": {
+            "xc3/battle_music_unique": "story3"
+          }
+        },
+        {
+          "label": "Story battle 4",
+          "set": {
+            "xc3/battle_music_unique": "story4"
+          }
+        },
+        {
+          "label": "Superboss",
+          "set": {
+            "xc3/battle_music_unique": "superboss"
+          }
+        },
+        {
+          "label": "Challenge Battle 1",
+          "set": {
+            "xc3/battle_music_unique": "challenge1"
+          }
+        },
+        {
+          "label": "Challenge Battle 2",
+          "set": {
+            "xc3/battle_music_unique": "challenge2"
+          }
+        },
+        {
+          "label": "Challenge Battle 3",
+          "set": {
+            "xc3/battle_music_unique": "challenge3"
+          }
+        },
+        {
+          "label": "Challenge Battle 4",
+          "set": {
+            "xc3/battle_music_unique": "challenge4"
+          }
+        },
+        {
+          "label": "Future Redeemed fog enemy",
+          "set": {
+            "xc3/battle_music_unique": "redeemed_fog"
+          }
+        },
+        {
+          "label": "Future Redeemed boss 1",
+          "set": {
+            "xc3/battle_music_unique": "redeemed_boss1"
+          }
+        },
+        {
+          "label": "Future Redeemed boss 2",
+          "set": {
+            "xc3/battle_music_unique": "redeemed_boss2"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/battle_music_unique": "game"
+      },
+      "group": "Audio"
+    },
+    {
+      "id": "battle_music_boss",
+      "label": "Music: bosses",
+      "help": "The music of battles with bosses in the story and in quests. Challenge Battle 3 and 4 and the Future Redeemed music need the Expansion Pass; without it the game's own plays. Applies live in the F1 menu.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "The game's own",
+          "set": {
+            "xc3/battle_music_boss": "game"
+          }
+        },
+        {
+          "label": "Regular battle",
+          "set": {
+            "xc3/battle_music_boss": "regular"
+          }
+        },
+        {
+          "label": "Keves battle",
+          "set": {
+            "xc3/battle_music_boss": "keves"
+          }
+        },
+        {
+          "label": "Agnus battle",
+          "set": {
+            "xc3/battle_music_boss": "agnus"
+          }
+        },
+        {
+          "label": "Sea battle",
+          "set": {
+            "xc3/battle_music_boss": "sea"
+          }
+        },
+        {
+          "label": "Elite monster",
+          "set": {
+            "xc3/battle_music_boss": "elite"
+          }
+        },
+        {
+          "label": "Unique monster",
+          "set": {
+            "xc3/battle_music_boss": "unique"
+          }
+        },
+        {
+          "label": "Boss",
+          "set": {
+            "xc3/battle_music_boss": "boss"
+          }
+        },
+        {
+          "label": "Moebius 1",
+          "set": {
+            "xc3/battle_music_boss": "moebius1"
+          }
+        },
+        {
+          "label": "Moebius 2",
+          "set": {
+            "xc3/battle_music_boss": "moebius2"
+          }
+        },
+        {
+          "label": "Story battle 1",
+          "set": {
+            "xc3/battle_music_boss": "story1"
+          }
+        },
+        {
+          "label": "Story battle 2",
+          "set": {
+            "xc3/battle_music_boss": "story2"
+          }
+        },
+        {
+          "label": "Story battle 3",
+          "set": {
+            "xc3/battle_music_boss": "story3"
+          }
+        },
+        {
+          "label": "Story battle 4",
+          "set": {
+            "xc3/battle_music_boss": "story4"
+          }
+        },
+        {
+          "label": "Superboss",
+          "set": {
+            "xc3/battle_music_boss": "superboss"
+          }
+        },
+        {
+          "label": "Challenge Battle 1",
+          "set": {
+            "xc3/battle_music_boss": "challenge1"
+          }
+        },
+        {
+          "label": "Challenge Battle 2",
+          "set": {
+            "xc3/battle_music_boss": "challenge2"
+          }
+        },
+        {
+          "label": "Challenge Battle 3",
+          "set": {
+            "xc3/battle_music_boss": "challenge3"
+          }
+        },
+        {
+          "label": "Challenge Battle 4",
+          "set": {
+            "xc3/battle_music_boss": "challenge4"
+          }
+        },
+        {
+          "label": "Future Redeemed fog enemy",
+          "set": {
+            "xc3/battle_music_boss": "redeemed_fog"
+          }
+        },
+        {
+          "label": "Future Redeemed boss 1",
+          "set": {
+            "xc3/battle_music_boss": "redeemed_boss1"
+          }
+        },
+        {
+          "label": "Future Redeemed boss 2",
+          "set": {
+            "xc3/battle_music_boss": "redeemed_boss2"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/battle_music_boss": "game"
+      },
+      "group": "Audio"
+    },
+    {
+      "id": "battle_music_moebius",
+      "label": "Music: Moebius battles",
+      "help": "The music of battles with Moebius and Consuls. Challenge Battle 3 and 4 and the Future Redeemed music need the Expansion Pass; without it the game's own plays. Applies live in the F1 menu.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "The game's own",
+          "set": {
+            "xc3/battle_music_moebius": "game"
+          }
+        },
+        {
+          "label": "Regular battle",
+          "set": {
+            "xc3/battle_music_moebius": "regular"
+          }
+        },
+        {
+          "label": "Keves battle",
+          "set": {
+            "xc3/battle_music_moebius": "keves"
+          }
+        },
+        {
+          "label": "Agnus battle",
+          "set": {
+            "xc3/battle_music_moebius": "agnus"
+          }
+        },
+        {
+          "label": "Sea battle",
+          "set": {
+            "xc3/battle_music_moebius": "sea"
+          }
+        },
+        {
+          "label": "Elite monster",
+          "set": {
+            "xc3/battle_music_moebius": "elite"
+          }
+        },
+        {
+          "label": "Unique monster",
+          "set": {
+            "xc3/battle_music_moebius": "unique"
+          }
+        },
+        {
+          "label": "Boss",
+          "set": {
+            "xc3/battle_music_moebius": "boss"
+          }
+        },
+        {
+          "label": "Moebius 1",
+          "set": {
+            "xc3/battle_music_moebius": "moebius1"
+          }
+        },
+        {
+          "label": "Moebius 2",
+          "set": {
+            "xc3/battle_music_moebius": "moebius2"
+          }
+        },
+        {
+          "label": "Story battle 1",
+          "set": {
+            "xc3/battle_music_moebius": "story1"
+          }
+        },
+        {
+          "label": "Story battle 2",
+          "set": {
+            "xc3/battle_music_moebius": "story2"
+          }
+        },
+        {
+          "label": "Story battle 3",
+          "set": {
+            "xc3/battle_music_moebius": "story3"
+          }
+        },
+        {
+          "label": "Story battle 4",
+          "set": {
+            "xc3/battle_music_moebius": "story4"
+          }
+        },
+        {
+          "label": "Superboss",
+          "set": {
+            "xc3/battle_music_moebius": "superboss"
+          }
+        },
+        {
+          "label": "Challenge Battle 1",
+          "set": {
+            "xc3/battle_music_moebius": "challenge1"
+          }
+        },
+        {
+          "label": "Challenge Battle 2",
+          "set": {
+            "xc3/battle_music_moebius": "challenge2"
+          }
+        },
+        {
+          "label": "Challenge Battle 3",
+          "set": {
+            "xc3/battle_music_moebius": "challenge3"
+          }
+        },
+        {
+          "label": "Challenge Battle 4",
+          "set": {
+            "xc3/battle_music_moebius": "challenge4"
+          }
+        },
+        {
+          "label": "Future Redeemed fog enemy",
+          "set": {
+            "xc3/battle_music_moebius": "redeemed_fog"
+          }
+        },
+        {
+          "label": "Future Redeemed boss 1",
+          "set": {
+            "xc3/battle_music_moebius": "redeemed_boss1"
+          }
+        },
+        {
+          "label": "Future Redeemed boss 2",
+          "set": {
+            "xc3/battle_music_moebius": "redeemed_boss2"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/battle_music_moebius": "game"
+      },
+      "group": "Audio"
+    },
+    {
       "id": "mute_unfocused",
       "label": "Mute in the background",
       "help": "Mutes the game while its window is not the one in front.",

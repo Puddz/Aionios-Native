@@ -1602,6 +1602,37 @@ void tab_audio(const LiveStatus& live, Page& p, float bottom_h) {
                         "xc3", "menu_music", "true", kMusic, kMusicZh, kMusicEn, 2, false);
     }
 
+    card_group("战斗音乐", "Battle Music");
+    {   // The choices are those of kMusic in xc3/src/xc3_battle_music.h, in its order.
+        static constexpr const char* kPiece[] = {"game", "regular", "keves", "agnus", "sea", "elite", "unique", "boss", "moebius1", "moebius2",
+                                                 "story1", "story2", "story3", "story4", "superboss",
+                                                 "challenge1", "challenge2", "challenge3", "challenge4",
+                                                 "redeemed_fog", "redeemed_boss1", "redeemed_boss2"};
+        static constexpr const char* kPieceZh[] = {"游戏原有音乐", "普通战斗", "科维斯战斗", "安格努斯战斗", "海上战斗", "精英怪", "珍稀种怪物", "首领", "梅比乌斯 1", "梅比乌斯 2",
+                                                   "剧情战斗 1", "剧情战斗 2", "剧情战斗 3", "剧情战斗 4", "最强怪物",
+                                                   "挑战战斗 1", "挑战战斗 2", "挑战战斗 3", "挑战战斗 4",
+                                                   "《崭新的未来》迷雾敌人", "《崭新的未来》首领 1", "《崭新的未来》首领 2"};
+        static constexpr const char* kPieceEn[] = {"The game's own", "Regular battle", "Keves battle", "Agnus battle", "Sea battle", "Elite monster", "Unique monster", "Boss", "Moebius 1", "Moebius 2",
+                                                   "Story battle 1", "Story battle 2", "Story battle 3", "Story battle 4", "Superboss",
+                                                   "Challenge Battle 1", "Challenge Battle 2", "Challenge Battle 3", "Challenge Battle 4",
+                                                   "Future Redeemed fog enemy", "Future Redeemed boss 1", "Future Redeemed boss 2"};
+        constexpr int kPieces = static_cast<int>(std::size(kPiece));
+        static_assert(std::size(kPieceZh) == std::size(kPiece) && std::size(kPieceEn) == std::size(kPiece));
+        static constexpr struct { const char *key, *zh, *en, *what_zh, *what_en; } kBattles[] = {
+            {"battle_music_regular", "普通战斗", "Regular battles", "普通敌人", "ordinary enemies"},
+            {"battle_music_sea", "海上战斗", "Sea battles", "海中的敌人", "enemies in the sea"},
+            {"battle_music_elite", "精英怪", "Elite monsters", "精英怪", "elite monsters"},
+            {"battle_music_unique", "珍稀种怪物", "Unique monsters", "珍稀种怪物", "unique monsters"},
+            {"battle_music_boss", "首领", "Bosses", "首领", "bosses in the story and in quests"},
+            {"battle_music_moebius", "梅比乌斯", "Moebius battles", "梅比乌斯和执政官", "Moebius and Consuls"},
+        };
+        for (const auto& b : kBattles) {
+            const std::string zh = std::string("与") + b.what_zh + "战斗时播放的音乐。挑战战斗 3 和 4 以及《崭新的未来》的音乐需要扩展票，没有时播放游戏原有音乐。在战斗中也立即生效。";
+            const std::string en = std::string("The music of battles with ") + b.what_en + ". Challenge Battle 3 and 4 and the Future Redeemed music need the Expansion Pass; without it the game's own plays. Applies at once, in a battle too.";
+            card_ini_choice(p, b.key, b.zh, b.en, zh.c_str(), en.c_str(), "xc3", b.key, "game", kPiece, kPieceZh, kPieceEn, kPieces, false);
+        }
+    }
+
     card_group("输出设备", "Output Device");
     {
         std::vector<std::string> devs;

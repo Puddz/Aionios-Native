@@ -94,6 +94,7 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Volume, output device | `controls.ini` | `[audio] volume`, `device` | `1`, `default` |
 | Speakers | `nxrt.ini` | `[audio] channels` | `2` |
 | Chain Attack music, menu music (`false`: the battle's or the area's music plays on) | `nxrt.ini` | `[xc3] chain_attack_music`, `menu_music` | `true`, `true` |
+| Battle music, for each kind of battle | `nxrt.ini` | `[xc3] battle_music_regular`, `_sea`, `_elite`, `_unique`, `_boss`, `_moebius` | `game` (the game's own); 21 pieces to choose from, listed in the launcher and in `runtime/docs/CONFIG.md`. Chain Attacks, some story battles and the Challenge Battles of some heroes keep their own |
 | Mute in the background | `controls.ini` | `[audio] mute_unfocused` | `0` |
 | Rumble, strength (advanced, 0 to 1) | `controls.ini` | `[pad] rumble`, `rumble_scale` | `1`, `1` |
 | HD Rumble (RenHDrum) | `controls.ini` | `[pad] hd_rumble` | `1` |
