@@ -72,7 +72,6 @@ nvn	pad_dbg
 nvn	pool_cache	
 nvn	pool_import_granule_mb	
 nvn	present_ahead	
-nvn	prewarm_boot	
 nvn	push_uniforms	
 nvn	quad_split	
 nvn	replay_stats	

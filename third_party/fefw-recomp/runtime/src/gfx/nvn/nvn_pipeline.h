@@ -164,12 +164,13 @@ void pipeline_cache_flush();
 // pipelines of a program on worker threads as soon as the game sets the program's shaders, long before its first draw.
 // Every key in the file is built from boot on the worker threads, in the order the keys were first used (the boot ones come first), with
 // stand-in shaders from the shader cache (ShaderCache::load_stub: the same SPIR-V and reflection as the game's own), so nothing waits for the
-// game to set a program's shaders. A draw finds the pipeline by content (shader hashes and key bytes), not by ShaderInfo pointer. The shader
-// parts of every recorded key are also built ahead (nvn_gpl.cpp), so a draw whose pipeline is still being built links it from the parts.
+// game to set a program's shaders. A draw finds the pipeline by content (shader hashes and key bytes), not by ShaderInfo pointer. Only the
+// pipelines whose shaders the game has all set stay in memory; the others are made again from the driver's cache when it sets them. The shader
+// parts of those are also built ahead (nvn_gpl.cpp), so a draw whose pipeline is still being built links it from the parts.
 struct PipeUpgrade;
 void prewarm_init();                                                      // loads the key file, queues its keys, starts the cache saver (idempotent)
 void prewarm_record(const GraphicsKey& key);                              // a draw used this key (built, linked or waiting for its parts)
-size_t prewarm_program(const ShaderInfo* const stages[6]);                // a program got its shaders: its recorded pipelines go first in line (how many)
+size_t prewarm_program(const ShaderInfo* const stages[6]);                // a program got its shaders: the recorded pipelines this completes go first in line (how many)
 // True with *out: the pipeline was built ahead. False: build it here, except that when a background build of it is under way and can_link()
 // says the draw can link it from parts now, *later gets the whole pipeline that will replace the linked one (link with no upgrade of its own).
 bool prewarm_take(const GraphicsKey& key, VkPipeline* out, const std::function<bool()>& can_link, std::shared_ptr<PipeUpgrade>* later);
@@ -182,6 +183,8 @@ void prewarm_hot_disable();                                               // [nv
 struct PrewarmStats {
     uint64_t recorded = 0, loaded = 0, queued = 0, built = 0, taken = 0, waited = 0, claimed = 0;
     uint64_t failed = 0, promoted = 0, linked_meanwhile = 0;   // builds that failed; jobs moved ahead by a program set; draws linked while the whole build ran
+    uint64_t dropped = 0, rebuilt = 0;                         // built and not kept (the game has not set their shaders); of those, made again once it had
+    uint64_t waiting = 0;                                      // queued or being built at this moment (prewarm_stats counts them)
     double wait_ms = 0;
 };
 PrewarmStats prewarm_stats();
@@ -248,6 +251,7 @@ void gpl_program_bound(const ShaderInfo* const stages[6]);           // a comman
 void gpl_prebuild(std::function<bool(GraphicsKey&, const ProgLayout*&)> resolve, bool front);
 // True when the draw can link this key now: eligible, and its two shader parts are built.
 bool gpl_ready(const GraphicsKey& key, const ProgLayout& layout);
+std::string prepared_for();                                          // what the last whole shader preparation was made for (card, driver, settings, build); empty: there was none
 void gpl_progress_log();                                             // one log line when something changed since the last call
 void gpl_stop();                                                     // stops the workers (before modules and layouts go)
 void gpl_shutdown();                                                 // destroys the parts (after the pipelines)

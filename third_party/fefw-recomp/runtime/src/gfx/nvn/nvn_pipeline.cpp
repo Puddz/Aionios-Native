@@ -1354,7 +1354,9 @@ VkPipeline build_graphics_pipeline(const GraphicsKey& key, const ProgLayout& lay
     } else {
         counters().pipelines_created.fetch_add(1);
         g_cache_dirty.store(true, std::memory_order_relaxed);
-    g_new_since_save.fetch_add(1, std::memory_order_relaxed);
+        // One the cache already had comes back in well under that. All were counted up to v0.1.107: with more than 3,000 known pipelines every
+        // start of the game wrote the whole cache file again (470 MB and more) half a minute in.
+        if (ms_taken >= 2.0) g_new_since_save.fetch_add(1, std::memory_order_relaxed);
         g_pipes_created.add(1);
         NXLOG_D(kTag, "graphics pipeline created in %.1f ms (vs %s fs %s)", ms_taken, key.stage[0] ? key.stage[0]->hash.c_str() : "-",
                 key.stage[1] ? key.stage[1]->hash.c_str() : "-");

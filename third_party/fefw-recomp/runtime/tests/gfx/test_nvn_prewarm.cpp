@@ -70,6 +70,8 @@ gpu::PrewarmStats since(const gpu::PrewarmStats& from) {
     d.recorded -= from.recorded;
     d.queued -= from.queued;
     d.built -= from.built;
+    d.dropped -= from.dropped;
+    d.rebuilt -= from.rebuilt;
     d.taken -= from.taken;
     d.waited -= from.waited;
     d.claimed -= from.claimed;
@@ -101,12 +103,13 @@ void check_triangle(const std::vector<uint8_t>& px) {
 }
 
 // Waits (up to 6 s) until the prewarm workers have built every pipeline that the program's SetShaders queued (counted from `from`,
-// the counters taken just before make_program). The draw then takes them instead of racing the workers for them.
+// the counters taken just before make_program), and made again what was built before the game set the shaders. The draw then takes them instead of
+// racing the workers for them.
 void wait_for_queued_builds(const gpu::PrewarmStats& from) {
     const auto t0 = std::chrono::steady_clock::now();
     for (;;) {
         const gpu::PrewarmStats now = gpu::prewarm_stats();
-        if (now.built - from.built >= now.queued - from.queued) return;
+        if (now.built - from.built >= now.queued - from.queued && !now.waiting) return;
         if (std::chrono::steady_clock::now() - t0 > 6s) return;     // the checks after the draw say what happened
         std::this_thread::sleep_for(10ms);
     }

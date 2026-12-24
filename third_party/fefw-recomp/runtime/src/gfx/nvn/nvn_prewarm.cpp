@@ -8,9 +8,14 @@
 //  * Prewarming. At start every recorded key is queued in that order. Worker threads build each one whole with the on-disk VkPipelineCache,
 //    from stand-in shaders of the shader cache (ShaderCache::load_stub: the same SPIR-V and reflection the game's own ShaderInfo gets, and the
 //    same shared pipeline layout), so nothing waits for the game to set a program's shaders. The four shader parts of each key are also queued
-//    for the pipeline-library threads (nvn_gpl.cpp, gpl_prebuild). When the game sets a program's shaders, the keys that use them go first.
+//    for the pipeline-library threads (nvn_gpl.cpp, gpl_prebuild) once the game has set all of its shaders; those keys also go first.
 //    A draw finds its pipeline by content (shader hashes and key bytes): it takes the finished one, links one from the parts while the whole
 //    one is still being built (the whole one then replaces it), or builds it itself.
+//  * Memory. A pipeline and its parts take about 230 KB of the driver's memory, and a list of all places of a game has thousands that one
+//    session never draws. So a pipeline whose shaders the game has not set is thrown away as soon as it is built: the driver has compiled it, and
+//    the VkPipelineCache holds the result. When the game sets the last of its shaders it is made again, in under a millisecond, and stays.
+//  * Later starts. The pipelines the driver has compiled are listed beside the key file (load_built). They are not built at the start any more, only
+//    when the game sets their shaders, as long as a few samples show that the driver still has them (check_built).
 //
 // The VkPipelineCache is also written to disk here: a background thread saves it while new pipelines appear, because a window that is
 // closed ends the process without running the shutdown path. The same thread logs a summary line every 30 s.
@@ -67,6 +72,8 @@ struct Job {
     uint64_t digest = 0;
     int state = 0;                          // 0 queued, 1 building, 2 done, 3 taken over by a draw (the worker skips it)
     bool in_queue = false, promoted = false;
+    bool keep = false;                      // stays in memory once built: a draw can ask for it (the game has set all of its shaders)
+    bool warm = false;                      // the driver has it, from this start or an earlier one: not kept, and made when the game sets its shaders
     bool guessed = false;                   // a stream-out key made up from a program's vertex shader (guess_xfb): recorded when a draw takes it
     VkPipeline pipe = VK_NULL_HANDLE;
     std::shared_ptr<PipeUpgrade> up;        // a draw linked the key from parts meanwhile: the whole pipeline goes here and replaces that one
@@ -81,6 +88,11 @@ std::vector<std::shared_ptr<Job>> g_rec_jobs;                // by index in g_re
 // Programs of one stage each (Pokopia binds a vertex program and a fragment program separately): a record is found by any of its stages.
 std::unordered_multimap<uint64_t, size_t> g_by_any;          // any stage's hash -> index in g_recs
 std::unordered_set<uint64_t> g_digests;                      // recorded keys
+bool g_keep_all = false;                                     // [nvn] prewarm_keep_all
+std::unordered_set<uint64_t> g_set_by_game;                  // hashes of the shaders the game has set so far
+uint64_t g_built_for = 0;                                    // the card, driver and build that g_built holds for (0: not known, nothing is skipped)
+std::unordered_set<uint64_t> g_built;                        // digests of the recorded keys this driver has compiled
+bool g_built_dirty = false;
 std::deque<std::shared_ptr<Job>> g_queue;                    // a job can sit in it twice (moved ahead): the second visit skips it
 std::unordered_map<uint64_t, std::vector<std::shared_ptr<Job>>> g_jobs;   // by digest; a job leaves when a draw takes it or takes it over
 std::deque<std::function<void()>> g_async;                   // whole pipelines a skipped draw waits for: ahead of the key file's
@@ -129,12 +141,17 @@ uint64_t digest_of(const Rec& r) {
     return d;
 }
 
+bool stream_out(const Rec& r) { return r.rest[offsetof(GraphicsKey, xfb) - kStageBytes] != 0; }
+
+// Whether the game has set every shader of a record. Before that no draw can ask for it.
+bool all_set_locked(const Rec& r) {
+    for (uint64_t h : r.h)
+        if (h && !g_set_by_game.count(h)) return false;
+    return true;
+}
+
 void note_xfb_shape_locked(const Rec& r) {
-    if (r.h[1] || g_xfb_shapes.size() >= 16) return;
-    GraphicsKey k;
-    std::memset(&k, 0, sizeof k);
-    std::memcpy(reinterpret_cast<uint8_t*>(&k) + kStageBytes, r.rest, kRestBytes);
-    if (!k.xfb) return;
+    if (r.h[1] || g_xfb_shapes.size() >= 16 || !stream_out(r)) return;
     for (const XfbShape& s : g_xfb_shapes)
         if (s.gs == r.h[2] && std::memcmp(s.rest, r.rest, kRestBytes) == 0) return;
     XfbShape s;
@@ -230,6 +247,85 @@ void load_file() {
     g_stats.loaded = g_recs.size();
 }
 
+// <key file>.built: the digests of the recorded keys this driver has compiled. Building 17,000 known pipelines at every start took two threads 9 s
+// and left 1.4 GB more in the process than building what the game asks for (RTX 4090), all for things the driver has on disk.
+constexpr char kBuiltMagic[8] = {'N', 'X', 'P', 'B', 'U', 'I', 'L', 'T'};
+
+std::string built_path() { return std::filesystem::path(g_path).replace_extension(".built").string(); }
+
+void load_built() {
+    const std::string what = prepared_for();
+    if (what.empty()) return;                                // no whole shader preparation was made here: every start builds all of them
+    g_built_for = 1469598103934665603ull;
+    for (char c : what) g_built_for = (g_built_for ^ static_cast<uint8_t>(c)) * 1099511628211ull;
+    std::ifstream f(built_path(), std::ios::binary);
+    char magic[8] = {};
+    uint64_t made_for = 0, d = 0;
+    f.read(magic, 8);
+    f.read(reinterpret_cast<char*>(&made_for), 8);
+    if (!f || std::memcmp(magic, kBuiltMagic, 8) != 0 || made_for != g_built_for) return;      // another card, driver or build: all again, once
+    while (f.read(reinterpret_cast<char*>(&d), 8)) g_built.insert(d);
+}
+
+// Written beside and renamed, so a process that ends in the middle of it leaves the old one.
+void save_built(const std::vector<uint64_t>& digests, uint64_t made_for) {
+    const std::string path = built_path(), tmp = path + ".tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        f.write(kBuiltMagic, 8);
+        f.write(reinterpret_cast<const char*>(&made_for), 8);
+        f.write(reinterpret_cast<const char*>(digests.data()), static_cast<std::streamsize>(digests.size() * 8));
+        if (!f) return;
+    }
+    std::error_code ec;
+    std::filesystem::rename(tmp, path, ec);
+}
+
+// The driver's files can be deleted behind our back, and then a pipeline costs what it did the first time, or 18 ms and more when only our own
+// cache file has it. A few that should be quick are made as a draw would need them; when most are slow, all are built from the start again.
+// A worker; every request of the game goes to the others or waits for one build at most.
+void check_built(const std::vector<std::shared_ptr<Job>>& sample) {
+    constexpr double kSlowMs = 4.0;
+    size_t made = 0, slow = 0;
+    double total = 0;
+    pipeline_cache_handle();                                 // the first use reads our cache file: not part of the times below
+    for (const auto& j : sample) {
+        {
+            std::lock_guard<std::mutex> lk(g_mu);
+            if (g_stop) return;
+        }
+        if (slow * 2 > sample.size() || (made - slow) * 2 > sample.size()) break;      // decided
+        GraphicsKey k;
+        const ProgLayout* pl = nullptr;
+        StageModules sm;
+        if (!stub_key(j->rec, k, pl) || !resolve_stage_modules(k, &sm)) continue;      // the shaders' own reading and patching is not timed
+        const auto t0 = std::chrono::steady_clock::now();
+        const VkPipeline p = build_graphics_pipeline(k, *pl);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        if (!p) continue;
+        vkDestroyPipeline(vkdev(), p, nullptr);
+        ++made;
+        total += ms;
+        if (ms > kSlowMs) ++slow;
+    }
+    const bool lost = slow * 2 > made;
+    NXLOG_I(kTag, "%zu of %zu sampled pipelines were not ready in the driver (%.1f ms in all)%s", slow, made, total, lost ? ": all are built again" : "");
+    if (!lost) return;
+    {
+        std::lock_guard<std::mutex> lk(g_mu);
+        g_built.clear();
+        g_built_dirty = true;
+        for (const auto& j : g_rec_jobs) {
+            if (!j || !j->warm || j->in_queue || j->state != 0) continue;
+            j->warm = false;
+            j->in_queue = true;
+            g_queue.push_back(j);
+            ++g_stats.queued;
+        }
+    }
+    g_cv.notify_all();
+}
+
 void append_record(const Rec& r) {
     bool fresh = false;
     {
@@ -275,18 +371,28 @@ void worker_main() {
             const ProgLayout* pl = nullptr;
             if (stub_key(j->rec, k, pl)) p = build_graphics_pipeline(k, *pl);
         }
+        bool drop = false;
         {
             std::lock_guard<std::mutex> lk(g_mu);
-            j->state = 2;
-            if (p) ++g_stats.built; else ++g_stats.failed;
+            if (!p) ++g_stats.failed; else if (j->warm) ++g_stats.rebuilt; else ++g_stats.built;
+            if (p && !j->guessed && g_built_for && g_built.insert(j->digest).second) g_built_dirty = true;
             if (j->up) {                       // a draw linked it meanwhile: this one replaces the linked one (gpl_take_upgrade)
+                j->state = 2;
                 j->up->pipe = p;
                 j->up->state.store(1, std::memory_order_release);
                 j->up.reset();
+            } else if (p && !j->keep) {        // the driver has it now; prewarm_program queues it again when the game loads what uses it
+                drop = true;
+                j->state = 0;
+                j->in_queue = false;
+                j->warm = true;
+                ++g_stats.dropped;
             } else {
+                j->state = 2;
                 j->pipe = p;
             }
         }
+        if (drop) vkDestroyPipeline(vkdev(), p, nullptr);
         g_cv.notify_all();
     }
 }
@@ -305,7 +411,7 @@ void log_summary_locked() {
     now.upgrades = g.upgrades_done;
     size_t waiting = 0;
     for (const auto& j : g_rec_jobs)
-        if (j && j->state <= 1) ++waiting;
+        if (j && (j->state == 1 || (j->state == 0 && j->in_queue))) ++waiting;
     auto d = [](uint64_t a, uint64_t b) { return static_cast<unsigned long long>(a - b); };
     auto u = [](uint64_t a) { return static_cast<unsigned long long>(a); };
     NXLOG_I("nvn.pipe", "pipelines, last 30 s (session): draws deferred %llu (%llu), linked at the draw %llu (%llu), built whole at the draw %llu (%llu); "
@@ -324,20 +430,22 @@ void saver_main() {
     bool video_pending = true;
     auto next_summary = std::chrono::steady_clock::now() + std::chrono::seconds(30);
     auto next_cache_save = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    auto next_built_save = std::chrono::steady_clock::now();
     while (!g_stop) {
         g_cv.wait_for(lk, std::chrono::seconds(2), [] { return g_stop; });
         if (g_stop) break;
         const auto now_tp = std::chrono::steady_clock::now();
         const uint64_t sig = g_stats.recorded + g_stats.queued * 3 + g_stats.built * 5 + g_stats.taken * 7 + g_stats.waited * 11 + g_stats.claimed * 13 +
-                             g_stats.linked_meanwhile * 17 + g_stats.promoted * 19;
+                             g_stats.linked_meanwhile * 17 + g_stats.promoted * 19 + g_stats.rebuilt * 23;
         if (sig != logged) {                       // the process may end without a shutdown: say what the prewarm did while it runs
             logged = sig;
             NXLOG_I(kTag, "prewarm so far: %llu recorded, %llu loaded, %llu queued (%llu moved ahead), %llu built ahead (%llu failed), %llu taken by draws (%llu waited %.1f ms), "
-                          "%llu linked from parts while building, %llu built by the draw itself",
+                          "%llu linked from parts while building, %llu built by the draw itself; %llu not kept, %llu the driver had made for shaders the game loaded",
                     static_cast<unsigned long long>(g_stats.recorded), static_cast<unsigned long long>(g_stats.loaded), static_cast<unsigned long long>(g_stats.queued),
                     static_cast<unsigned long long>(g_stats.promoted), static_cast<unsigned long long>(g_stats.built), static_cast<unsigned long long>(g_stats.failed),
                     static_cast<unsigned long long>(g_stats.taken), static_cast<unsigned long long>(g_stats.waited), g_stats.wait_ms,
-                    static_cast<unsigned long long>(g_stats.linked_meanwhile), static_cast<unsigned long long>(g_stats.claimed));
+                    static_cast<unsigned long long>(g_stats.linked_meanwhile), static_cast<unsigned long long>(g_stats.claimed),
+                    static_cast<unsigned long long>(g_stats.dropped), static_cast<unsigned long long>(g_stats.rebuilt));
         }
         // The driver can deadlock if FFmpeg creates another Vulkan device during
         // swapchain creation (#42, #91). Wait for actual game presents and a drained
@@ -354,6 +462,16 @@ void saver_main() {
         if (now_tp >= next_summary) {
             next_summary += std::chrono::seconds(30);
             log_summary_locked();
+        }
+        if (g_built_dirty && now_tp >= next_built_save) {
+            g_built_dirty = false;
+            next_built_save = now_tp + std::chrono::seconds(10);
+            const std::vector<uint64_t> digests(g_built.begin(), g_built.end());
+            const uint64_t made_for = g_built_for;
+            lk.unlock();
+            save_built(digests, made_for);
+            lk.lock();
+            if (g_stop) break;
         }
         // Save the pipeline cache periodically (every 30 s when dirty) rather than on every 2 s tick so the exclusive
         // vkGetPipelineCacheData lock does not stall in-flight shader compiles on the render thread during boot/area loads.
@@ -386,28 +504,42 @@ void prewarm_init() {
             return;
         }
         load_file();
-        // [nvn] prewarm_boot = false: a key waits until the game sets one of its shaders (the old behaviour)
+        // [nvn] prewarm_boot = false: a key waits until the game has set its shaders (the old behaviour)
         const bool boot = config_get_bool("nvn", "prewarm_boot", true);
+        g_keep_all = config_get_bool("nvn", "prewarm_keep_all", false);
+        load_built();
+        std::vector<std::shared_ptr<Job>> ready;             // the driver has these: built when the game sets their shaders
         g_rec_jobs.resize(g_recs.size());
         for (size_t i = 0; i < g_recs.size(); ++i) {
             auto j = std::make_shared<Job>();
             j->rec = g_recs[i];
             j->digest = digest_of(j->rec);
+            j->keep = g_keep_all || stream_out(j->rec);      // a stream-out draw can neither wait nor be skipped, and there are few of them
+            j->warm = !j->keep && g_built.count(j->digest) != 0;
             g_rec_jobs[i] = j;
             g_jobs[j->digest].push_back(j);
-            if (boot) {
+            if (j->warm) {
+                ready.push_back(j);
+            } else if (boot) {
                 j->in_queue = true;
                 g_queue.push_back(j);
-                parts.push_back(j->rec);
+                if (g_keep_all) parts.push_back(j->rec);     // else once the game has set the shaders (prewarm_program)
             }
         }
-        g_stats.queued = boot ? g_recs.size() : 0;
+        g_stats.queued = g_queue.size();
+        if (boot && !ready.empty()) {
+            const size_t n = std::min<size_t>(ready.size(), 24);
+            std::vector<std::shared_ptr<Job>> sample;
+            for (size_t i = 0; i < n; ++i) sample.push_back(ready[i * ready.size() / n]);
+            g_async.push_back([sample = std::move(sample)] { check_built(sample); });
+        }
         const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
         const int64_t want = config_get_int("nvn", "prewarm_threads", std::clamp<int64_t>(hw / 6, 1, 4));
         for (int64_t i = 0; i < want; ++i) g_workers.emplace_back(worker_main);
         g_saver = std::thread(saver_main);
-        NXLOG_I(kTag, "prewarm: %zu recorded pipelines from %s, %zu worker threads; %s", g_recs.size(), g_path.c_str(), g_workers.size(),
-                boot ? "all queued from boot, in the order they were first used" : "each queued when the game sets one of its shaders ([nvn] prewarm_boot is false)");
+        NXLOG_I(kTag, "prewarm: %zu recorded pipelines from %s, %zu worker threads; %zu queued from boot in the order they were first used, the others wait until the game "
+                      "sets their shaders (%zu of them the driver has compiled before)",
+                g_recs.size(), g_path.c_str(), g_workers.size(), g_queue.size(), ready.size());
     }
     for (const Rec& r : parts) queue_parts(r, false);           // outside g_mu: the pipeline-library side takes its own lock
 }
@@ -474,7 +606,7 @@ void guess_xfb(const ShaderInfo* vs, const ShaderInfo* gs) {
             auto j = std::make_shared<Job>();
             j->rec = r;
             j->digest = d;
-            j->guessed = true;
+            j->guessed = j->keep = true;
             j->in_queue = true;
             g_jobs[d].push_back(j);
             g_queue.push_front(j);
@@ -516,17 +648,23 @@ size_t prewarm_program(const ShaderInfo* const stages[6]) {
     {
         std::lock_guard<std::mutex> lk(g_mu);
         if (!g_enabled || g_stop) return 0;
-        // The game is about to draw with these shaders: every recorded key that has one of them goes first in line.
+        // The game is about to draw with these shaders: every recorded key whose shaders it has all set now goes first in line, and stays.
+        uint64_t fresh[3] = {};
         for (int i = 0; i < 3; ++i) {
-            if (!stages[i]) continue;
-            auto range = g_by_any.equal_range(parse_hash(stages[i]->hash));
+            const uint64_t h = stages[i] ? parse_hash(stages[i]->hash) : 0;
+            if (h && g_set_by_game.insert(h).second) fresh[i] = h;
+        }
+        for (uint64_t h : fresh) {
+            if (!h) continue;
+            auto range = g_by_any.equal_range(h);
             for (auto it = range.first; it != range.second; ++it) {
                 const std::shared_ptr<Job>& j = g_rec_jobs[it->second];
-                if (!j || j->state != 0 || j->promoted) continue;
-                j->promoted = true;
+                if (!j || j->promoted || !all_set_locked(j->rec)) continue;
+                j->promoted = j->keep = true;
+                if (j->state != 0) continue;                 // built and kept, being built, or taken by a draw
                 if (!j->in_queue) {
                     j->in_queue = true;
-                    ++g_stats.queued;
+                    if (!j->warm) ++g_stats.queued;
                 }
                 g_queue.push_front(j);
                 ++g_stats.promoted;
@@ -554,6 +692,7 @@ bool prewarm_take(const GraphicsKey& key, VkPipeline* out, const std::function<b
             if (std::memcmp(&e->rec, &want, sizeof want) == 0) { j = e; break; }
     }
     if (!j) return false;
+    j->keep = true;
     bool asked = false;
     for (;;) {
         if (j->state == 2) {
@@ -583,6 +722,11 @@ bool prewarm_take(const GraphicsKey& key, VkPipeline* out, const std::function<b
             if (link) {
                 j->up = std::make_shared<PipeUpgrade>();
                 *later = j->up;
+                if (j->state == 0 && !j->in_queue) {         // thrown away after its first build: the worker makes the one that replaces the link
+                    j->in_queue = true;
+                    g_queue.push_front(j);
+                    g_cv.notify_all();
+                }
                 erase_job_locked(j);
                 ++g_stats.linked_meanwhile;
                 return false;
@@ -628,6 +772,7 @@ void prewarm_shutdown() {
     for (auto& t : workers) t.join();
     if (saver.joinable()) saver.join();
     std::lock_guard<std::mutex> lk(g_mu);
+    if (g_built_dirty) save_built({g_built.begin(), g_built.end()}, g_built_for);
     for (auto& [h, vec] : g_jobs)
         for (auto& j : vec)
             if (j->state == 2 && j->pipe) vkDestroyPipeline(vkdev(), j->pipe, nullptr);     // built and never used
@@ -646,12 +791,20 @@ void prewarm_shutdown() {
     g_digests.clear();
     g_xfb_shapes.clear();
     g_guess_tried.clear();
+    g_set_by_game.clear();
+    g_async.clear();
+    g_built.clear();
+    g_built_for = 0;
+    g_built_dirty = false;
     g_guessed = g_guess_taken = 0;
 }
 
 PrewarmStats prewarm_stats() {
     std::lock_guard<std::mutex> lk(g_mu);
-    return g_stats;
+    PrewarmStats s = g_stats;
+    for (const auto& [h, vec] : g_jobs)
+        for (const auto& j : vec) s.waiting += j->state == 1 || (j->state == 0 && j->in_queue);
+    return s;
 }
 
 // A device loss or a freeze report should say whether the prewarm was still building. #32 lost the device 40 s into a

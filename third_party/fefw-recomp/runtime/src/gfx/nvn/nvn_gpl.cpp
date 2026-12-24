@@ -1138,6 +1138,15 @@ PrepareState read_prepare_state(const std::string& path) {
     return st;
 }
 
+std::string prepare_state_path(const std::string& programs_file) { return (std::filesystem::path(programs_file).parent_path() / "prepare.state").string(); }
+std::string default_programs_file() { return (std::filesystem::path(shader_cache().dir()).parent_path() / "programs.bin").string(); }
+
+std::string prepared_for() {
+    if (!shader_cache().is_open()) return {};
+    const PrepareState st = read_prepare_state(prepare_state_path(default_programs_file()));
+    return st.complete ? st.key + "|" + st.options + "|" + st.code + "|" + st.build : std::string();
+}
+
 void write_prepare_state(const std::string& path, const PrepareState& st, const PrepareResult* r) {
     std::ofstream f(path, std::ios::trunc);
     if (!f) return;
@@ -1235,11 +1244,11 @@ bool gpl_prepare(const PrepareOptions& o, PrepareResult* res) {
     if (!device().features().graphics_pipeline_library) { r.error = "the GPU or driver does not support pipeline libraries"; return false; }
     if (!shader_cache().is_open()) { r.error = "no shader cache is open"; return false; }
     std::string file = o.programs_file;
-    if (file.empty()) file = (std::filesystem::path(shader_cache().dir()).parent_path() / "programs.bin").string();
+    if (file.empty()) file = default_programs_file();
     std::vector<ProgHashes> progs;
     if (!read_programs_file(file, &progs, &r.error)) return false;
     r.programs = progs.size();
-    const std::string state_path = (std::filesystem::path(file).parent_path() / "prepare.state").string();
+    const std::string state_path = prepare_state_path(file);
     const PrepareState old = read_prepare_state(state_path);
     PrepareState now;
     now.key = prepare_key(r.programs);

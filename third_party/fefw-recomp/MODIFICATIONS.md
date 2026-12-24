@@ -849,3 +849,10 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   runtime/tests/gfx/test_nvn_prepare.cpp.
 - 2026-12-24: a static_assert on the size of a key record (runtime/src/gfx/nvn/nvn_prewarm.cpp): the setup adds a shipped list of
   records to pipeline_keys.bin, so a change of the layout has to change that list as well. No change in behaviour.
+- 2026-12-24: known pipelines take memory only when the game needs them (runtime/src/gfx/nvn/nvn_prewarm.cpp). Each record of pipeline_keys.bin was
+  built whole and in parts at every start and kept, about 230 KB each: 3 GB for the shipped list of Xenoblade Chronicles 3. One whose shaders
+  the game has not set is now built and thrown away, and made again when the game sets them (under a millisecond on an RTX 4090). What the
+  driver of this card has compiled is listed in pipeline_keys.built; later starts leave it alone as long as a sample shows that the driver still
+  has it. `prepared_for` in nvn_gpl.cpp, new counters in nvn_pipeline.h, new key `[nvn] prewarm_keep_all` (the old way). In nvn_pipeline.cpp a
+  pipeline that came out of the cache no longer counts as new, so the whole cache file is not written again at every start. New test
+  runtime/tests/gfx/test_nvn_prewarm_later.cpp, test_nvn_prewarm.cpp follows. Regenerated runtime/docs/CONFIG.md.
