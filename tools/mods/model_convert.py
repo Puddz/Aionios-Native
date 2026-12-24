@@ -266,10 +266,10 @@ class Game:
                     self.index[f.relative_to(romfs).as_posix().lower()] = (f, 0, f.stat().st_size, 0)
 
     def archives(self):
-        """The archives' indexes, the ones the game prefers last: the main archive, the other add-ons by number, then the
-        main add-on's dlc01 to dlc04, which hold this version's copies of the other add-ons' files."""
+        """The archives' indexes, the ones the game prefers last: the other add-ons by number, then the main add-on's bf3 and
+        its dlc01 to dlc04, which hold this version's copies of the other add-ons' files."""
         def order(p):
-            return p.parent.name != "romfs", p.stem != "bf3", p.stem
+            return p.parent.name != "romfs", p.stem == "bf3", p.stem
         return sorted([*self.dlc.glob("*/romfs/*.arh"), *self.dlc.glob("*/romfs/*/*.arh")], key=order)
 
     def stamp(self):

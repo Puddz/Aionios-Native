@@ -196,8 +196,8 @@ class ConvertModelTests(unittest.TestCase):
 
 class GameTests(unittest.TestCase):
     def test_which_copy_of_a_file_counts(self):
-        """The game takes this version's copies in the main add-on's dlc01 to dlc04 first, then the newest add-on's."""
-        holds = {"9/romfs/bf3": "abc", "1/romfs/bf3_dlc01": "bc", "4/romfs/bf3_dlc04": "bcd", "9/romfs/dlc01/bf3_dlc01": "c",
+        """The game takes the main add-on's files first, those in its dlc01 to dlc04 before the rest, then the newest add-on's."""
+        holds = {"9/romfs/bf3": "abc", "1/romfs/bf3_dlc01": "bce", "4/romfs/bf3_dlc04": "bcde", "9/romfs/dlc01/bf3_dlc01": "c",
                  "9/romfs/dlc04/bf3_dlc04": "d"}
         with tempfile.TemporaryDirectory() as tmp:
             for name, files in holds.items():
@@ -211,9 +211,9 @@ class GameTests(unittest.TestCase):
                                     "flags": 0} for c in arh.read_text()]
             with mock.patch.object(mc.arh_index, "load_arh_entries", entries):
                 game = mc.Game(tmp)
-                got = {c: game.get(c).decode() for c in "abcd"}
-                self.assertEqual(got, {"a": "9/romfs/bf3", "b": "4/romfs/bf3_dlc04", "c": "9/romfs/dlc01/bf3_dlc01",
-                                       "d": "9/romfs/dlc04/bf3_dlc04"})
+                got = {c: game.get(c).decode() for c in "abcde"}
+                self.assertEqual(got, {"a": "9/romfs/bf3", "b": "9/romfs/bf3", "c": "9/romfs/dlc01/bf3_dlc01",
+                                       "d": "9/romfs/dlc04/bf3_dlc04", "e": "4/romfs/bf3_dlc04"})
                 self.assertEqual(game.get("movie/a.webm"), b"film")
                 self.assertEqual(len(game.stamp()), len(holds))
 
