@@ -667,6 +667,7 @@ bool run_sdk(Frame& f, Upscaler u, NetGpu& n, const DlssEval& e, const extras::T
     tf.mv_scale[0] = static_cast<float>(use.width);
     tf.mv_scale[1] = static_cast<float>(use.height);
     tf.reset = reset;
+    tf.depth_inverted = (e.net->flags & kDlssFlagDepthInverted) != 0;   // the upscaler looks for the nearest thing around a pixel
     tf.frame_ms = frame_ms;
     tf.sharpness = settings().sharpness;
     if (u == Upscaler::Fsr3) {   // FSR tells what was uncovered by distances in metres; DLSS does without

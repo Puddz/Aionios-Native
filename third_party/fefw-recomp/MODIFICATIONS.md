@@ -904,3 +904,6 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2026-12-24: the Audio tab has a group "Battle Music" with six cards: which piece of the game's own music plays in each kind of battle (`[xc3]
   battle_music_regular`, `_sea`, `_elite`, `_unique`, `_boss`, `_moebius`; runtime/src/gfx/play/play_ui.cpp). The work is done in the game module
   (xc3/src/xc3_music.cpp, xc3_battle_music.h). Regenerated runtime/docs/CONFIG.md.
+- 2026-12-24: FSR and DLSS are told which way the depth runs (`TemporalFrame::depth_inverted`, from the flags the game makes its DLSS network with;
+  runtime/src/gfx/extras/temporal.h, temporal.cpp, temporal_ffx.cpp, temporal_dlss.cpp, runtime/src/gfx/nvn/api_dlss_replay.cpp). Both were always told
+  "reversed", which is right for Pokopia and wrong for XC3: FSR left trails behind moving edges.

@@ -397,9 +397,10 @@ public:
         const std::string want_v = effective_want_version();
         bool follow_size = nxrt::config_get_bool("upscale", "fsr_follow_size", false) || (!want_v.empty() && want_v[0] == '4' && offered('4')) ||
                            version_.rfind("FSR 4", 0) == 0;
-        if (follow_size != follow_size_active_) {
+        if (follow_size != follow_size_active_ || f.depth_inverted != depth_inverted_) {   // a context is made for one direction of the depth
             reset_contexts();
             follow_size_active_ = follow_size;
+            depth_inverted_ = f.depth_inverted;
         }
         if (follow_size && !slot_for(f.render, f.out)) {
             failed_ = true;
@@ -574,7 +575,7 @@ private:
         // path can be A/B'd against the plain non-linear one the NS1 recomp's FSR 4.1.2 runs on this same driver.
         const FsrFlags fl = read_fsr_flags();
         non_linear_ = fl.non_linear;
-        uint32_t create_flags = FFX_UPSCALE_ENABLE_DEPTH_INVERTED;
+        uint32_t create_flags = depth_inverted_ ? FFX_UPSCALE_ENABLE_DEPTH_INVERTED : 0u;
         if (fl.hdr) create_flags |= FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE;
         if (fl.auto_exposure) create_flags |= FFX_UPSCALE_ENABLE_AUTO_EXPOSURE;
         if (fl.non_linear) create_flags |= FFX_UPSCALE_ENABLE_NON_LINEAR_COLORSPACE;
@@ -611,8 +612,8 @@ private:
             std::lock_guard<std::mutex> lk(g_ver_mu);
             g_active_version = version_.empty() ? "FSR 3" : version_;
         }
-        NXLOG_I(kTag, "context made: %s, %ux%u -> %ux%u, inverted depth, hdr %d, auto exposure %d", name(), render.width, render.height,
-                out.width, out.height, (cd.flags & FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE) ? 1 : 0,
+        NXLOG_I(kTag, "context made: %s, %ux%u -> %ux%u, depth %s, hdr %d, auto exposure %d", name(), render.width, render.height,
+                out.width, out.height, depth_inverted_ ? "reversed" : "forward", (cd.flags & FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE) ? 1 : 0,
                 (cd.flags & FFX_UPSCALE_ENABLE_AUTO_EXPOSURE) ? 1 : 0);
         if (active_slot_) {   // the context belongs to its slot from here on; ctx_ must not own (and later destroy) it
             active_slot_->ctx = ctx_;
@@ -698,6 +699,7 @@ private:
     uint64_t slot_tick_ = 0;
     uint32_t seen_gen_ = 0;
     bool follow_size_active_ = false;
+    bool depth_inverted_ = true;   // what the contexts were made for
 
     ffxContext ctx_ = nullptr;
     VkExtent2D max_render_ = {}, max_out_ = {};
