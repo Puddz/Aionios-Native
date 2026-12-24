@@ -20,6 +20,7 @@
 
 #include "astc2bc7.h"
 #include "nvn_format.h"
+#include "nvn_tex_rim.h"
 #include "nvn_texture_layout.h"
 #include "nvn_texup.h"
 #include "tegra_tiling.h"
@@ -768,6 +769,13 @@ bool prepare_texture(const Texture& t, const TexCaps& caps, PreparedTexture& out
         if (fmt.vk == VK_FORMAT_BC7_SRGB_BLOCK && L.levels == 1 && L.layers == 1 && geo[0].d == 1 && geo[0].w <= 128 &&
             geo[0].h <= 128 && texture_override_active() && texture_override_apply(t, geo[0].w, geo[0].h, lin))
             NXLOG_I(kTag, "texture %u: content replaced by the host (%ux%u BC7)", t.id, geo[0].w, geo[0].h);
+        // [nvn] smooth_rims (nvn_tex_rim.h): a faulty rim in the game's own picture
+        static const std::vector<RimPicture> rims = parse_rim_list(nxrt::config_get_str("nvn", "smooth_rims", ""));
+        if (!rims.empty() && (fmt.vk == VK_FORMAT_BC7_UNORM_BLOCK || fmt.vk == VK_FORMAT_BC7_SRGB_BLOCK) && L.layers == 1 && geo[0].d == 1 &&
+            rim_listed(rims, geo[0].w, geo[0].h, src_mem, t.storage_size)) {
+            for (size_t i = 0; i < geo.size(); ++i) smooth_rim(lin.data() + geo[i].lin_off, geo[i].w, geo[i].h, static_cast<uint32_t>(i));
+            NXLOG_D(kTag, "texture %u: rim smoothed (%ux%u)", t.id, geo[0].w, geo[0].h);
+        }
         out.data = std::move(lin);
         return true;
     }

@@ -880,6 +880,9 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2026-12-24: `[amiibo] file` and `[amiibo] dir`: a dump of a figure's tag in the data folder's amiibo folder can take the place of the figure on the
   reader (runtime/src/services/amiibo_file.cpp, new; amiibo.h, misc.cpp). With no file chosen a Pro Controller is looked for as before. F1 card
   "amiibo file" in runtime/src/gfx/play/play_ui.cpp. New case in runtime/tests/test_svc_misc.cpp, with made-up tags.
+- 2026-12-24: `[nvn] smooth_rims`: listed BC7 pictures get their outer 8 texels from the ones inside them when they are uploaded (new
+  runtime/src/gfx/nvn/nvn_tex_rim.h, called in nvn_texdata.cpp). Xenoblade Chronicles 3 lists seven full-screen menu backgrounds whose rims are faulty in
+  the game's files. New runtime/tests/gfx/test_tex_rim.cpp. Regenerated runtime/docs/CONFIG.md.
 - 2026-12-24: `[nvn] blur_history`: the first pass of Xenoblade Chronicles 3's depth of field keeps more of the previous frame (new
   runtime/src/gfx/nvn/nvn_spirv_blur_history.h, called in nvn_shaders.cpp `move_pool_arrays`; nvn_gpl.cpp `prepare_options` holds the key, so that the
   shaders are prepared in the form the game uses). New runtime/tests/gfx/test_blur_history.cpp and blur_history_spirv.inc. Regenerated

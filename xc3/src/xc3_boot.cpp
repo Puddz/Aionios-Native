@@ -1625,6 +1625,13 @@ int main(int argc, char **argv) {
     // while the boat boosts (GitHub issue #10). The two maps keep the console's size; the blur itself is still drawn at the render scale.
     if (!nxrt::config_has("nvn", "console_size_targets"))
         nxrt::config_set("nvn", "console_size_targets", "48f3873e0e9398c6,941e7a508fe241f4");
+    // [nvn] smooth_rims: seven full-screen backgrounds of the Switch 2 Edition's menus have a ring in their outermost texels, left from when
+    // they were enlarged: a dark frame just inside the screen's edges, most visible round "Who will you assist?" (GitHub issue #28). In the
+    // order below: mnu003_bg, mnu110_cont07, mnu206_bg, mnu206_cont01, mnu324_bg, mnu623_cont02 (that screen), mnu703_cont01.
+    if (!nxrt::config_has("nvn", "smooth_rims"))
+        nxrt::config_set("nvn", "smooth_rims",
+                         "1280x720:103b0955a26e40f9,1280x720:9bb9440f5bd3bbad,1280x720:a845884e802845ec,2560x1440:07ae354576d22411,"
+                         "1280x720:52a0621d2fdf69e0,640x360:36d39c572e6026e0,1280x720:bcb024522157359a");
     xc3_vault_config();
     // XC3's control.nacp (SupportedLanguageFlag 0x70DE) has no American English. The player's [system] language is kept (it was overwritten
     // with British English here, so no other language could be chosen); with "auto" the runtime takes the Windows language, a US English
