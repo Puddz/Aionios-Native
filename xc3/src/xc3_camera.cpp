@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// xc3_camera: a fast camera turn that is shown at 30 pictures a second ([xc3] blend_fast_turns).
+// xc3_camera: a fast camera turn that is shown at 30 pictures a second ([xc3] blend_fast_turns), and the near plane of
+// a camera that is zoomed in ([xc3] zoom_near_plane, xc3_zoom_near.h).
 //
 // The game moves its camera 30 times a second and the renderer draws the pictures in between as a blend of the last
 // two positions (0x710146ca60). Before it blends, it asks whether the camera was cut to another place (0x7101467df0):
@@ -26,6 +27,7 @@
 #include "nxrt/config.h"
 #include "nxrt/dispatch.h"
 #include "nxrt/log.h"
+#include "xc3_zoom_near.h"
 
 namespace {
 constexpr const char* kTag = "xc3";
@@ -33,11 +35,13 @@ constexpr uint64_t kBlend = 0x710146ca60ull;         // (older state, out, newer
 constexpr size_t kStateSize = 0x3a0;
 constexpr size_t kPos = 0x20, kUnitRot = 0x120, kRot = 0x130, kFov = 0x1f8;
 constexpr size_t kHasLast = 0x390, kLastTurn = 0x394, kLastMove = 0x398, kMoved = 0x39c, kCutCount = 0x39d;
+constexpr size_t kCot = 0x1fc, kNear = 0x204;        // 1 / tan(half the field of view), near plane in metres
 constexpr float kFromDeg = 5.0f, kToDeg = 25.0f;     // the turns looked at, degrees a step
 constexpr float kTargetMove = 1.0f;                  // the most the circled point may move, metres a step (30 m/s)
 constexpr float kFarthest = 60.0f;                   // the farthest it may be, metres
 
 nxrt::GuestFn g_orig = nullptr;
+bool g_fast_turns = true, g_zoom_near = true;
 
 template <typename T> T rd(uint64_t at) { T v; std::memcpy(&v, reinterpret_cast<const void*>(static_cast<uintptr_t>(at)), sizeof v); return v; }
 template <typename T> void wr(uint64_t at, T v) { std::memcpy(reinterpret_cast<void*>(static_cast<uintptr_t>(at)), &v, sizeof v); }
@@ -86,7 +90,7 @@ Step look(uint64_t older, uint64_t newer) {
     return s;
 }
 
-void blend(Ctx* c) {
+void blend_turns(Ctx* c) {
     const uint64_t older = c->x[0], newer = c->x[2];
     const bool marked = (rd<uint8_t>(newer + kMoved) & 1) || rd<uint8_t>(older + kCutCount) != rd<uint8_t>(newer + kCutCount);
     if (marked || std::fabs(rd<float>(older + kFov) - rd<float>(newer + kFov)) >= 1.0f) { g_orig(c); return; }
@@ -107,16 +111,26 @@ void blend(Ctx* c) {
     wr<float>(newer + kLastTurn, s.turn);
     wr<float>(newer + kLastMove, s.move);
 }
+
+void blend(Ctx* c) {
+    const uint64_t drawn = c->x[1];
+    if (g_fast_turns) blend_turns(c);
+    else g_orig(c);
+    // The camera that is drawn is written anew for every picture, near plane included: the factor never adds up.
+    if (g_zoom_near) wr<float>(drawn + kNear, xc3::zoomed_near_plane(rd<float>(drawn + kNear), rd<float>(drawn + kCot)));
+}
 }  // namespace
 
 void xc3_camera_install(uint64_t main_base) {
-    if (!nxrt::config_get_bool("xc3", "blend_fast_turns", true)) {
-        NXLOG_I(kTag, "camera: fast turns are left to the game ([xc3] blend_fast_turns = false)");
-        return;
-    }
+    g_fast_turns = nxrt::config_get_bool("xc3", "blend_fast_turns", true);
+    g_zoom_near = nxrt::config_get_bool("xc3", "zoom_near_plane", true);
+    if (!g_fast_turns) NXLOG_I(kTag, "camera: fast turns are left to the game ([xc3] blend_fast_turns = false)");
+    if (!g_zoom_near) NXLOG_I(kTag, "camera: the near plane is left to the game ([xc3] zoom_near_plane = false)");
+    if (!g_fast_turns && !g_zoom_near) return;
     const uint64_t at = main_base + (kBlend - 0x7100000000ull);
     g_orig = nxrt::fn_lookup(at);
-    if (!g_orig) { NXLOG_W(kTag, "camera: no lifted function at 0x%llx, fast turns are left to the game", static_cast<unsigned long long>(at)); return; }
+    if (!g_orig) { NXLOG_W(kTag, "camera: no lifted function at 0x%llx, the camera is left to the game", static_cast<unsigned long long>(at)); return; }
     nxrt::fn_register(at, blend);
-    NXLOG_I(kTag, "camera: fast turns are drawn with the pictures in between ([xc3] blend_fast_turns)");
+    if (g_fast_turns) NXLOG_I(kTag, "camera: fast turns are drawn with the pictures in between ([xc3] blend_fast_turns)");
+    if (g_zoom_near) NXLOG_I(kTag, "camera: finer depth for what a zoomed camera sees far away ([xc3] zoom_near_plane)");
 }
