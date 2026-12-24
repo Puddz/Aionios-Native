@@ -3,6 +3,7 @@
 //   NXTEST_GROUP(mymodule)            // first line, no leading space: CMake reads it to create the CTest entry
 //   NXTEST(does_thing) { CHECK_EQ(1 + 1, 2); }
 // Child-process modes (for crash/watchdog self-tests): NXTEST_CHILD(name) { ... } runs on `nxrt_tests --child name`.
+// A case that needs a process in which nothing ran before it, or that would disturb the cases after it: NXTEST_ALONE(name) { ... }.
 #pragma once
 #include <cstdint>
 #include <cstdio>
@@ -24,6 +25,7 @@ std::vector<Case>& cases();
 std::vector<Child>& children();
 void fail(const char* file, int line, const char* expr, const std::string& detail);
 void skip(const char* why);  // mark the running case as skipped (counts as pass, printed as SKIP)
+void run_alone(const char* group, const char* name, void (*fn)());  // starts this program again for that one case and takes over its result
 struct Registrar {
     Registrar(const char* g, const char* n, void (*f)()) { cases().push_back({g, n, f}); }
 };
@@ -52,6 +54,11 @@ std::string to_s(const T& v) {
 #define NXTEST(name)                                                                  \
     static void nxtest_##name();                                                      \
     static ::nxtest::Registrar nxtest_reg_##name(kNxGroup, #name, &nxtest_##name);    \
+    static void nxtest_##name()
+#define NXTEST_ALONE(name)                                                            \
+    static void nxtest_##name();                                                      \
+    static void nxalone_##name() { ::nxtest::run_alone(kNxGroup, #name, &nxtest_##name); } \
+    static ::nxtest::Registrar nxtest_reg_##name(kNxGroup, #name, &nxalone_##name);   \
     static void nxtest_##name()
 #define NXTEST_CHILD(name)                                                            \
     static int nxchild_##name(int argc, char** argv);                                 \

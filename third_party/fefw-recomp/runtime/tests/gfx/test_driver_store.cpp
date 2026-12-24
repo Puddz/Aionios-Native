@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // [gfx] driver_store (use_own_driver_store in src/gfx/vk_device.cpp): the folder in which NVIDIA's driver keeps the shaders it compiled for this
 // process. The driver reads the setting when it is loaded, and a window for Vulkan loads it before there is a device; a game set it with the
-// device, and its driver went on using the folder of all programs. The first case opens a window (hidden) and looks where the driver writes. It
-// needs a process without the driver, so it is skipped when groups before it have loaded that.
+// device, and its driver went on using the folder of all programs. The first case opens a window (hidden) and looks where the driver writes, in
+// a process of its own: the driver may not be loaded before.
 #include <windows.h>
 #include <winioctl.h>
 
@@ -63,8 +63,8 @@ struct Store {
 
 }  // namespace
 
-NXTEST(a_window_sets_it_before_the_driver_is_loaded) {
-    if (GetModuleHandleW(L"nvoglv64.dll")) { nxtest::skip("the graphics driver is loaded already: run this group alone"); return; }
+NXTEST_ALONE(a_window_sets_it_before_the_driver_is_loaded) {
+    REQUIRE(!GetModuleHandleW(L"nvoglv64.dll"));
     Store store("window");
     REQUIRE(nxrt::platform::init());
     nxrt::platform::WindowDesc d;

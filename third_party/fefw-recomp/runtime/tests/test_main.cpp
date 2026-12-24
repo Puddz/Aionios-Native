@@ -2,6 +2,8 @@
 #include "test_framework.h"
 #include "project_root.h"
 
+#include <windows.h>
+
 #include <cstdlib>
 #include <cstring>
 #include <set>
@@ -19,6 +21,8 @@ std::vector<Child>& children() {
     static std::vector<Child> v;
     return v;
 }
+static constexpr const char* kAlone = "NXTEST_ALONE";   // set in the process that run_alone starts
+static constexpr int kSkippedAlone = 77;
 static thread_local int t_failures = 0;
 static thread_local bool t_skipped = false;
 void fail(const char* file, int line, const char* expr, const std::string& detail) {
@@ -29,6 +33,17 @@ void fail(const char* file, int line, const char* expr, const std::string& detai
 void skip(const char* why) {
     std::printf("    SKIP: %s\n", why);
     t_skipped = true;
+}
+void run_alone(const char* group, const char* name, void (*fn)()) {
+    if (std::getenv(kAlone)) { fn(); return; }
+    char exe[MAX_PATH] = {};
+    GetModuleFileNameA(nullptr, exe, MAX_PATH);
+    const std::string full = std::string(group) + "." + name;
+    _putenv_s(kAlone, "1");
+    const int rc = std::system((std::string("\"\"") + exe + "\" " + full + "\"").c_str());   // cmd /c strips the outer pair of quotes
+    _putenv_s(kAlone, "");
+    if (rc == kSkippedAlone) t_skipped = true;
+    else if (rc != 0) fail(__FILE__, __LINE__, full.c_str(), "in a process of its own returned " + std::to_string(rc));
 }
 }  // namespace nxtest
 
@@ -55,6 +70,7 @@ int main(int argc, char** argv) {
     }
     const char* want = argc >= 2 ? argv[1] : "--all";
     bool all = !std::strcmp(want, "--all");
+    const bool alone = std::getenv(kAlone) != nullptr;   // the first process prints the case's result
     int passed = 0, failed = 0, skipped = 0, ran = 0;
     for (auto& c : cases()) {
         std::string full = std::string(c.group) + "." + c.name;
@@ -62,8 +78,9 @@ int main(int argc, char** argv) {
         ran++;
         t_failures = 0;
         t_skipped = false;
-        std::printf("[ RUN  ] %s\n", full.c_str());
+        if (!alone) std::printf("[ RUN  ] %s\n", full.c_str());
         c.fn();
+        if (alone) return t_failures ? 1 : t_skipped ? kSkippedAlone : 0;
         if (t_failures) {
             failed++;
             std::printf("[ FAIL ] %s (%d check(s) failed)\n", full.c_str(), t_failures);

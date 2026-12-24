@@ -861,3 +861,6 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   (runtime/src/gfx/platform.cpp) or with the device. By default the driver has one folder for all programs and deletes whole programs from it
   above 1 GiB. nvn_gpl.cpp prepares the shaders once more for the new folder (`prepare_scheme`, NVIDIA only). New test
   runtime/tests/gfx/test_driver_store.cpp. In platform.cpp a NUL character in a literal is written as an escape. Regenerated runtime/docs/CONFIG.md.
+- 2026-12-24: a test case can run in a process of its own: NXTEST_ALONE (runtime/tests/test_framework.h, test_main.cpp). The first case of
+  test_driver_store.cpp starts the graphics back end, and in the whole suite it did so before the group gfx_nvn, which then met the real functions
+  where it expects the stubs, and crashed. That case and the three of test_nvn_prewarm_later.cpp (skipped in the whole suite before) use it.

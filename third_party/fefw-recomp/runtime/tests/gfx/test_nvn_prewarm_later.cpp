@@ -166,8 +166,8 @@ void print(const char* what, const gpu::PrewarmStats& s) {
 
 // The first run records the pipeline. The second builds it at its start and does not keep it, has it back when the game sets its shaders, and
 // notes that the driver has it. The third builds nothing at its start.
-NXTEST(built_once_kept_when_the_game_needs_it) {
-    if (!cache().ready) { nxtest::skip("another shader cache is open in this process"); return; }
+NXTEST_ALONE(built_once_kept_when_the_game_needs_it) {
+    REQUIRE(cache().ready);
     const fs::path dir = cache().root / "a";
     Settings cfg(dir);
     cache().prepared_as("one");
@@ -202,8 +202,8 @@ NXTEST(built_once_kept_when_the_game_needs_it) {
 
 // Another build of the game (or another card, driver or setting that changes shaders) was prepared since: the list is not believed. Without a
 // whole preparation nothing is noted either.
-NXTEST(another_preparation_builds_all_again) {
-    if (!cache().ready) { nxtest::skip("another shader cache is open in this process"); return; }
+NXTEST_ALONE(another_preparation_builds_all_again) {
+    REQUIRE(cache().ready);
     const fs::path dir = cache().root / "b";
     Settings cfg(dir);
     cache().prepared_as("one");
@@ -220,8 +220,8 @@ NXTEST(another_preparation_builds_all_again) {
 }
 
 // [nvn] prewarm_keep_all: built at every start and kept.
-NXTEST(keep_all_is_the_old_way) {
-    if (!cache().ready) { nxtest::skip("another shader cache is open in this process"); return; }
+NXTEST_ALONE(keep_all_is_the_old_way) {
+    REQUIRE(cache().ready);
     Settings cfg(cache().root / "c");
     cache().prepared_as("one");
     REQUIRE(run(true).drawn);
