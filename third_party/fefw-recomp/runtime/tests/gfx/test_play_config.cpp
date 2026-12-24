@@ -1681,6 +1681,17 @@ NXTEST(pad_stick_keys_round_trip) {
     CHECK_EQ(format_settings(r), text);
 }
 
+// A launcher writes a few keys before the game's first start. They are the player's choice, also where one is the same as an old factory
+// value; a file the game wrote at such a revision still moves on.
+NXTEST(file_made_by_a_launcher_keeps_its_choices) {
+    Settings s;
+    std::string err;
+    REQUIRE_MSG(parse_settings("[display]\nvsync = 0\n[pad]\nlabel_abxy = 1\n", &s, &err), err);
+    CHECK(!s.migrated && !s.display.vsync && s.pad.label_abxy);
+    REQUIRE_MSG(parse_settings("[meta]\ndefaults_rev = 1\n[pad]\nlabel_abxy = 1\n", &s, &err), err);
+    CHECK(s.migrated && !s.pad.label_abxy);
+}
+
 NXTEST(pad_stick_keys_written_in_order) {
     const std::string text = format_settings(default_settings());
     const size_t pad_at = text.find("\n[pad]\n");

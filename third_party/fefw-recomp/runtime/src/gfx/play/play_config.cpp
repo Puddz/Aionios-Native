@@ -866,12 +866,14 @@ bool parse_onto(const std::string& text, Settings* s, std::string* err, std::vec
         }
     } else if (with_default_bindings) {
         // The factory bindings were applied, so the result is at the current revision; a file without [bindings.*] still takes
-        // the value changes above, or a default that moved would never reach the installs that need it most.
+        // the value changes above, or a default that moved would never reach the installs that need it most. Not one without
+        // [meta]: the game never wrote it. A launcher made it before the first start, and what it holds the player chose there.
         const int file_rev = s->defaults_rev;
         if (file_rev < defaults_rev()) {
             std::string added;
-            apply_changes(kRuntimeChanges, static_cast<unsigned>(sizeof kRuntimeChanges / sizeof kRuntimeChanges[0]), s, file_rev,
-                          &added);
+            if (file_rev > 0)
+                apply_changes(kRuntimeChanges, static_cast<unsigned>(sizeof kRuntimeChanges / sizeof kRuntimeChanges[0]), s, file_rev,
+                              &added);
             s->defaults_rev = defaults_rev();
             if (!added.empty()) {
                 s->migrated = true;
