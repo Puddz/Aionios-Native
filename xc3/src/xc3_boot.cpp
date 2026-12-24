@@ -1281,6 +1281,9 @@ int main(int argc, char **argv) {
         if (!nxrt::config_has("nvn", "mirror_gfx_storage_writeback")) nxrt::config_set("nvn", "mirror_gfx_storage_writeback", "0");
     }
 
+    // [gfx] driver_store: NVIDIA's driver keeps what it compiled in a folder of the game's own, where other programs cannot push it out (vk_device.cpp).
+    if (!nxrt::config_has("gfx", "driver_store")) nxrt::config_set("gfx", "driver_store", "cache/driver");
+
     // The three settings that change the code of shaders come before the shader preparation, which compiles that code (--prepare-shaders below, and
     // the check at each start). Up to v0.1.104 they were set after it: it prepared about 2,600 shaders in a form the game does not use.
     // [nvn] fragcoord_pixel_centre: the ambient occlusion shader (quarter size, c43c0661) and the pass that filters its result over time

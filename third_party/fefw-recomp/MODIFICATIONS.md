@@ -856,3 +856,8 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   has it. `prepared_for` in nvn_gpl.cpp, new counters in nvn_pipeline.h, new key `[nvn] prewarm_keep_all` (the old way). In nvn_pipeline.cpp a
   pipeline that came out of the cache no longer counts as new, so the whole cache file is not written again at every start. New test
   runtime/tests/gfx/test_nvn_prewarm_later.cpp, test_nvn_prewarm.cpp follows. Regenerated runtime/docs/CONFIG.md.
+- 2026-12-24: NVIDIA's driver can keep the compiled shaders of a game in a folder of its own: new key `[gfx] driver_store`,
+  `use_own_driver_store` in runtime/src/gfx/vk_device.cpp and runtime/include/nxrt/gfx.h, called before a window is created
+  (runtime/src/gfx/platform.cpp) or with the device. By default the driver has one folder for all programs and deletes whole programs from it
+  above 1 GiB. nvn_gpl.cpp prepares the shaders once more for the new folder (`prepare_scheme`, NVIDIA only). New test
+  runtime/tests/gfx/test_driver_store.cpp. In platform.cpp a NUL character in a literal is written as an escape. Regenerated runtime/docs/CONFIG.md.

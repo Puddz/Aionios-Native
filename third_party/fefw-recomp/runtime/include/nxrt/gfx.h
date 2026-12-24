@@ -11,6 +11,7 @@
 #include <volk.h>
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -60,6 +61,11 @@ struct GpuInfo {
 };
 
 // ---- device -----------------------------------------------------------------------------------------------------------
+// [gfx] driver_store: gives NVIDIA's driver a folder of this process's own for the shaders it compiled (vk_device.cpp). The driver reads the
+// setting when it is loaded, which is when a window is created (SDL asks the Vulkan loader for its extensions), else with the device: both call it.
+void use_own_driver_store();
+uint64_t driver_store_files(const std::filesystem::path& dir, std::vector<std::filesystem::path>* files = nullptr);   // the driver's files in such a folder: their size
+
 struct DeviceDesc {
     std::string app_name = "nxrt";
     // Unset values are read from the configuration (see the top of this file).

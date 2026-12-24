@@ -9,7 +9,9 @@
 #include <cmath>
 #include <cstdio>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -477,6 +479,70 @@ int vk_guard_discount_heap(const VkPhysicalDeviceMemoryProperties& mp, VkPhysica
 uint64_t vk_guard_gpu_bytes() { return gpu_bytes_for_guard(); }
 
 // ---- creation ---------------------------------------------------------------------------------------------------------
+// The files of NVIDIA's driver in a store folder and their size: GLCache/<card>/<driver version>/<program>.bin and .toc, all names in hexadecimal.
+// Anything else in there is somebody else's: neither counted nor deleted.
+uint64_t driver_store_files(const std::filesystem::path& dir, std::vector<std::filesystem::path>* files) {
+    namespace fs = std::filesystem;
+    auto hex = [](const fs::path& p) {
+        const std::wstring n = p.wstring();
+        return n.size() >= 16 && n.find_first_not_of(L"0123456789abcdefABCDEF") == std::wstring::npos;
+    };
+    auto folders = [&hex](const fs::path& in) {
+        std::vector<fs::path> out;
+        std::error_code ec, e2;
+        for (fs::directory_iterator it(in, ec), end; !ec && it != end; it.increment(ec))
+            if (it->is_directory(e2) && hex(it->path().filename())) out.push_back(it->path());
+        return out;
+    };
+    uint64_t bytes = 0;
+    for (const fs::path& card : folders(dir / "GLCache"))
+        for (const fs::path& driver : folders(card)) {
+            std::error_code ec;
+            for (fs::directory_iterator it(driver, ec), end; !ec && it != end; it.increment(ec)) {
+                const fs::path& p = it->path();
+                std::error_code e2;
+                if (!hex(p.stem()) || (p.extension() != ".bin" && p.extension() != ".toc") || !it->is_regular_file(e2)) continue;
+                const uintmax_t n = it->file_size(e2);
+                if (e2) continue;
+                bytes += n;
+                if (files) files->push_back(p);
+            }
+        }
+    return bytes;
+}
+
+// NVIDIA's driver keeps every pipeline it compiled on disk. Unless told otherwise all OpenGL and Vulkan programs of the PC share one folder for
+// that (%LOCALAPPDATA%\NVIDIA\GLCache), one file per program, and when it holds more than 1 GiB the next program to start deletes the files of the
+// others, oldest first and each one whole (acted out on 2026-12-24 with driver 610.88). A game of 28,000 shaders fills half of that by itself and
+// lost all of it to whatever was played in between: black or missing objects for minutes, and the whole shader preparation again. [gfx] driver_store
+// names a folder of this process's own. The driver reads the variable when it is loaded, so this comes before the Vulkan loader; other drivers
+// do not know it. A driver update starts a new folder in there and a changed shader a new entry, and nobody else cleans up: from 2 GiB on all of
+// it is dropped, and the preparation makes it again. A second call finds the variable set and does nothing.
+void use_own_driver_store() {
+#ifdef _WIN32
+    constexpr const wchar_t* kVariable = L"__GL_SHADER_DISK_CACHE_PATH";
+    constexpr uint64_t kMost = 2ull << 30;
+    namespace fs = std::filesystem;
+    const std::string want = config_get_str("gfx", "driver_store", "");
+    size_t set_already = 0;
+    if (want.empty() || (_wgetenv_s(&set_already, nullptr, 0, kVariable) == 0 && set_already != 0)) return;
+    std::error_code ec;
+    const fs::path dir = fs::absolute(fs::path(want), ec);
+    if (ec) return;
+    std::vector<fs::path> files;
+    uint64_t bytes = driver_store_files(dir, &files);
+    if (bytes > kMost) {
+        NXLOG_I(kTag, "the graphics driver's shader store holds %llu MB, much of it from older versions: it starts empty", static_cast<unsigned long long>(bytes >> 20));
+        for (const fs::path& p : files) fs::remove(p, ec);
+        bytes = 0;
+    }
+    ec.clear();
+    fs::create_directories(dir, ec);
+    if (ec || _wputenv_s(kVariable, dir.wstring().c_str()) != 0) return;         // any letters: tried with Japanese ones
+    NXLOG_I(kTag, "shader store for the graphics driver: %s (%llu MB)", want.c_str(), static_cast<unsigned long long>(bytes >> 20));
+#endif
+}
+
 std::unique_ptr<Device> Device::create(const DeviceDesc& desc, std::string* error) {
     std::unique_ptr<Device> d(new Device());
     d->impl_ = new Impl();
@@ -503,6 +569,7 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     const bool headless = desc.headless >= 0 ? desc.headless != 0 : config_get_bool("gfx", "headless", false);
     std::string gpu_want = !desc.gpu.empty() ? desc.gpu : config_get_str("gfx", "gpu", "");
 
+    use_own_driver_store();
     // DLSS / DLAA: Streamline must see the instance, device and swapchain calls, so the loader functions come from sl.interposer.dll
     const PFN_vkGetInstanceProcAddr sl_gipa = extras::streamline_preinit();
     if (sl_gipa) volkInitializeCustom(sl_gipa);

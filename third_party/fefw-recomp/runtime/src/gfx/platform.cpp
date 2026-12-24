@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "nxrt/config.h"
+#include "nxrt/gfx.h"
 #include "nxrt/hd_rumble.h"
 #include "nxrt/input.h"
 #include "nxrt/log.h"
@@ -377,6 +378,7 @@ bool create_window(const WindowDesc& desc) {
     if (desc.resizable) flags |= SDL_WINDOW_RESIZABLE;
     if (desc.hidden || config_get_bool("gfx", "hidden", false)) flags |= SDL_WINDOW_HIDDEN;
 
+    gfx::use_own_driver_store();                             // a window for Vulkan loads the graphics driver, which reads it then
     g_window = SDL_CreateWindow(desc.title ? desc.title : "nxrt", desc.width, desc.height, flags);
     if (!g_window) {
         NXLOG_E(kTag, "SDL_CreateWindow failed: %s", SDL_GetError());
@@ -504,7 +506,7 @@ int display_count() { return static_cast<int>(display_ids().size()); }
 
 bool display_name(int number, char* out, int cap) {
     if (!out || cap <= 0) return false;
-    out[0] = ' ';
+    out[0] = '\0';
     const std::vector<SDL_DisplayID> ids = display_ids();
     if (number < 1 || number > static_cast<int>(ids.size())) return false;
     const SDL_DisplayID id = ids[static_cast<size_t>(number - 1)];

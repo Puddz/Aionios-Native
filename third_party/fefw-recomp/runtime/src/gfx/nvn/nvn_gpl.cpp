@@ -1098,15 +1098,18 @@ std::string hex16(uint64_t h) {
 //   code     a hash over the final code of a sample of the shaders: a release that changes shaders on their way to the driver changes it
 //   build    the build the code was last compared with, so it is compared once per release and not at every start
 //   redone   1: the last run was made because the driver had lost its shaders (see driver_has_shaders)
-constexpr int kPrepareScheme = 3;             // 3: up to 2 the title's shader options were not set yet, so thousands of parts were not the game's
 struct PrepareState { std::string key, options, code, build; bool complete = false, redone = false; };
+
+// The version of the part scheme. 3: up to 2 the title's shader options were not set yet, so thousands of parts were not the game's. 4, NVIDIA
+// only: its driver's store is in the game's own folder ([gfx] driver_store) and starts empty there.
+int prepare_scheme() { return device().properties().vendorID == 0x10DE ? 4 : 3; }
 
 std::string prepare_key(uint64_t programs) {
     const VkPhysicalDeviceProperties& p = device().properties();
     char uuid[40];
     for (int i = 0; i < 16; ++i) std::snprintf(uuid + 2 * i, 3, "%02x", p.pipelineCacheUUID[i]);
     char b[512];
-    std::snprintf(b, sizeof b, "scheme=%d programs=%llu gpu=%s driver=%u api=%u cache=%s salt=%s", kPrepareScheme, static_cast<unsigned long long>(programs),
+    std::snprintf(b, sizeof b, "scheme=%d programs=%llu gpu=%s driver=%u api=%u cache=%s salt=%s", prepare_scheme(), static_cast<unsigned long long>(programs),
                   p.deviceName, p.driverVersion, p.apiVersion, uuid, config_get_str("nvn", "spirv_salt", "").c_str());
     return b;
 }

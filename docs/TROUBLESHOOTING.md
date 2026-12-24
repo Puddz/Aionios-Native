@@ -103,7 +103,10 @@ quality gives it back.
 
 **Black or missing objects for the first minute, then slow frames, then normal.** The graphics driver had lost the shaders
 prepared for it, or an update changed them. Since v0.1.105 the setup and each start in a window notice both and prepare them
-again; the log line `shader preparation:` says why. `Aionios.exe --prepare` does the same check by hand.
+again; the log line `shader preparation:` says why. `Aionios.exe --prepare` does the same check by hand. NVIDIA's driver keeps the
+shaders of all programs in one folder and, once that holds more than 1 GB, throws out whole programs when the next one starts, so
+another game could cost this one all of its shaders. Since v0.1.108 this game's are in a folder of their own,
+`recompdata\cache\driver` (0.3 to 2 GB). It can be deleted: the game then prepares them again.
 
 **Freezes of up to a second when a place or menu shows for the first time.** The driver builds many shader combinations at once. Since
 v0.1.106 a release brings a list of the combinations the project has met, and the game builds them in the background from the start (the setup
