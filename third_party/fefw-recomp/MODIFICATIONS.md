@@ -913,3 +913,9 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   kept for the render thread and `solo_core`, starting from a hardware thread no console core uses (runtime/src/kernel/host_place.cpp; `solo_core_of` in
   sched.cpp and kernel_internal.h). The command buffer is complete before Streamline's tags get it (runtime/src/gfx/extras/framegen.cpp,
   temporal_dlss.cpp). New build profile (xc3/release/pgo). Regenerated runtime/docs/CONFIG.md.
+- 2026-12-24: the game's 1080p-to-4K stretch of the finished picture (compute shader 0794aaf8 and its variants) is no longer compiled on the render
+  thread. At a 3840x2160 output it ran until the first upscaled frame, and NVIDIA's compiler needs 38 s for it the first time: the game froze for that
+  long while loading the title screen. With a chosen render quality the copy that already replaced it later is used from the start; with the console's
+  own sizes, where the shader runs all the time, a worker builds it and the copy stands in until then (`compute_pipeline_later` in
+  runtime/src/gfx/nvn/nvn_pipeline.cpp and .h, `try_bypass_upscaled_output_compute` in nvn_replay.cpp). The log names a compute pipeline that held the
+  render thread for over 100 ms.

@@ -18,6 +18,15 @@
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 #include "nxrt/config.h"
 #include "nxrt/ftrace.h"
@@ -1448,37 +1457,103 @@ VkPipeline graphics_pipeline(const GraphicsKey& key, const ProgLayout& layout) {
     return pipe;
 }
 
+// One compute pipeline built on a worker (compute_pipeline_later). Render thread, but for `result` and `pipe`, which are the worker's until `done`.
+struct LaterCompute {
+    const ShaderInfo* cs = nullptr;      // set: one is under way or not taken yet
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    std::thread thread;
+    std::atomic<bool> done{false};
+    VkResult result = VK_SUCCESS;
+    VkPipeline pipe = VK_NULL_HANDLE;
+};
+static LaterCompute g_later;
+
+struct ComputeInfo {
+    VkPipelineShaderStageRequiredSubgroupSizeCreateInfo subgroup{};
+    VkComputePipelineCreateInfo info = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, ubo_robustness()};
+    ComputeInfo(VkShaderModule m, VkPipelineLayout layout) {
+        info.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, ubo_robustness()};
+        info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        info.stage.module = m;
+        info.stage.pName = "main";
+        configure_guest_subgroup(info.stage, subgroup);
+        info.layout = layout;
+    }
+    ComputeInfo(const ComputeInfo&) = delete;      // info points into this object
+};
+
+static void put_compute(const ShaderInfo* cs, VkPipelineLayout layout, VkResult r, VkPipeline pipe) {
+    if (r != VK_SUCCESS) {
+        NXLOG_E(kTag, "compute pipeline failed for %s", cs->hash.c_str());
+        pipe = VK_NULL_HANDLE;
+    } else if (pipe) {
+        counters().pipelines_created.fetch_add(1);
+        ++g_pipeline_count;
+        g_pipes_created.add(1);
+        g_cache_dirty.store(true, std::memory_order_relaxed);
+        g_new_since_save.fetch_add(1, std::memory_order_relaxed);
+    }
+    g_compute[std::make_pair(cs, layout)] = pipe;      // the callers looked the key up and missed
+    g_compute_keys.add(1);
+}
+
+// Puts the worker's pipeline with the others once it is built; wait: also when that means waiting for it.
+static void take_later(bool wait) {
+    if (!g_later.cs || (!wait && !g_later.done.load(std::memory_order_acquire))) return;
+    g_later.thread.join();
+    put_compute(g_later.cs, g_later.layout, g_later.result, g_later.pipe);
+    g_later.cs = nullptr;
+    g_later.pipe = VK_NULL_HANDLE;
+}
+
 VkPipeline compute_pipeline(const ShaderInfo* cs, const ProgLayout& layout) {
     ensure_cache();
     const auto k = std::make_pair(cs, layout.layout);
     auto it = g_compute.find(k);
     if (it != g_compute.end()) return it->second;
+    if (g_later.cs == cs && g_later.layout == layout.layout) {      // being built on the worker: wait for that one
+        take_later(true);
+        it = g_compute.find(k);
+        if (it != g_compute.end()) return it->second;
+    }
     VkShaderModule m = shader_module(cs);
     VkPipeline pipe = VK_NULL_HANDLE;
+    VkResult r = VK_SUCCESS;
     if (m) {
-        VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, ubo_robustness()};
-        ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, ubo_robustness()};
-        ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
-        ci.stage.module = m;
-        ci.stage.pName = "main";
-        VkPipelineShaderStageRequiredSubgroupSizeCreateInfo subgroup_size{};
-        configure_guest_subgroup(ci.stage, subgroup_size);
-        ci.layout = layout.layout;
-        const VkResult cr = create_compute_pipeline_tracked(vkdev(), g_cache, &ci, &pipe);
-        if (cr != VK_SUCCESS) {
-            NXLOG_E(kTag, "compute pipeline failed for %s", cs->hash.c_str());
-            pipe = VK_NULL_HANDLE;
-        } else {
-            counters().pipelines_created.fetch_add(1);
-            ++g_pipeline_count;
-            g_pipes_created.add(1);
-            g_cache_dirty.store(true, std::memory_order_relaxed);
-    g_new_since_save.fetch_add(1, std::memory_order_relaxed);
-        }
+        const auto t0 = std::chrono::steady_clock::now();
+        ComputeInfo ci(m, layout.layout);
+        r = create_compute_pipeline_tracked(vkdev(), g_cache, &ci.info, &pipe);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        if (ms > 100) NXLOG_W(kTag, "compute pipeline %s: the driver took %.0f ms for it, on the render thread", cs->hash.c_str(), ms);
     }
-    g_compute[k] = pipe;                         // new key: the lookup above missed
-    g_compute_keys.add(1);
-    return pipe;
+    put_compute(cs, layout.layout, r, pipe);
+    return r == VK_SUCCESS ? pipe : VK_NULL_HANDLE;
+}
+
+bool compute_pipeline_later(const ShaderInfo* cs, const ProgLayout& layout) {
+    if (g_compute.count(std::make_pair(cs, layout.layout))) return true;
+    if (g_later.cs) {
+        take_later(false);
+        return g_compute.count(std::make_pair(cs, layout.layout)) != 0;
+    }
+    VkShaderModule m = shader_module(cs);
+    if (!m) return true;                                            // compute_pipeline says what is wrong
+    g_later.cs = cs;
+    g_later.layout = layout.layout;
+    g_later.done.store(false, std::memory_order_relaxed);
+    g_later.thread = std::thread([m, l = layout.layout, hash = cs->hash, dev = vkdev()] {
+#ifdef _WIN32
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#endif
+        const auto t0 = std::chrono::steady_clock::now();
+        ComputeInfo ci(m, l);
+        // Not through the cache file's object: its lock would be held for as long as the driver takes. The driver keeps the result by itself.
+        g_later.result = vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &ci.info, nullptr, &g_later.pipe);
+        NXLOG_I(kTag, "compute pipeline %s: built beside the game in %.0f ms", hash.c_str(),
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        g_later.done.store(true, std::memory_order_release);
+    });
+    return false;
 }
 
 VkBuffer constant_data_buffer(const ShaderInfo* s, VkDeviceSize* range) {
@@ -2175,6 +2250,7 @@ void pipeline_hot_shader_changed(const ShaderInfo* s) {
         if (bucket.empty()) it = g_gfx.erase(it);
         else ++it;
     }
+    if (g_later.cs) take_later(true);          // its module was just dropped
     for (auto it = g_compute.begin(); it != g_compute.end();) {
         if (it->first.first != s) {
             ++it;
@@ -2213,6 +2289,7 @@ void pipeline_shutdown() {
     g_gfx.clear();
     g_gfx_keys.sub(g_gfx_keys.get());
     gpl_shutdown();                              // the parts the pipelines were linked from
+    if (g_later.cs) take_later(true);
     for (auto& [k, p] : g_compute)
         if (p) vkDestroyPipeline(d, p, nullptr);
     g_compute.clear();

@@ -7240,13 +7240,18 @@ bool try_bypass_upscaled_output_compute(const ShaderInfo& cs, const ProgLayout& 
     const VkExtent3D se = tex_image_extent(src, 0);
     const float dst_want_est = (q_out_h > 0) ? (static_cast<float>(q_out_h) / static_cast<float>(dst->b.height))
                                              : (out_sc > 1.0f ? std::max(1.0f, std::min(out_sc, std::round(out_sc * 1080.0f) / static_cast<float>(dst->b.height))) : 1.0f);
-    if (src_sc == 1.0f && std::fabs(dst_want_est - 1.0f) < 0.01f) return false;
+    // At a 3840x2160 output `dst` is not scaled. With the console's own sizes (render quality "console") the shader is then the right thing and
+    // runs every frame, but NVIDIA's compiler needs 38 s for it on a Ryzen 7 7800X3D the first time a player's driver meets it: a worker
+    // builds it, and the copy stands in until then. With any other render quality the source is made at 3840x2160 by the first upscaled frame,
+    // and up to there it holds a black picture with "Loading..." in it: the copy does for that, and the shader is never built.
+    const bool console_sizes = out_sc == 1.0f;
+    if (src_sc == 1.0f && std::fabs(dst_want_est - 1.0f) < 0.01f && console_sizes && compute_pipeline_later(&cs, pl)) return false;
     const uint32_t est_w = static_cast<uint32_t>(std::lround(static_cast<double>(dst->b.width) * dst_want_est));
     // A source that is not at the output size yet (XC3 at a 1440p output: the first dispatches come before the 1920x1080 source is made
     // at 2560x1440) is still copied when the output is drawn smaller than 3840x2160: the shader would bind `dst` as a storage image,
     // which puts it at 1x for good, and a later pass that draws into `dst` and a scaled target together then covers 2/3 of `dst`.
     const bool dst_scaled = std::fabs(dst_want_est - 1.0f) >= 0.01f;
-    if (se.width == 0 || se.height == 0 || (se.width != est_w && src_sc < 1.99f && !dst_scaled)) return false;
+    if (se.width == 0 || se.height == 0 || (se.width != est_w && src_sc != 1.0f && src_sc < 1.99f && !dst_scaled && console_sizes)) return false;
     out_texture_read(src);
     end_pass(true);
     tex_ensure_current(src, *F);
