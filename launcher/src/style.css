@@ -85,10 +85,11 @@ pre {
   white-space: pre-wrap; word-break: break-all;
 }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 14px; }
-label { display: grid; gap: 4px; color: var(--dim); font-size: 13px; }
+/* minmax(0, ...): a box never gets wider than its column, whatever it holds (a long audio device, monitor or file name) */
+label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; color: var(--dim); font-size: 13px; }
 select {
   font: inherit; padding: 7px 8px; border-radius: 8px; border: 1px solid var(--border);
-  background: rgba(8, 14, 26, 0.8); color: var(--text);
+  background: rgba(8, 14, 26, 0.8); color: var(--text); text-overflow: ellipsis;
 }
 select:disabled { opacity: 0.5; }
 footer { color: var(--faint); font-size: 12px; padding: 4px 28px 22px; max-width: 1000px; line-height: 1.5; }
