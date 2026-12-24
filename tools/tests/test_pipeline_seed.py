@@ -41,13 +41,18 @@ class PipelineSeedTests(unittest.TestCase):
     def test_state_size(self):
         self.assertEqual(ps.STATE.size, ps.STATE_BYTES)
 
-    def test_build_keeps_what_the_archives_hold(self):
+    def test_build_keeps_what_has_a_translation(self):
         good, second = rec(1, 2), rec(3)
-        bad = [rec(9), rec(1, 4), rec(0, 2), rec(1, 2, b269=1), rec(1, b32=9), rec(1, b272=1), rec(1, b279=1)]
+        bad = [rec(9), rec(1, 9), rec(0, 2), rec(1, 2, b269=1), rec(1, b32=9), rec(1, b272=1), rec(1, b279=1)]
         ps.build([self.key_file([good, *bad, good, second], tail=b"cut off")], self.shaders, self.seed, False)
         self.assertEqual(ps.read_seed(self.seed), [good, second])
         ps.build([self.key_file([rec(2), second])], self.shaders, self.seed, False)
         self.assertEqual(ps.read_seed(self.seed), [good, second, rec(2)])
+
+    def test_a_shader_dumped_once_counts_like_any_other(self):
+        self.assertTrue((self.shaders / "missing" / ("code_%016x.bin" % 4)).is_file())
+        ps.build([self.key_file([rec(1, 4)])], self.shaders, self.seed, False)
+        self.assertEqual(ps.read_seed(self.seed), [rec(1, 4)])
 
     def test_added_after_the_players_own(self):
         ps.write_seed([rec(1), rec(2), rec(9)], self.seed)

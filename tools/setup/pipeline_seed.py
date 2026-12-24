@@ -10,8 +10,9 @@ does nothing without the player's own game files, which the setup translates the
     python tools/setup/pipeline_seed.py build <pipeline_keys.bin> [...] --shaders <data>/cache/shaders
     python tools/setup/pipeline_seed.py info
 
-A bug report's zip can be given in place of a key file. build adds what the seed does not have yet (--fresh: starts over). It keeps a record only when every shader in it is in
-the game's own archives and every field is in range, so a damaged list adds nothing. The setup calls add_to_keys().
+A bug report's zip can be given in place of a key file. build adds what the seed does not have yet (--fresh: starts
+over). It keeps a record only when the install given has a translation of every shader in it and every field is in
+range, so a damaged list adds nothing. The setup calls add_to_keys().
 """
 import argparse
 import os
@@ -125,17 +126,15 @@ def key_data(name):
         return z.read(REPORT_NAME)
 
 
-def archive_shaders(shaders):
-    """The shaders the setup translates from the game's archives: the cache, less those the game made while running."""
-    spirv, missing = Path(shaders) / "spirv", Path(shaders) / "missing"
-    have = {int(f.name[:-4], 16) for f in os.scandir(spirv) if f.name.endswith(".spv")}
-    if missing.is_dir():
-        have -= {int(f.name[5:-4], 16) for f in os.scandir(missing) if f.name.startswith("code_")}
-    return have
+def translated_shaders(shaders):
+    """Every shader this install has a translation of. The dumps in its folder "missing" do not count against one: a
+    shader dumped before the setup could read it (it learned to on 2026-12-16) is in the game's archives like any other.
+    The few that the game really makes while it runs do no harm, add_to_keys() leaves them out where they are unknown."""
+    return {int(f.name[:-4], 16) for f in os.scandir(Path(shaders) / "spirv") if f.name.endswith(".spv")}
 
 
 def build(files, shaders, out, fresh):
-    known = archive_shaders(shaders)
+    known = translated_shaders(shaders)
     recs = [] if fresh or not Path(out).is_file() else read_seed(out)
     seen = set(recs)
     for name in files:
@@ -143,7 +142,7 @@ def build(files, shaders, out, fresh):
         for r in records(key_data(name)):
             if r in seen:
                 continue
-            why = fault(r) or (None if all(h in known for h in hashes(r)) else "a shader that is not in the game's archives")
+            why = fault(r) or (None if all(h in known for h in hashes(r)) else "a shader without a translation")
             if why:
                 left[why] = left.get(why, 0) + 1
                 continue
