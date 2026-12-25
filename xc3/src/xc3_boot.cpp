@@ -1330,6 +1330,9 @@ int main(int argc, char **argv) {
     // [nvn] smooth_menu_blur: the blurred picture behind some screens (Heroes' Vault: "Choose an upgrade", the results) showed fine stripes. Its
     // first pass shrinks the picture to 256 x 256 and looks at half of it only.
     if (!nxrt::config_has("nvn", "smooth_menu_blur")) nxrt::config_set("nvn", "smooth_menu_blur", "true");
+    // [nvn] exact_depth: far rocks that lie within a metre or two of each other changed places from frame to frame (GitHub issue #32), as the
+    // distance of every corner is rounded anew when the camera moves. The planes are those of the game's cameras: 10 cm to 40 or 80 km.
+    if (!nxrt::config_has("nvn", "exact_depth")) nxrt::config_set("nvn", "exact_depth", "0.1:40000 0.1:80000");
 
     // Load play settings BEFORE creating the window, Vulkan device/renderer and NVN back end (nxrt/play.h start-up order),
     // so controls.ini's HDR, low latency, keep_aspect, ASTC quality and windowed size all take effect at boot.

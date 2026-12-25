@@ -13,6 +13,7 @@
 #include "nvn_spirv_blur_history.h"
 #include "nvn_spirv_menu_blur.h"
 #include "nvn_spirv_dither.h"
+#include "nvn_spirv_exact_depth.h"
 #include "nvn_spirv_nan.h"
 
 #include <windows.h>
@@ -889,6 +890,17 @@ bool move_pool_arrays(std::vector<uint32_t>& w, ShaderReflection& refl, std::str
     if (history > 1.0f && refl.stage == ShaderStage::Fragment) nxrt::nvn::blur_history(w, history);
     static const bool menu_blur = nxrt::config_get_bool("nvn", "smooth_menu_blur", false);
     if (menu_blur && refl.stage == ShaderStage::Fragment) nxrt::nvn::smooth_menu_blur(w);
+    // "near:far" pairs in metres, up to four, with spaces between them
+    static const std::vector<nxrt::nvn::DepthPlanes> planes = [] {
+        std::vector<nxrt::nvn::DepthPlanes> v;
+        const std::string s = nxrt::config_get_str("nvn", "exact_depth", "");
+        float n = 0, f = 0;
+        int used = 0;
+        for (const char* p = s.c_str(); v.size() < 4 && std::sscanf(p, " %f:%f%n", &n, &f, &used) == 2; p += used)
+            if (n > 0 && f > n) v.push_back({n, f});
+        return v;
+    }();
+    if (!planes.empty() && refl.stage == ShaderStage::Vertex) nxrt::nvn::exact_depth(w, planes.data(), planes.size(), 1e-6f);
     auto fail = [&](std::string why) {
         if (error) *error = std::move(why);
         return false;
