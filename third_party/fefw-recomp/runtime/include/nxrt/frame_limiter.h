@@ -98,4 +98,10 @@ double present_interval_hz_override();
 // latency. 0 (default) = off. A game module sets it while the game runs above 60 fps. Safe from any thread.
 void set_present_smooth_period_ns(uint64_t ns);
 uint64_t present_smooth_period_ns();
+
+// Fast-forward (nvn_present.cpp): with a period set, a frame that comes sooner than that after the last one shown is drawn but not shown, and
+// it waits for neither the frame limiter nor the display. A game module sets it while it lets the game run through more frames a second than
+// the player's limit or display takes. 0 (default) = every frame is shown. Safe from any thread.
+void set_present_skip_period_ns(uint64_t ns);
+uint64_t present_skip_period_ns();
 }  // namespace nxrt

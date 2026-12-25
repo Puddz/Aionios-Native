@@ -47,9 +47,12 @@ namespace nxrt::media { bool media_film_active(); }
 namespace nxrt {
 namespace {
 std::atomic<uint64_t> g_smooth_period_ns{0};
+std::atomic<uint64_t> g_skip_period_ns{0};
 }
 void set_present_smooth_period_ns(uint64_t ns) { g_smooth_period_ns.store(ns, std::memory_order_relaxed); }
 uint64_t present_smooth_period_ns() { return g_smooth_period_ns.load(std::memory_order_relaxed); }
+void set_present_skip_period_ns(uint64_t ns) { g_skip_period_ns.store(ns, std::memory_order_relaxed); }
+uint64_t present_skip_period_ns() { return g_skip_period_ns.load(std::memory_order_relaxed); }
 }  // namespace nxrt
 
 namespace nxrt::nvn::be::gpu {
@@ -164,6 +167,7 @@ struct FrameCsv {
     bool tried = false;
 };
 FrameCsv g_csv;
+uint64_t g_shown_ns = 0;   // when the last frame shown left the limiter (render thread)
 
 void frame_csv_line(int64_t n, uint64_t start_ns, uint64_t end_ns, uint64_t wait_ns, double game_fps) {
     if (!g_csv.tried) {
@@ -201,6 +205,15 @@ void present_on_render_thread(Window* w, int index, bool again) {
     if (!again) { NXFT("present.cheats"); nxrt::cheats::tick(); }
     if (!rend || !pp) return;
     { NXFT("present.tex"); if (!tex_gpu(t)) return; }
+    if (const uint64_t every = nxrt::present_skip_period_ns(); every && !again) {   // fast-forward: see frame_limiter.h
+        if (FrameLimiter::now_ns() - g_shown_ns < every) {
+            submit_recorded();                 // with one submission a frame the present would have taken the frame's work along
+            hudless_end_present(w, false);
+            int mode = 0;
+            take_scene_depth(&mode);
+            return;
+        }
+    }
     extras::pace_note_present();
     uint64_t frame_wait = 0;
     double frame_rate = 0;
@@ -218,6 +231,7 @@ void present_on_render_thread(Window* w, int index, bool again) {
         }
     }
     const uint64_t frame_start = FrameLimiter::now_ns();
+    g_shown_ns = frame_start;
     if (!again) {
         const int64_t n = static_cast<int64_t>(counters().presents.load());
         if (shot_wanted(n)) {

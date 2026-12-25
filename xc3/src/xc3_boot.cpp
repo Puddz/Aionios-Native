@@ -73,6 +73,10 @@ void xc3_cheats_tick(Ctx* c);
 void xc3_leader_install(uint64_t main_base);   // xc3_leader.cpp
 void xc3_theater_install(uint64_t main_base);   // xc3_theater.cpp
 void xc3_vault_walk_install(uint64_t main_base);   // xc3_vault_walk.cpp
+void xc3_chain_speed_install(uint64_t main_base);   // xc3_chain_speed.cpp
+void xc3_chain_speed_tick();
+float xc3_chain_speed_gate();                       // seconds a frame while it needs more frames than the limit gives, else 0
+bool xc3_chain_speed_stretch(float spent);          // the wait ends: true while the game is being sped up
 void xc3_camera_install(uint64_t main_base);   // xc3_camera.cpp
 void xc3_hud_install(uint64_t main_base);   // xc3_hud.cpp
 void xc3_hud_tick(Ctx* c, bool quarter);
@@ -1774,6 +1778,7 @@ int main(int argc, char **argv) {
     xc3_hud_install(main_base);     // the HUD's parts at the player's size and place: [xc3] combat_ui_*, field_ui_*, hud_custom, hud_layout (xc3_hud.cpp)
     xc3_leader_install(main_base);  // [xc3] hero_leader: ZL with L or R also switches to the hero in the party (xc3_leader.cpp)
     xc3_theater_install(main_base); // [xc3] theater_outfits: an Event Theater outfit choice numbered as before the last outfit update (xc3_theater.cpp)
+    xc3_chain_speed_install(main_base); // [xc3] chain_attack_speed: the Arts of a Chain Attack at 2x or 4x while X is held, or always as fast as it goes (xc3_chain_speed.cpp)
     xc3_vault_walk_install(main_base);  // [xc3] vault_steady_walk: no short slow-down at each attack in Heroes' Vault (xc3_vault_walk.cpp)
     xc3_camera_install(main_base); // [xc3] blend_fast_turns: a fast camera turn is not taken for a cut (xc3_camera.cpp)
     xc3_release_delay_install(main_base); // [xc3] release_by_time: files given back by the clock, not by frames, above 60 fps (xc3_release_delay.cpp)
@@ -1807,10 +1812,19 @@ int main(int argc, char **argv) {
             xc3_rewards_tick();
             xc3_cheats_tick(c);
             hud_tick(c);
+            xc3_chain_speed_tick();
         }
         nxrt::FrameLimiter* lim = g_fast_frames ? nxrt::play::limiter() : nullptr;
-        if (!lim) return 0;
-        const double fps = lim->effective_fps();
+        const float rush = xc3_chain_speed_gate();   // a Chain Attack sped up past what the limit gives: its own rate for that long
+        if (!lim && rush <= 0) {
+            if (g_gate_lifted.load(std::memory_order_relaxed)) {
+                g_gate_lifted.store(false, std::memory_order_relaxed);
+                nxrt::set_present_smooth_period_ns(0);
+            }
+            if (c->v[8].f[0] > c->v[0].f[0] * 0.997f) xc3_chain_speed_stretch(c->v[8].f[0]);
+            return 0;
+        }
+        const double fps = rush > 0 ? 1.0 / rush : lim->effective_fps();
         const float own = c->v[0].f[0];
         // Never shorter than 1/240 s on average (the catch-up below takes at most a tenth off single frames), the highest rate the
         // tests were made at. Until v0.1.84 it was 144: at 240 every load of a save crashed, because the game counts frames before it
@@ -1821,7 +1835,7 @@ int main(int argc, char **argv) {
             t = static_cast<float>(1.0 / (fps <= 0 || fps > kMaxGameFps ? kMaxGameFps : fps));
         static float logged = -1;
         g_gate_lifted.store(t > 0 && t < own, std::memory_order_relaxed);
-        if (t != logged) {
+        if (t != logged && rush <= 0) {
             logged = t;
             NXLOG_I("xc3", "frame gate: the game's own wait %.2f ms, used %.2f ms (limiter %.1f fps)", own * 1e3, t * 1e3, fps);
         }
@@ -1841,10 +1855,11 @@ int main(int argc, char **argv) {
             }
         }
         c->v[0].f[0] = use;
+        const bool sped_up = c->v[8].f[0] > use * 0.997f && xc3_chain_speed_stretch(c->v[8].f[0]);
         // Above 60 fps the render thread holds a present that would come sooner than one gate period after the previous one (less a
         // quarter millisecond), so the frames reach the screen as evenly as the gate hands them over ([nvn] present_smooth).
         {
-            const uint64_t want = (t > 0 && t < own) ? static_cast<uint64_t>(static_cast<double>(t) * 1e9) : 0;
+            const uint64_t want = (t > 0 && t < own && rush <= 0) ? static_cast<uint64_t>(static_cast<double>(t) * 1e9) : 0;
             if (nxrt::present_smooth_period_ns() != want) nxrt::set_present_smooth_period_ns(want);
         }
         // The game's own frame rate (main+0x1b089a0, 30 or 60, set once at start by 0x7100013260 and read through
@@ -1854,7 +1869,7 @@ int main(int argc, char **argv) {
         // While the gate is lifted the value follows the frame rate actually reached, never under 60: every comparison
         // in the game is "== 30" or ">= 60", so 61 to 240 takes the 60 fps paths. [xc3] rate_sync = false leaves it at 60.
         static const bool sync = nxrt::config_get_bool("xc3", "rate_sync", true);
-        if (sync && t > 0 && t < own) {
+        if (sync && t > 0 && t < own && !sped_up && rush <= 0) {
             // This hook runs once per turn of the game's wait loop, several times a frame: the count of presented
             // frames says when a new one has begun.
             // Frames over time in windows of a fifth of a second (an average of frame times would lean towards the

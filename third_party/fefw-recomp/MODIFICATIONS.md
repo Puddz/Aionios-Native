@@ -943,3 +943,6 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2026-12-25: F1 menu: cards for steady walking in Heroes' Vault and for Event Theater scenes in sequence, and Future Redeemed's battle music in the
   lists of battle music (runtime/src/gfx/play/play_ui.cpp; the work is done in xc3/src). Regenerated runtime/docs/CONFIG.md.
 - 2026-12-25: a borderless window is fitted to the screen again when the desktop's size or scaling changes while the game runs (`fit_borderless` in runtime/src/gfx/platform.cpp).
+- 2026-12-25: fast-forward: a game module can have only some frames shown, with no wait for the frame limiter or the display for the others (`set_present_skip_period_ns`:
+  runtime/include/nxrt/frame_limiter.h, runtime/src/gfx/nvn/nvn_present.cpp). F1 menu: a card for the animations of a Chain Attack (runtime/src/gfx/play/play_ui.cpp).
+  Regenerated runtime/docs/CONFIG.md.

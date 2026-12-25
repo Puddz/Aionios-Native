@@ -770,6 +770,16 @@
       ]
     },
     {
+      "id": "chain_attack_speed", "label": "Chain Attack animations", "group": "Game", "in": "main", "key": "xc3/chain_attack_speed", "default": "off",
+      "help": "Every Art you pick in a Chain Attack plays about six seconds of animation, the finisher more. This runs them faster: at 2x or 4x speed while you hold X (the button the game shows as X), or always as fast as your PC can, about 1 second an Art at 200 FPS. Nothing is left out, so hits and damage stay the same. Choosing orders and Arts stays at normal speed. Above 2x your PC needs more than 60 FPS to spare. Applies live in the F1 menu.",
+      "choices": [
+        { "value": "off", "label": "Normal" },
+        { "value": "2x", "label": "2x while X is held" },
+        { "value": "4x", "label": "4x while X is held" },
+        { "value": "skip", "label": "Always as fast as possible" }
+      ]
+    },
+    {
       "id": "theater_sequence", "label": "Event Theater in sequence", "group": "Game", "in": "main", "key": "xc3/theater_sequence", "default": "off",
       "help": "After a scene in the Event Theater, the next one you have unlocked plays by itself: to the end of the chapter, or to the end of the list. Start from any scene. Hold X to skip to the next one. To go back to the list, hold X and then B as well until the picture is black. Applies live in the F1 menu.",
       "choices": [

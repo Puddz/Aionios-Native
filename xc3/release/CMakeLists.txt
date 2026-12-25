@@ -142,6 +142,7 @@ add_library(xc3_rt SHARED
     "${XC3_ROOT}/xc3/src/xc3_rewards.cpp"
     "${XC3_ROOT}/xc3/src/xc3_leader.cpp"
     "${XC3_ROOT}/xc3/src/xc3_theater.cpp"
+    "${XC3_ROOT}/xc3/src/xc3_chain_speed.cpp"
     "${XC3_ROOT}/xc3/src/xc3_vault_walk.cpp"
     "${XC3_ROOT}/xc3/src/xc3_quit_menu.cpp"
     "${XC3_ROOT}/xc3/src/xc3_camera.cpp"
