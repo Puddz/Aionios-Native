@@ -843,6 +843,7 @@
         { "value": "challenge2", "label": "Challenge Battle 2" },
         { "value": "challenge3", "label": "Challenge Battle 3" },
         { "value": "challenge4", "label": "Challenge Battle 4" },
+        { "value": "redeemed", "label": "Future Redeemed battle" },
         { "value": "redeemed_fog", "label": "Future Redeemed fog enemy" },
         { "value": "redeemed_boss1", "label": "Future Redeemed boss 1" },
         { "value": "redeemed_boss2", "label": "Future Redeemed boss 2" }
@@ -871,6 +872,7 @@
         { "value": "challenge2", "label": "Challenge Battle 2" },
         { "value": "challenge3", "label": "Challenge Battle 3" },
         { "value": "challenge4", "label": "Challenge Battle 4" },
+        { "value": "redeemed", "label": "Future Redeemed battle" },
         { "value": "redeemed_fog", "label": "Future Redeemed fog enemy" },
         { "value": "redeemed_boss1", "label": "Future Redeemed boss 1" },
         { "value": "redeemed_boss2", "label": "Future Redeemed boss 2" }
@@ -899,6 +901,7 @@
         { "value": "challenge2", "label": "Challenge Battle 2" },
         { "value": "challenge3", "label": "Challenge Battle 3" },
         { "value": "challenge4", "label": "Challenge Battle 4" },
+        { "value": "redeemed", "label": "Future Redeemed battle" },
         { "value": "redeemed_fog", "label": "Future Redeemed fog enemy" },
         { "value": "redeemed_boss1", "label": "Future Redeemed boss 1" },
         { "value": "redeemed_boss2", "label": "Future Redeemed boss 2" }
@@ -927,6 +930,7 @@
         { "value": "challenge2", "label": "Challenge Battle 2" },
         { "value": "challenge3", "label": "Challenge Battle 3" },
         { "value": "challenge4", "label": "Challenge Battle 4" },
+        { "value": "redeemed", "label": "Future Redeemed battle" },
         { "value": "redeemed_fog", "label": "Future Redeemed fog enemy" },
         { "value": "redeemed_boss1", "label": "Future Redeemed boss 1" },
         { "value": "redeemed_boss2", "label": "Future Redeemed boss 2" }
@@ -955,6 +959,7 @@
         { "value": "challenge2", "label": "Challenge Battle 2" },
         { "value": "challenge3", "label": "Challenge Battle 3" },
         { "value": "challenge4", "label": "Challenge Battle 4" },
+        { "value": "redeemed", "label": "Future Redeemed battle" },
         { "value": "redeemed_fog", "label": "Future Redeemed fog enemy" },
         { "value": "redeemed_boss1", "label": "Future Redeemed boss 1" },
         { "value": "redeemed_boss2", "label": "Future Redeemed boss 2" }
@@ -983,6 +988,7 @@
         { "value": "challenge2", "label": "Challenge Battle 2" },
         { "value": "challenge3", "label": "Challenge Battle 3" },
         { "value": "challenge4", "label": "Challenge Battle 4" },
+        { "value": "redeemed", "label": "Future Redeemed battle" },
         { "value": "redeemed_fog", "label": "Future Redeemed fog enemy" },
         { "value": "redeemed_boss1", "label": "Future Redeemed boss 1" },
         { "value": "redeemed_boss2", "label": "Future Redeemed boss 2" }

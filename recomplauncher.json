@@ -2395,6 +2395,12 @@
           }
         },
         {
+          "label": "Future Redeemed battle",
+          "set": {
+            "xc3/battle_music_regular": "redeemed"
+          }
+        },
+        {
           "label": "Future Redeemed fog enemy",
           "set": {
             "xc3/battle_music_regular": "redeemed_fog"
@@ -2536,6 +2542,12 @@
           "label": "Challenge Battle 4",
           "set": {
             "xc3/battle_music_sea": "challenge4"
+          }
+        },
+        {
+          "label": "Future Redeemed battle",
+          "set": {
+            "xc3/battle_music_sea": "redeemed"
           }
         },
         {
@@ -2683,6 +2695,12 @@
           }
         },
         {
+          "label": "Future Redeemed battle",
+          "set": {
+            "xc3/battle_music_elite": "redeemed"
+          }
+        },
+        {
           "label": "Future Redeemed fog enemy",
           "set": {
             "xc3/battle_music_elite": "redeemed_fog"
@@ -2824,6 +2842,12 @@
           "label": "Challenge Battle 4",
           "set": {
             "xc3/battle_music_unique": "challenge4"
+          }
+        },
+        {
+          "label": "Future Redeemed battle",
+          "set": {
+            "xc3/battle_music_unique": "redeemed"
           }
         },
         {
@@ -2971,6 +2995,12 @@
           }
         },
         {
+          "label": "Future Redeemed battle",
+          "set": {
+            "xc3/battle_music_boss": "redeemed"
+          }
+        },
+        {
           "label": "Future Redeemed fog enemy",
           "set": {
             "xc3/battle_music_boss": "redeemed_fog"
@@ -3112,6 +3142,12 @@
           "label": "Challenge Battle 4",
           "set": {
             "xc3/battle_music_moebius": "challenge4"
+          }
+        },
+        {
+          "label": "Future Redeemed battle",
+          "set": {
+            "xc3/battle_music_moebius": "redeemed"
           }
         },
         {

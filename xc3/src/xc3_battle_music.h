@@ -6,7 +6,9 @@
 // table of 33 names. The name is a state of the sound engine, whose own table turns it into a piece of music. A choice puts another name
 // into the first table. Three things need care:
 //   - Regular, boss and Moebius music is only laid out for the maps the story uses it on, and stays silent on the others. All of it is laid
-//     out for one name of the "field" state on every map, which only the music looks at: that name is set while such music plays (`shop`).
+//     out for one name of the "field" state on every map, which only the music looks at: that name is set while such music plays (kShop).
+//   - The ordinary battle music of Future Redeemed is only laid out for its own maps, but has a "field" name to itself that plays it on
+//     every map, whatever the battle's name. The battle gets one that no map has music for, so nothing goes before it.
 //   - Music of bosses and unique monsters has an ending of its own, played when the last enemy falls; the battle's music stops once it is
 //     through. For an enemy that asks for an ending, music without one would go on for half a minute after the battle (`ending`).
 //   - From the regular music to seven other pieces the engine waits for a mark in the recording, which can take most of it. The story never
@@ -19,37 +21,40 @@
 
 namespace xc3::battle_music {
 
+inline constexpr const char* kShop = "suv_shop";
+
 struct Music {
     const char* choice;   // as in the settings
     const char* state;    // the sound engine's name, nullptr: the game's own
-    bool shop = false;
+    const char* field = nullptr;   // the "field" name it needs, nullptr: none
     bool ending = false;
     int add_on = 0;
     bool waits = false;
 };
 inline constexpr Music kMusic[] = {
     {"game", nullptr},
-    {"regular", "normal", true},
-    {"keves", "k", false, false, 0, true},
-    {"agnus", "a", false, false, 0, true},
-    {"sea", "ocean", false, false, 0, true},
+    {"regular", "normal", kShop},
+    {"keves", "k", nullptr, false, 0, true},
+    {"agnus", "a", nullptr, false, 0, true},
+    {"sea", "ocean", nullptr, false, 0, true},
     {"elite", "roll"},
-    {"unique", "named", false, true},
-    {"boss", "boss", true, true},
-    {"moebius1", "meb01", true},
-    {"moebius2", "meb02", true, true},
-    {"story1", "queen", false, true},
+    {"unique", "named", nullptr, true},
+    {"boss", "boss", kShop, true},
+    {"moebius1", "meb01", kShop},
+    {"moebius2", "meb02", kShop, true},
+    {"story1", "queen", nullptr, true},
     {"story2", "n00"},
     {"story3", "n02"},
     {"story4", "z01"},
-    {"superboss", "ultimate", false, true},
-    {"challenge1", "normal_n", false, false, 0, true},
-    {"challenge2", "normal_m", false, false, 0, true},
-    {"challenge3", "normal_h", false, false, 4, true},
-    {"challenge4", "normal_l", false, false, 2, true},
-    {"redeemed_fog", "fog", false, false, 4},
-    {"redeemed_boss1", "a01", false, false, 4},
-    {"redeemed_boss2", "a02", false, false, 4},
+    {"superboss", "ultimate", nullptr, true},
+    {"challenge1", "normal_n", nullptr, false, 0, true},
+    {"challenge2", "normal_m", nullptr, false, 0, true},
+    {"challenge3", "normal_h", nullptr, false, 4, true},
+    {"challenge4", "normal_l", nullptr, false, 2, true},
+    {"redeemed", "m01", "b2100", false, 4, true},
+    {"redeemed_fog", "fog", nullptr, false, 4},
+    {"redeemed_boss1", "a01", nullptr, false, 4},
+    {"redeemed_boss2", "a02", nullptr, false, 4},
 };
 inline constexpr std::size_t kMusicCount = sizeof kMusic / sizeof *kMusic;
 

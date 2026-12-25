@@ -14,7 +14,8 @@ int main() {
     // A word that is no choice is the game's own, which names no piece.
     assert(kMusic[0].state == nullptr && std::string_view(kMusic[0].choice) == "game");
     assert(&music("game") == &kMusic[0] && &music("") == &kMusic[0] && &music("Boss") == &kMusic[0] && &music("bos") == &kMusic[0]);
-    assert(std::string_view(music("boss").state) == "boss" && music("boss").shop && music("boss").ending);
+    assert(std::string_view(music("boss").state) == "boss" && music("boss").field == std::string_view(kShop) && music("boss").ending);
+    assert(std::string_view(music("redeemed").field) == "b2100" && music("redeemed").add_on == 4 && !music("regular").add_on);
 
     // Every choice and every piece once. The controller has room for 31 letters of a name.
     std::set<std::string> choices, states;
@@ -25,6 +26,7 @@ int main() {
         if (!m.state) continue;
         assert(states.insert(m.state).second);
         assert(std::string(m.state).size() < 0x20);
+        assert(!m.field || std::string(m.field).size() < 0x20);
     }
     assert(choices.size() == kMusicCount && states.size() == kMusicCount - 1);
     // The piece a change is led over must not be one of those the engine waits for.

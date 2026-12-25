@@ -95,8 +95,8 @@ void set_state(Ctx* c, const char* group, const char* name) {
 
 const bm::Music* g_chosen[bm::kKindCount] = {};   // what the name table holds for each kind, nullptr or the first: the game's own
 uint64_t g_own_name[bm::kKindCount][2] = {};      // the game's own pointers, kept when one is first replaced
-bool g_shop = false;                              // the "field" state holds the shop's name for now
-char g_shop_over[kNameMax] = {};                  // ... instead of this one
+const char* g_field = nullptr;                    // the name the "field" state holds for the battle's music, nullptr: the game's
+char g_field_over[kNameMax] = {};                 // ... instead of this one
 
 // An add-on's sound files are only loaded when the player has it.
 bool have_add_on(int index) {
@@ -179,14 +179,14 @@ void support_battle_music(Ctx* c, uint8_t* m) {
     }
 
     const char* field = reinterpret_cast<const char*>(m + kField + kName);
-    const bool shop = music && music->shop;
-    if (shop && (!g_shop || std::strncmp(g_shop_over, field, kNameMax) != 0)) {   // not yet, or the game has set another since
-        std::memcpy(g_shop_over, field, kNameMax - 1);
-        set_state(c, "field", "suv_shop");
-    } else if (!shop && g_shop) {
+    const char* want = music ? music->field : nullptr;
+    if (want && (want != g_field || std::strncmp(g_field_over, field, kNameMax) != 0)) {   // not yet, or the game has set another since
+        std::memcpy(g_field_over, field, kNameMax - 1);
+        set_state(c, "field", want);
+    } else if (!want && g_field) {
         set_state(c, "field", field);
     }
-    g_shop = shop;
+    g_field = want;
 }
 
 void update_field(Ctx* c, uint8_t* m);
