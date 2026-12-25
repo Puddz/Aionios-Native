@@ -416,7 +416,7 @@
     },
     {
       "id": "grass_dense_distance", "label": "Dense grass distance", "group": "Display", "in": "main", "key": "xc3/grass_dense_distance", "default": "1",
-      "help": "How far from the camera the thick carpet of grass is planted (50 m in the game). The game redoes every plant of it each frame; since v0.1.60 that work runs as native code, and in testing on a fast PC 2x held 144 fps in Millick Meadows (about 90 before). Changed in the game's F1 menu, a lower choice applies straight away and a higher one after loading a save.",
+      "help": "How far from the camera the thick carpet of grass is planted (50 m in the game). The game redoes every plant of it each frame; since v0.1.60 that work runs as native code, and in testing on a fast PC 2x held 144 fps in Millick Meadows (about 90 before). Changed in the game's F1 menu, it applies straight away; the far grass fills in over a few seconds.",
       "choices": [
         { "value": "1", "label": "Default" },
         { "value": "1.25", "label": "1.25x" },

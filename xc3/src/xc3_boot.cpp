@@ -1948,7 +1948,10 @@ int main(int argc, char **argv) {
     // to each side is its most. The other two have one square and cells of 10 m or more: 127. The range stops there.
     //
     // The draw distances are read again four times a second, so a change in the F1 menu shows in the running game. The
-    // hooks are always there; at 1 they hand the game's own value on untouched.
+    // hooks are always there; at 1 they hand the game's own value on untouched. The routines return at once while the
+    // camera stays in the cell it was in at their last call (x1 = that position, one per layer), so a changed setting
+    // would show only after walking on: grass_replant then writes the -10000 there with which the game itself says "not
+    // done yet, go on with this layer". The cells planted already stay, the missing ones follow, at most 26 a call.
     static const auto live_mul = [](const char* key, const char* name, std::atomic<float>& cur, std::atomic<int64_t>& next, float hi) -> float {
         const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
         if (now >= next.load(std::memory_order_relaxed)) {
@@ -1959,12 +1962,27 @@ int main(int argc, char **argv) {
         }
         return cur.load(std::memory_order_relaxed);
     };
+    static std::atomic<float> s_dense{1.0f};
+    static std::atomic<int64_t> s_dense_next{0};
+    static const auto grass_replant = [](Ctx* c, float mul, float dense) {
+        static std::atomic<uint64_t> s_used[256];           // by layer: the two settings its cells were planted with
+        uint32_t a, b;
+        std::memcpy(&a, &mul, 4);
+        std::memcpy(&b, &dense, 4);
+        const uint64_t now = static_cast<uint64_t>(a) << 32 | b;
+        const uint64_t was = s_used[c->x[2] & 255].exchange(now, std::memory_order_relaxed);
+        if (!was || was == now) return;                     // the first call for a layer plants everything anyway
+        const float away = -10000.0f;
+        std::memcpy(reinterpret_cast<void*>(c->x[1]), &away, 4);
+        std::memcpy(reinterpret_cast<void*>(c->x[1] + 8), &away, 4);
+    };
     {
         static std::atomic<float> s_grass{1.0f};
         static std::atomic<int64_t> s_grass_next{0};
         for (const uint32_t off : {0x1022160u, 0x1022d00u, 0x1023840u})
             nxrt::hook_add_entry(g_main_base + off, [](Ctx* c, uint64_t addr, void*) -> int {
                 const float mul = live_mul("grass_distance", "grass distance", s_grass, s_grass_next, 4.0f);
+                grass_replant(c, mul, live_mul("grass_dense_distance", "dense grass distance", s_dense, s_dense_next, 2.0f));
                 if (mul <= 1.0f) return 0;
                 const float own = c->v[0].f[0];
                 const float most = addr == g_main_base + 0x1023840u ? 565.0f : 1275.0f;   // what the cell bitmap holds
@@ -1992,22 +2010,21 @@ int main(int argc, char **argv) {
     // Every layer's cells come from one pool, made by 0x71010603a0 when grass is first planted and again when a save is loaded: a
     // 2.75 MiB block at the start of a 3.0 MiB allocation, on a free list at +0x128. At the game's ranges it is three
     // quarters full in Millick Meadows, so at 2 it ran dry and the cells ahead of the party were never planted while
-    // the ones behind kept theirs. When the pool is made, the allocation grows by the square of the setting and the
-    // extra memory goes on the free list as a second block (blocks are linked by pointers, never by address, and the
-    // allocation is freed whole, so nothing else changes). The range is never scaled past what the pool holds: a
-    // higher value picked in the F1 menu after the pool was made shows from the next time it is made (loading a save).
+    // the ones behind kept theirs. When the pool is made, the allocation grows to four times the size, what the highest
+    // setting needs, whatever the setting is (8.25 MiB more), and the extra memory goes on the free list as a second
+    // block (blocks are linked by pointers, never by address, and the allocation is freed whole, so nothing else
+    // changes). Up to v0.1.127 it grew by the setting at that moment, so a higher value picked in the F1 menu did
+    // nothing until a save was loaded. The range is never scaled past what the pool holds.
     static std::atomic<float> s_dense_room{1.0f};   // the multiplier the pool was made for
     {
         static uint32_t s_extra = 0;
         nxrt::hook_add_mid(g_main_base + 0x1060df8, [](Ctx* c, uint64_t, void*) -> int {   // w1 = the allocation's size
             s_extra = 0;
-            double g = nxrt::config_get_double("xc3", "grass_dense_distance", 1.0);
-            const double mul = g >= 1 ? (g > 2 ? 2 : g) : 1;
-            if (static_cast<uint32_t>(c->x[1]) != 0x2f5a20u || mul <= 1.0) {
+            if (static_cast<uint32_t>(c->x[1]) != 0x2f5a20u) {
                 s_dense_room.store(1.0f);
                 return 0;
             }
-            s_extra = static_cast<uint32_t>(0x2c0000 * (mul * mul - 1.0)) & ~0xfffu;
+            s_extra = 0x2c0000u * 3;                        // room for 2, the highest setting: the square of it
             c->x[1] = 0x2f5a20u + s_extra;
             return 0;
         });
@@ -2031,8 +2048,6 @@ int main(int argc, char **argv) {
         });
     }
     {
-        static std::atomic<float> s_dense{1.0f};
-        static std::atomic<int64_t> s_dense_next{0};
         nxrt::hook_add_mid(g_main_base + 0x1022dd8, [](Ctx* c, uint64_t, void*) -> int {
             if (static_cast<uint32_t>(c->x[12]) != 5) return 0;
             float mul = live_mul("grass_dense_distance", "dense grass distance", s_dense, s_dense_next, 2.0f);
@@ -2040,7 +2055,7 @@ int main(int argc, char **argv) {
             if (mul > room) {
                 static std::atomic<bool> said{false};
                 if (!said.exchange(true))
-                    NXLOG_I("xc3", "dense grass distance: x%.2f asked for, the grass cell pool holds x%.2f: the rest applies after loading a save", mul, room);
+                    NXLOG_I("xc3", "dense grass distance: x%.2f asked for, the grass cell pool holds x%.2f", mul, room);
                 mul = room;
             }
             if (mul <= 1.0f) return 0;
