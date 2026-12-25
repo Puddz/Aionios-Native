@@ -230,6 +230,11 @@ bool in_force() {
     return pad.label_abxy && pad.combat_by_position && g_from_pad.load(std::memory_order_relaxed);
 }
 
+uint32_t held() {
+    const uint8_t* words = player_pad();
+    return words ? rd<uint32_t>(reinterpret_cast<uintptr_t>(words) + 8) : 0;
+}
+
 void face_buttons_from(bool pad) { g_from_pad.store(pad, std::memory_order_relaxed); }
 
 void install(uint64_t main_base) {

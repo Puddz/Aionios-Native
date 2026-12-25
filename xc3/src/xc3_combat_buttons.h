@@ -94,6 +94,7 @@ constexpr Tip kTips[] = {
 // fight's button on the screen asks this too, so it always names the one that works.
 bool in_force();
 void face_buttons_from(bool pad);       // the input poll: where a face button was pressed last, a pad or the keyboard
+uint32_t held();                        // what is down on the player's pad, in the game's own words; the game's main thread only
 void install(uint64_t main_base);
 void tick();                            // the game's frame gate
 

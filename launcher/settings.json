@@ -770,6 +770,15 @@
       ]
     },
     {
+      "id": "theater_sequence", "label": "Event Theater in sequence", "group": "Game", "in": "main", "key": "xc3/theater_sequence", "default": "off",
+      "help": "After a scene in the Event Theater, the next one you have unlocked plays by itself: to the end of the chapter, or to the end of the list. Start from any scene. Hold X to skip to the next one. To go back to the list, hold X and then B as well until the picture is black. Applies live in the F1 menu.",
+      "choices": [
+        { "value": "off", "label": "Off" },
+        { "value": "chapter", "label": "To the chapter's end" },
+        { "value": "all", "label": "All of them" }
+      ]
+    },
+    {
       "id": "title_banner", "label": "Title logo", "group": "Game", "in": "main", "key": "xc3/title_banner", "default": "aionios",
       "help": "The red ribbon under the logo on the title screen: Aionios Native Edition, the game's own Nintendo Switch 2 Edition, or no ribbon and the larger logo of the first Switch. Applies live in the F1 menu.",
       "choices": [

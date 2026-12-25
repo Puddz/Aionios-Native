@@ -1975,6 +1975,13 @@ void tab_gameplay(const LiveStatus& live, Page& p, float bottom_h) {
                         "在英雄宝库中，按住方向移动时发动自动攻击，角色会短暂停下再重新加速，游戏本身就是如此。开启后保持速度。实时生效。",
                         "In Heroes' Vault your character stops for a moment and builds up speed again whenever an auto-attack starts while you move: that is how the game is made. On keeps the speed. Applies live.",
                         "xc3", "vault_steady_walk", "false", kHero, kHeroZh, kHeroEn, 2, false);
+        static constexpr const char* kSequence[] = {"off", "chapter", "all"};
+        static constexpr const char* kSequenceZh[] = {"关", "播放到本章结束", "播放全部"};
+        static constexpr const char* kSequenceEn[] = {"Off", "To the chapter's end", "All of them"};
+        card_ini_choice(p, "theater_sequence", "事件剧场连续播放", "Event Theater in sequence",
+                        "事件剧场里的一个场景结束后，接着播放下一个已解锁的场景：直到本章结束，或直到列表结束。长按 X 跳过当前场景并进入下一个。要返回列表，请先按住 X，再同时按住 B，直到画面变黑。实时生效。",
+                        "After a scene in the Event Theater, the next one you have unlocked plays by itself: to the end of the chapter, or to the end of the list. Start from any scene. Hold X to skip to the next one. To go back to the list, hold X and then B as well until the picture is black. Applies live.",
+                        "xc3", "theater_sequence", "off", kSequence, kSequenceZh, kSequenceEn, 3, false);
         static constexpr const char* kBanner[] = {"aionios", "switch2", "none"};
         static constexpr const char* kBannerZh[] = {"Aionios Native Edition", "Nintendo Switch 2 Edition", "无横幅"};
         static constexpr const char* kBannerEn[] = {"Aionios Native Edition", "Nintendo Switch 2 Edition", "No ribbon"};
