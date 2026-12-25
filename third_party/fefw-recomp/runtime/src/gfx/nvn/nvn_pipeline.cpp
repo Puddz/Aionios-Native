@@ -1413,7 +1413,10 @@ VkPipeline graphics_pipeline(const GraphicsKey& key, const ProgLayout& layout) {
     }
     std::shared_ptr<PipeUpgrade> up;
     bool pending = false;
-    pipe = gpl_link(key, layout, later ? nullptr : &up, &pending); // linked from shader parts compiled ahead (null: not eligible or a part failed)
+    // linked from shader parts compiled ahead (null: not eligible or a part failed). With `later` the parts are known to be there (gpl_ready), so
+    // the link is made now: asked with `pending`, gpl_link would first send the key to a worker and answer "not yet", and nothing would ask
+    // again, so the draw was skipped until the whole pipeline's turn came (minutes with a slow driver: Xenoblade 3's picture stayed black).
+    pipe = gpl_link(key, layout, later ? nullptr : &up, later ? nullptr : &pending);
     if (later) up = later;
     prewarm_record(key);                         // every key a draw asked for: the next run builds it from boot
     if (pending && !later) return VK_NULL_HANDLE;   // its parts are compiling in the background: the draw is skipped, the next one asks again

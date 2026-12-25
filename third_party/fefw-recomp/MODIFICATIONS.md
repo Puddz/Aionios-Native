@@ -953,3 +953,5 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   exact_depth_spirv.inc. Regenerated runtime/docs/CONFIG.md.
 - 2026-12-25: F1 menu, Cheats: cards for the fill rates of Arts, Talent Arts and the Chain Attack gauge (runtime/src/gfx/play/play_ui.cpp; the work is done in xc3/src). Regenerated runtime/docs/CONFIG.md.
 - 2026-12-25: F1 menu, Dense grass distance: the text says every choice applies live (runtime/src/gfx/play/play_ui.cpp; the work is done in xc3/src). Regenerated runtime/docs/CONFIG.md.
+- 2026-12-25: a draw whose recorded pipeline still waits in the prewarm queue is linked from its finished parts at once (runtime/src/gfx/nvn/nvn_pipeline.cpp), and that pipeline goes first in the
+  queue (nvn_prewarm.cpp). Before, the link always answered "not yet" for such a draw and was not asked again, so the draw was skipped until the whole queue before it was built.
