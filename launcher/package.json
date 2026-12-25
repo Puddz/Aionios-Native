@@ -1,7 +1,7 @@
 {
   "name": "aionios-launcher",
   "private": true,
-  "version": "0.1.127",
+  "version": "0.1.128",
   "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {
