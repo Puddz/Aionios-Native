@@ -88,6 +88,7 @@ What the launcher offers today (`launcher.ini` is the launcher's own file):
 | Console mode, language | `nxrt.ini` | `[am] operation_mode`, `[system] language` | `docked`, `auto` |
 | Menu language | `controls.ini` | `[fps] menu_lang` | `en`; `zh` |
 | Play as heroes | `nxrt.ini` | `[xc3] hero_leader` | `false`. `true`: ZL with L or R also switches to the hero travelling with the party, in the field and in battle. A save made while a hero leads loads anywhere, but on a console or in a version before this setting L and R cannot switch away from the hero: switch back to one of the six before taking a save there. In Future Redeemed it is the seventh member of the party |
+| Steady walking in Heroes' Vault | `nxrt.ini` | `[xc3] vault_steady_walk` | `false`: the game's own way, where your character stops for a moment whenever an auto-attack starts while you move. `true` keeps the speed. Only the character you lead, only while the stick is held; being hit still pushes you back |
 | Title logo | `nxrt.ini` | `[xc3] title_banner` | `aionios`: the ribbon under the title screen's logo says "Aionios Native Edition". `switch2`: the game's own "Nintendo Switch 2 Edition". `none`: no ribbon, and the logo as large as on the first Switch. Works in every language; a logo from a mod is left as it is |
 | amiibo file | `nxrt.ini` | `[amiibo] file` | empty: a real figure through a Pro Controller on Bluetooth. Else the name of a file in `recompdata/amiibo`, see [amiibo from a file](#amiibo-from-a-file) |
 | Save backups | `nxrt.ini` | `[fs] save_backups` | `true` |

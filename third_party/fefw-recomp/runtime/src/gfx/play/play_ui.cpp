@@ -1971,6 +1971,10 @@ void tab_gameplay(const LiveStatus& live, Page& p, float bottom_h) {
                         "开启后，可以在原野和战斗中操控同行的英雄：按住 ZL，再按 L 或 R 切换到该英雄。游戏本身只能操控六名主角。在 Future Redeemed 中也有效。把存档带到主机或旧版本之前，请先切换回六名主角之一。实时生效。",
                         "On lets you take control of the hero travelling with you, in the field and in battle: hold ZL and press L or R until it is their turn. The game itself only offers the main six. Works in Future Redeemed too. Before you take a save to a console or an older version, switch back to one of the six. Applies live.",
                         "xc3", "hero_leader", "false", kHero, kHeroZh, kHeroEn, 2, false);
+        card_ini_choice(p, "vault_steady_walk", "英雄宝库中保持移动速度", "Steady walking in Heroes' Vault",
+                        "在英雄宝库中，按住方向移动时发动自动攻击，角色会短暂停下再重新加速，游戏本身就是如此。开启后保持速度。实时生效。",
+                        "In Heroes' Vault your character stops for a moment and builds up speed again whenever an auto-attack starts while you move: that is how the game is made. On keeps the speed. Applies live.",
+                        "xc3", "vault_steady_walk", "false", kHero, kHeroZh, kHeroEn, 2, false);
         static constexpr const char* kBanner[] = {"aionios", "switch2", "none"};
         static constexpr const char* kBannerZh[] = {"Aionios Native Edition", "Nintendo Switch 2 Edition", "无横幅"};
         static constexpr const char* kBannerEn[] = {"Aionios Native Edition", "Nintendo Switch 2 Edition", "No ribbon"};

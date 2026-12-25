@@ -72,12 +72,13 @@ void xc3_cheats_install(uint64_t main_base);  // xc3_cheats.cpp
 void xc3_cheats_tick(Ctx* c);
 void xc3_leader_install(uint64_t main_base);   // xc3_leader.cpp
 void xc3_theater_install(uint64_t main_base);   // xc3_theater.cpp
+void xc3_vault_walk_install(uint64_t main_base);   // xc3_vault_walk.cpp
 void xc3_camera_install(uint64_t main_base);   // xc3_camera.cpp
 void xc3_hud_install(uint64_t main_base);   // xc3_hud.cpp
 void xc3_hud_tick(Ctx* c, bool quarter);
 void xc3_hud_title_logo(const nxrt::hud::Root& r);
-void xc3_release_delay_install(uint64_t main_base);   // xc3_release_delay.cpp
 bool xc3_hud_title_up();
+void xc3_release_delay_install(uint64_t main_base);   // xc3_release_delay.cpp
 void xc3_ether_install(uint64_t main_base);   // xc3_ether.cpp
 void xc3_music_install(uint64_t main_base);   // xc3_music.cpp
 void xc3_save_date_install();                 // xc3_save_date.cpp
@@ -1773,6 +1774,7 @@ int main(int argc, char **argv) {
     xc3_hud_install(main_base);     // the HUD's parts at the player's size and place: [xc3] combat_ui_*, field_ui_*, hud_custom, hud_layout (xc3_hud.cpp)
     xc3_leader_install(main_base);  // [xc3] hero_leader: ZL with L or R also switches to the hero in the party (xc3_leader.cpp)
     xc3_theater_install(main_base); // [xc3] theater_outfits: an Event Theater outfit choice numbered as before the last outfit update (xc3_theater.cpp)
+    xc3_vault_walk_install(main_base);  // [xc3] vault_steady_walk: no short slow-down at each attack in Heroes' Vault (xc3_vault_walk.cpp)
     xc3_camera_install(main_base); // [xc3] blend_fast_turns: a fast camera turn is not taken for a cut (xc3_camera.cpp)
     xc3_release_delay_install(main_base); // [xc3] release_by_time: files given back by the clock, not by frames, above 60 fps (xc3_release_delay.cpp)
     xc3_ether_install(main_base);   // Ether Channels: never more orbs in the air than the game has room for (xc3_ether.cpp)

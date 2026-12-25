@@ -100,6 +100,7 @@ for more details.
 
 - Play as the hero travelling with your party, in the field and in battle, also in Future Redeemed (**Play as heroes**, off by
   default).
+- Keep walking at full speed while your character attacks in Heroes' Vault (**Steady walking in Heroes' Vault**, off by default).
 - Use dumps (`.bin`) of your own amiibo figures: put them into `recompdata\amiibo`, choose one under **amiibo file** and open the main menu,
   System, amiibo.
 - Leave from the game's own menus: **Quit Game** at the end of the title screen's list, **Return to Desktop** under System in the main menu.

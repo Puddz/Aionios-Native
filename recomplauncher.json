@@ -2133,6 +2133,30 @@
       "group": "Game"
     },
     {
+      "id": "vault_steady_walk",
+      "label": "Steady walking in Heroes' Vault",
+      "help": "In Heroes' Vault your character stops for a moment and builds up speed again whenever an auto-attack starts while you move: that is how the game is made. On keeps the speed. Applies live in the F1 menu.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "xc3/vault_steady_walk": "false"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "xc3/vault_steady_walk": "true"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/vault_steady_walk": "false"
+      },
+      "group": "Game"
+    },
+    {
       "id": "title_banner",
       "label": "Title logo",
       "help": "The red ribbon under the logo on the title screen: Aionios Native Edition, the game's own Nintendo Switch 2 Edition, or no ribbon and the larger logo of the first Switch. Applies live in the F1 menu.",
