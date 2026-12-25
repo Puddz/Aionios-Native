@@ -183,5 +183,31 @@ int main() {
     late.look(); late.update(kAionios);
     assert(strip_hash(textures[50].levels, ribbons[0].strip) != ribbons[0].strip.hash);
     assert(textures[50].levels[0].blocks.back() == game[0][0].blocks.back() && textures[50].levels[1].blocks == game[0][1].blocks);
+    // The game's own logo is known before it is drawn: its place is right from the first frame. A mod's is never taken for it.
+    textures.clear();
+    Watcher soon(ribbons);
+    soon.look(); soon.update(kNone);
+    assert(!soon.waiting(false) && soon.waiting(true) && !soon.bare());     // nothing there yet
+    textures[60] = {whole, false};                                          // still being filled
+    soon.look(); soon.update(kNone);
+    assert(soon.waiting(true) && !soon.bare());
+    textures[60].levels = game[1];
+    soon.look(); soon.update(kNone);
+    assert(!soon.waiting(true) && soon.bare() && same(textures[60].levels, game[1]));
+    soon.update(kAionios);
+    assert(!soon.bare());
+    textures[60].uploaded = true;
+    soon.look(); soon.update(kNone);
+    assert(!soon.waiting(true) && soon.bare() && same(textures[60].levels, without_ribbon(game[1], ribbons[1].top)));
+    textures.clear();
+    soon.look(); soon.update(kAionios); soon.update(kNone);
+    assert(!soon.waiting(false) && soon.waiting(true));                     // the next title screen
+    textures[61] = {whole, false};
+    soon.look(); soon.update(kNone);
+    assert(soon.waiting(true) && !soon.bare());
+    textures[61].uploaded = true;
+    soon.look(); soon.update(kNone);
+    assert(!soon.waiting(true) && !soon.bare());
+
     std::puts("title: ok");
 }

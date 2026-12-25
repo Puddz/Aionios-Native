@@ -144,11 +144,23 @@ class Watcher {
 public:
     explicit Watcher(const Ribbons &ribbons = kRibbons) : ribbons_(ribbons) {}
 
-    // Looks for the picture among the textures of its size. A texture is looked at once, after the game has drawn with it.
+    // Looks for the picture among the textures of its size. A texture is looked at once, after the game has drawn with it. Before that it is
+    // only known by its lettering (`coming`): the glow the logo comes in with is drawn first, and has to stand where the logo will.
     void look() {
         static const nxrt::gfx::TexShape shape{kNvnFormatBptcUnorm, kWidth, kHeight};
+        bool coming = false;
         for (const auto &t : nxrt::gfx::texture_hash_prefixes(&shape, 1, 16, &seen_)) {
-            if (!t.uploaded) continue;
+            if (!t.uploaded) {
+                if (t.id != coming_ || !coming_known_) {
+                    Levels now;
+                    coming_ = t.id;
+                    coming_known_ = nxrt::gfx::texture_read_bc7_levels(t.id, &now, true) &&
+                        std::any_of(ribbons_.begin(), ribbons_.end(), [&](const Ribbon &r) { return strip_hash(now, r.strip) == r.strip.hash; });
+                }
+                coming |= coming_known_;
+                continue;
+            }
+            decided_ = true;
             seen_.insert(std::upper_bound(seen_.begin(), seen_.end(), t.key()), t.key());
             Levels now;
             if (!nxrt::gfx::texture_read_bc7_levels(t.id, &now, true)) continue;
@@ -160,17 +172,25 @@ public:
                 break;
             }
         }
+        if (!coming) coming_known_ = false;
     }
 
     void update(Banner want) {
+        want_ = want;
         for (auto &t : textures_)
             if (t.applied != want && !put(t, want)) t.lost = true;
         std::erase_if(textures_, [](const Tracked &t) { return t.lost; });
     }
 
-    // The ribbon was taken away by the port: not so for a logo from a mod.
+    // The ribbon was taken away by the port, or will be as soon as the game has drawn the logo: not so for a logo from a mod.
     bool bare() const {
-        return std::any_of(textures_.begin(), textures_.end(), [](const Tracked &t) { return t.applied == kNone; });
+        return (want_ == kNone && coming_known_) || std::any_of(textures_.begin(), textures_.end(), [](const Tracked &t) { return t.applied == kNone; });
+    }
+
+    // On a title screen that has just come up: true until it is known whose logo that is.
+    bool waiting(bool title_up) {
+        if (!title_up) decided_ = false;
+        return title_up && !decided_ && !coming_known_;
     }
 
 private:
@@ -219,19 +239,24 @@ private:
     std::array<std::array<Levels, kBanners>, std::tuple_size_v<Ribbons>> pictures_;   // by ribbon and choice, made when they are first needed (the game shows one language while it runs)
     std::vector<Tracked> textures_;
     std::vector<uint64_t> seen_;
+    Banner want_ = kAionios;
+    uint32_t coming_ = 0;           // the texture not drawn with yet that was looked at last, and whether it holds the game's own logo
+    bool coming_known_ = false;
+    bool decided_ = false;          // a logo has been drawn since the title screen came up
 };
 
 }  // namespace detail
 
-// Run on the game's frame gate. True while the logo stands there without a ribbon.
-inline bool tick() {
+// Run on the game's frame gate; `title_up`: the title screen's layout is there. True while the logo stands there without a ribbon.
+inline bool tick(bool title_up) {
     using namespace std::chrono;
     static steady_clock::time_point next;
     static bool bare = false;
-    const auto now = steady_clock::now();
-    if (now < next) return bare;
-    next = now + milliseconds(200);
     static detail::Watcher watcher;
+    const auto now = steady_clock::now();
+    // Every frame until the logo is known: 200 ms late, its glow had already begun at the game's own place.
+    if (!watcher.waiting(title_up) && now < next) return bare;
+    next = now + milliseconds(200);
     watcher.look();
     watcher.update(banner_of(nxrt::config_get_str("xc3", "title_banner", "aionios")));
     return bare = watcher.bare();

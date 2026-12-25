@@ -77,6 +77,7 @@ void xc3_hud_install(uint64_t main_base);   // xc3_hud.cpp
 void xc3_hud_tick(Ctx* c, bool quarter);
 void xc3_hud_title_logo(const nxrt::hud::Root& r);
 void xc3_release_delay_install(uint64_t main_base);   // xc3_release_delay.cpp
+bool xc3_hud_title_up();
 void xc3_ether_install(uint64_t main_base);   // xc3_ether.cpp
 void xc3_music_install(uint64_t main_base);   // xc3_music.cpp
 void xc3_save_date_install();                 // xc3_save_date.cpp
@@ -1798,7 +1799,7 @@ int main(int argc, char **argv) {
             xc3::quit_menu::tick();
             xc3::prompts::tick();
             {
-                const xc3::title::LogoPlace logo = xc3::title::tick() ? xc3::title::kFirstSwitch : xc3::title::LogoPlace{};
+                const xc3::title::LogoPlace logo = xc3::title::tick(xc3_hud_title_up()) ? xc3::title::kFirstSwitch : xc3::title::LogoPlace{};
                 xc3_hud_title_logo({logo.scale, logo.x, logo.y});
             }
             xc3_rewards_tick();

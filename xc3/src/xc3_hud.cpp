@@ -365,6 +365,11 @@ void xc3_hud_title_logo(const hud::Root& r) {
     g_logo = r;
 }
 
+bool xc3_hud_title_up() {
+    std::lock_guard<std::mutex> lk(g_mu);
+    return std::any_of(g_live.begin(), g_live.end(), [](const Live& v) { return v.name.starts_with("mnu001_cont01"); });
+}
+
 // Each presented frame, on the game's main thread. `quarter`: a quarter of a second has passed, time to read the settings again.
 void xc3_hud_tick(Ctx* c, bool quarter) {
     if (quarter) {

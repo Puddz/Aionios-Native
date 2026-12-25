@@ -85,6 +85,8 @@ inline bool place_node(Ctx* c, uint64_t node, const nxrt::hud::Root& r) {
 void xc3_hud_menus_tick(Ctx* c, bool quarter, std::vector<xc3ui::Live>& live);
 // Gives the logo on the title screen this size and place; {} is the game's own.
 void xc3_hud_title_logo(const nxrt::hud::Root& r);
+// Is the title screen's layout there (drawn or not)?
+bool xc3_hud_title_up();
 // Is the group of that name drawn now, in the top of the layout?
 bool xc3_hud_group_drawn(const xc3ui::Live& v, const char* name);
 // Calls fn for each group right under a layout's root node, drawn or not.
