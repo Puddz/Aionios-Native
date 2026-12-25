@@ -422,7 +422,7 @@ void pump_platform_events(bool any_pad) {
     if (nxrt::platform::quit_requested()) {
         NXLOG_I("input", "window close requested: exiting");
         nxrt::log_flush();
-        std::_Exit(0);
+        std::_Exit(nxrt::platform::quit_code());   // not 0 when the F1 menu's Restart asked for it
     }
 }
 

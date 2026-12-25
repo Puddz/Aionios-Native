@@ -81,6 +81,7 @@ GAME_ENV = {
 }
 
 EXIT_OK, EXIT_FAIL, EXIT_INPUT, EXIT_MISSING = 0, 1, 2, 4
+RESTART_CODE = 82           # the game ended because the player chose Restart in the F1 menu: start it again
 
 
 # ---- output -----------------------------------------------------------------------------------------------------
@@ -1742,10 +1743,26 @@ def rebuild_code(L, a):
 
 
 def cmd_play(a):
+    """Plays until the player quits. Restart in the F1 menu ends the game with RESTART_CODE; everything before a start is
+    then done again, so what was changed meanwhile (settings, mods, an upscaler's files) counts as after any other start."""
+    left = a.seconds            # how long the game may run in all (tests); 0: no limit
+    while True:
+        rc, started = play_once(a, left)
+        if rc != RESTART_CODE:
+            return rc
+        if a.seconds > 0:
+            left -= time.monotonic() - started
+            if left <= 0:
+                return EXIT_OK
+        print("restarting the game", flush=True)
+
+
+def play_once(a, seconds):
+    """One start of the game: its exit code (or the setup's, when it could not start) and when it began."""
     L = Layout(a)
     if not L.exe.is_file() or not L.ini.is_file():
         print("error: the game is not built yet: run setup first", flush=True)
-        return EXIT_MISSING
+        return EXIT_MISSING, 0.0
     L.logs.mkdir(parents=True, exist_ok=True)
     # A release unpacked over this folder by hand, with no setup run after it: the build in <data> is still the old
     # release's, and the game would start with the old runtime. RecompLauncher runs the setup itself after an update
@@ -1757,7 +1774,7 @@ def cmd_play(a):
         a.game, a.force, a.fetch_zig = None, False, False
         if cmd_prepare(a) != EXIT_OK:
             print("error: the game needs a new build for this release: run the setup again", flush=True)
-            return EXIT_MISSING
+            return EXIT_MISSING, 0.0
     # A data folder whose nxrt.ini a launcher made before the setup ran (ensure_ini): mended here too, since a finished
     # build does not run the setup's stages again.
     ensure_ini(L, Reporter(L.logs / "setup.log").log)
@@ -1768,7 +1785,7 @@ def cmd_play(a):
         print("the mods' code patches changed: building the game's code again before it starts", flush=True)
         if rebuild_code(L, a) != EXIT_OK:
             print("error: the game could not be built with the mods' code patches (see logs/setup.log)", flush=True)
-            return EXIT_FAIL
+            return EXIT_FAIL, 0.0
     # DLSS chosen (in the launcher, or in the F1 page last time) but NVIDIA's DLLs not here yet: fetch them first. On failure
     # the runtime says so in its log and upscales with the built-in temporal upscaler instead.
     if (wants_dlss(L) or wants_framegen(L)) and not dlss_ready(L):
@@ -1779,6 +1796,7 @@ def cmd_play(a):
     argv = [str(L.exe), "--exefs", str(L.code_exefs()), "--link", "host", "--gfx", "headless" if a.headless else "window",
             "--log", str(log)]
     env = game_env(L, a.headless)
+    env["NXRT_PLAY_RESTART_CODE"] = str(RESTART_CODE)
     if not a.vault:
         combat_environment(L, env)
     configure_ffmpeg(L, env, Reporter(L.logs / "setup.log").log)
@@ -1797,9 +1815,10 @@ def cmd_play(a):
         env["NXRT_XC3_VAULT"] = "1"
         env["NXRT_XC3_IRIS"] = "0"  # Vault has no combat package. Leave the main game preference intact.
     print("starting %s%s (log %s)" % (L.exe.name, " as the standalone Heroes' Vault" if a.vault else "", log), flush=True)
+    started = time.monotonic()
     p = subprocess.Popen(argv, cwd=str(L.data), env=env)
     try:
-        rc = p.wait(timeout=a.seconds if a.seconds > 0 else None)
+        rc = p.wait(timeout=seconds if seconds > 0 else None)
     except subprocess.TimeoutExpired:
         p.kill()
         p.wait()
@@ -1813,7 +1832,7 @@ def cmd_play(a):
             pass
     if not a.no_shaders:
         cmd_shaders(a)
-    return rc
+    return rc, started
 
 
 def cmd_status(a):
@@ -1824,6 +1843,7 @@ def cmd_status(a):
         "built": state.get("complete") == recipe_key(L) and L.exe.is_file(),
         "game": state.get("game", {}).get("path"),
         "exe": L.exe.is_file(),
+        "patches_changed": L.exe.is_file() and patches_changed(L, state),     # the next start builds the game's code again
         "shaders": sum(1 for _ in L.spirv.glob("*.spv")) if L.spirv.is_dir() else 0,
         "missing_tools": check_tools(L),
         "dlss": dlss_ready(L),

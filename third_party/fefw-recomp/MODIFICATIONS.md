@@ -925,3 +925,6 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2026-12-24: `[nvn] smooth_menu_blur`: the blurred picture behind some of Xenoblade Chronicles 3's screens has no stripes any more (new
   runtime/src/gfx/nvn/nvn_spirv_menu_blur.h, called in nvn_shaders.cpp `move_pool_arrays`; nvn_gpl.cpp `prepare_options` holds the key). New
   runtime/tests/gfx/test_smooth_menu_blur.cpp and smooth_menu_blur_spirv.inc. Regenerated runtime/docs/CONFIG.md.
+- 2026-12-25: a Restart button beside Quit game in the F1 menu: the process ends with the code in `[play] restart_code`, and whoever started it starts it again
+  (`platform::request_quit` takes an exit code, new `platform::quit_code`; `UiHost::can_restart` and `request_restart`; runtime/include/nxrt/platform.h,
+  runtime/src/gfx/platform.cpp, runtime/src/gfx/play/{play.cpp,play_ui.cpp,play_ui.h}). Regenerated runtime/docs/CONFIG.md.

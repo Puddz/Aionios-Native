@@ -26,6 +26,7 @@ constexpr Uint64 kFullscreenWaitMs = 2000;
 // All SDL state lives in this file. Everything runs on the thread that created the window.
 bool g_inited = false;
 bool g_quit = false;
+int g_quit_code = 0;                  // what the process ends with (request_quit)
 SDL_Window* g_window = nullptr;
 char g_title[192] = {};   // the last title set on the window (window_title()); the overlay's title note reads it back
 
@@ -608,7 +609,12 @@ bool quit_requested() { return g_quit; }
 
 void clear_quit() { g_quit = false; }
 
-void request_quit() { g_quit = true; }
+void request_quit(int code) {
+    g_quit_code = code;      // before the flag: another thread ends the process as soon as it sees that
+    g_quit = true;
+}
+
+int quit_code() { return g_quit_code; }
 
 uint64_t ticks_ns() { return SDL_GetTicksNS(); }
 

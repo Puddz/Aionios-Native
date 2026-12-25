@@ -294,6 +294,11 @@ void sanitize(Settings& s) {
     if (s.audio.device.empty()) s.audio.device = "default";
 }
 
+Page& settings_page() {
+    static Page page;
+    return page;
+}
+
 void apply_now(UiHost& host, Page& p) {
     stop_rebind(host, p);
     p.edit.fps = host.settings().fps;
@@ -2409,7 +2414,7 @@ void draw_category_tabs(Page& p) {
 }  // namespace
 
 void draw_settings_page(UiHost& host) {
-    static Page page;
+    Page& page = settings_page();
     Page& p = page;
     static int last_frame = -2;
     const int frame = ImGui::GetFrameCount();
@@ -2564,22 +2569,21 @@ void draw_settings_menu(UiHost& host, gfx::Overlay& ov) {
         const float close_w = px(92.0f);
         const float lang_w = px(96.0f);
         const float quit_w = px(104.0f);
+        const bool can_restart = host.can_restart();
+        const float restart_w = can_restart ? px(104.0f) : 0.0f;
         const float right_x = ImGui::GetWindowContentRegionMax().x;
-        ImGui::SameLine(std::max(px(260.0f), right_x - close_w - lang_w - quit_w - px(18.0f)));
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.46f, 0.14f, 0.16f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.62f, 0.20f, 0.22f, 1.0f));
-        if (ImGui::Button(tr("退出游戏", "Quit game"), ImVec2(quit_w, 0.0f))) ImGui::OpenPopup("##quit_confirm");
-        const ImGuiID quit_id = ImGui::GetItemID();
-        const bool quit_foc = ImGui::IsItemFocused();
-        ImGui::PopStyleColor(2);
-        if (ImGui::BeginPopupModal("##quit_confirm", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) {
-            ImGui::TextUnformatted(tr("退出游戏？上次存档之后的进度将会丢失。", "Quit the game? Progress since your last save is lost."));
+        ImGui::SameLine(std::max(px(260.0f), right_x - close_w - lang_w - quit_w - restart_w - px(can_restart ? 30.0f : 18.0f)));
+        // A question before the running game is ended. True: the player said yes.
+        const auto confirm = [](const char* id, const char* question, const char* yes) {
+            bool go = false;
+            if (!ImGui::BeginPopupModal(id, nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) return go;
+            ImGui::TextUnformatted(question);
             ImGui::Dummy(ImVec2(0.0f, px(6.0f)));
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.46f, 0.14f, 0.16f, 1.0f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.62f, 0.20f, 0.22f, 1.0f));
-            if (ImGui::Button(tr("退出", "Quit"), ImVec2(px(104.0f), 0.0f))) {
+            if (ImGui::Button(yes, ImVec2(px(104.0f), 0.0f))) {
                 ImGui::CloseCurrentPopup();
-                host.request_exit();
+                go = true;
             }
             ImGui::PopStyleColor(2);
             ImGui::SameLine();
@@ -2591,7 +2595,27 @@ void draw_settings_menu(UiHost& host, gfx::Overlay& ov) {
             if (ImGui::Button(tr("取消", "Cancel"), ImVec2(px(104.0f), 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape) || outside)
                 ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
+            return go;
+        };
+        bool restart_foc = false;
+        if (can_restart) {
+            if (ImGui::Button(tr("重新启动", "Restart"), ImVec2(restart_w, 0.0f))) ImGui::OpenPopup("##restart_confirm");
+            restart_foc = ImGui::IsItemFocused();
+            if (confirm("##restart_confirm", tr("重新启动游戏？上次存档之后的进度将会丢失。", "Restart the game? Progress since your last save is lost."),
+                        tr("重新启动", "Restart"))) {
+                if (Page& p = settings_page(); p.dirty) apply_now(host, p);     // Apply & Save was forgotten
+                host.request_restart();
+            }
+            ImGui::SameLine();
         }
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.46f, 0.14f, 0.16f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.62f, 0.20f, 0.22f, 1.0f));
+        if (ImGui::Button(tr("退出游戏", "Quit game"), ImVec2(quit_w, 0.0f))) ImGui::OpenPopup("##quit_confirm");
+        const ImGuiID quit_id = ImGui::GetItemID();
+        const bool quit_foc = ImGui::IsItemFocused();
+        ImGui::PopStyleColor(2);
+        if (confirm("##quit_confirm", tr("退出游戏？上次存档之后的进度将会丢失。", "Quit the game? Progress since your last save is lost."), tr("退出", "Quit")))
+            host.request_exit();
         ImGui::SameLine();
         if (ImGui::Button(g_zh ? "EN / 中文" : "中文 / EN", ImVec2(lang_w, 0.0f))) {
             g_zh = !g_zh;
@@ -2603,7 +2627,7 @@ void draw_settings_menu(UiHost& host, gfx::Overlay& ov) {
         ImGui::SameLine();
         if (ImGui::Button(tr("关闭 (F1)", "Close (F1)"), ImVec2(close_w, 0.0f))) ov.request_hide();
         const bool close_foc = ImGui::IsItemFocused();
-        bool hdr_foc = quit_foc || lang_foc || close_foc;
+        bool hdr_foc = restart_foc || quit_foc || lang_foc || close_foc;
         if (g_pane.focus_header && !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup)) {
             focus_widget(quit_id, ImGui::GetCurrentWindow());
             g_pane.focus_header = false;

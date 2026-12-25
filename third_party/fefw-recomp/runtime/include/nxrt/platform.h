@@ -84,7 +84,8 @@ bool gamepad_rumble(uint32_t id, uint16_t low, uint16_t high, uint32_t duration_
 int pump_events(bool wait = false, int timeout_ms = -1);
 bool quit_requested();
 void clear_quit();
-void request_quit();
+void request_quit(int code = 0);   // code: what the process then ends with
+int quit_code();
 
 uint64_t ticks_ns();                          // SDL_GetTicksNS
 

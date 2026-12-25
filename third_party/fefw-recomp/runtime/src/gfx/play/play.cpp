@@ -223,6 +223,7 @@ struct G {
     Settings settings;
     Settings pending;
     bool have_pending = false;
+    std::atomic<bool> restart_wanted{false};   // the menu's Restart: once the pending settings are written
     bool dirty = false;                  // settings changed in the game (Alt+Enter): written at stop
     std::string path;
     bool loaded = false, started = false, load_ok = true;
@@ -645,7 +646,7 @@ void vib_sink(uint32_t slot, int hand, const hid::VibrationValue& v, void*) {
 
 namespace {
 
-[[noreturn]] void quit_now(const char* why) { exit_process(0, "pass", why); }
+[[noreturn]] void quit_now(const char* why) { exit_process(platform::quit_code(), "pass", why); }
 
 void set_window_mode(const std::string& mode) {
     G& st = g();
@@ -981,6 +982,11 @@ thread_local bool t_in_update = false;
 
 void apply_pending_settings(uint64_t now) {
     G& st = g();
+    const bool restart = st.restart_wanted.load();      // before the settings: what was chosen before Restart is in them
+    struct ThenRestart {
+        bool on;
+        ~ThenRestart() { if (on) platform::request_quit(static_cast<int>(config_get_int("play", "restart_code", 0))); }
+    } then_restart{restart};
     std::unique_lock<std::mutex> lk(st.mu);
     if (!st.have_pending) return;
     Settings s = st.pending;
@@ -1417,6 +1423,12 @@ public:
     void request_exit() override {
         diag_set_exiting();
         platform::request_quit();
+    }
+    bool can_restart() const override { return config_get_int("play", "restart_code", 0) != 0; }
+    void request_restart() override {
+        NXLOG_I(kTag, "restart asked for in the menu");
+        diag_set_exiting();
+        g().restart_wanted.store(true);     // apply_pending_settings ends the process
     }
 };
 Host g_host;

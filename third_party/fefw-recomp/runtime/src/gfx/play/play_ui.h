@@ -52,6 +52,9 @@ public:
     virtual bool reserved_key(const InputId& id) const { (void)id; return false; }
     // Cleanly exits the application (e.g. Exit Game button in the bottom bar of the F1 settings overlay).
     virtual void request_exit() {}
+    // Ends the process with the code that asks whoever started it to start it again ([play] restart_code). False: nobody would.
+    virtual bool can_restart() const { return false; }
+    virtual void request_restart() {}
 };
 
 // Draws the settings menu: pages Display, Graphics, Controls (mouse, keyboard bindings, gamepad, Switch layout, status), Audio and About, plus
