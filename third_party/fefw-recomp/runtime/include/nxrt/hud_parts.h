@@ -30,6 +30,8 @@ struct Part {
     bool system = false;        // neither of the field nor of a battle: it shows anywhere, and seldom (the subtitles). The editor draws a sample in it
     bool menu = false;          // a piece of the menu page that is on the screen (set_menu_parts)
     bool pinned = false;        // it stands over something in the world, where the game puts it: no place of its own, only size, opacity and hiding
+    bool chain = false;         // shows during a Chain Attack
+    bool roams = false;         // the game shows it in more than one place (set_away): all of it is kept inside view(), wherever it is
 };
 struct Place {
     float x = 0.0f, y = 0.0f;   // from where the part would stand without it
@@ -45,6 +47,7 @@ struct Box { float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f; };
 // The game module: its parts, once at start. `parts` must stay alive.
 void set_parts(const Part* parts, int count);
 void set_base(int part, const Base& b);
+void set_away(int part, float x, float y);                   // the game shows it this far from its usual box at the moment: box() and root() follow
 // What a part's own coordinates go through: a point p of it is shown at (x, y) + scale * p. `hidden`: put it out of sight instead.
 struct Root { float scale = 1.0f, x = 0.0f, y = 0.0f; bool hidden = false; float opacity = 1.0f; };
 Root root(int part);
@@ -101,6 +104,8 @@ int sample();
 // Set by the game module: the HUD of a battle is on the screen. The editor shows those parts first then.
 void set_battle(bool on);
 bool battle();
+void set_chain(bool on);                                     // the same for a Chain Attack that is running
+bool chain();
 
 // Where the game's picture is in the window, in shares of the window's size: the present pass.
 void set_picture(float x, float y, float w, float h);

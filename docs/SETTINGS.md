@@ -201,8 +201,8 @@ python tools/ci/check_play_settings.py  # controls.ini keys: read and written, n
 F1, **Display**, **Edit HUD** puts a frame over each part of the game's HUD. Drag a frame to move the part, drag its corner (or
 turn the wheel) to size it from 20 to 200 percent, right-click to hide it. The **Opacity** slider (or Ctrl and the wheel) fades the
 part, from 100 percent (the game's own) to 0. Frames snap to the screen, the middle and each other; hold Shift to stop that.
-**Field**, **Battle**, **Menu** and **System** choose which frames are shown, so the battle parts can be placed while standing in the
-field.
+**Field**, **Battle**, **Chain Attack**, **Menu** and **System** choose which frames are shown, so the battle parts can be placed while
+standing in the field.
 The keyboard and a controller work too; the small window lists their keys. Changes show in the game at once and are saved as you make
 them. **Undo changes** goes back to how it was when you opened the editor.
 
@@ -215,8 +215,14 @@ when the game shows it.
 Three more parts under **System** stand over the world: the marker of a quest's destination with its distance, the icons over people with
 their names, and the balloons with what people say. The game puts them where they belong, so they can be sized, faded and hidden but not moved. Their frames in the editor
 hold samples; the real ones change along with them. A large quest marker comes in a little at the screen's edge, so that its distance
-stays readable. The markers of rest spots and other places, damage numbers, the Chain Attack screens and other pop-ups stay the game's
-own.
+stays readable. The markers of rest spots and other places, damage numbers and other pop-ups stay the game's own.
+
+**Chain Attacks.** Under **Chain Attack**: the Chain Orders to pick from, the chosen order with its Tactical Points and completion bonus, the
+row of characters, the Arts, the damage with the gauge, the points of an attack and their bonuses, the special attack notice and the "End Chain Attack"
+prompt. The party's and the enemy's HP bars are there too, since they stay on the screen. The gauge with the "Chain Attack" button of a normal
+fight is a part of its own, under **Battle**. Some pieces move by themselves: the chosen order flies from the row of three to its own place, and to the
+middle when it is complete, and the characters stand in the middle while an order is picked. They take your move along. The banners across the
+whole screen and the cut-in pictures stay the game's own. The frames show while no Chain Attack runs; opened during one, the editor starts there.
 
 **The menus.** Open the page you want to change in the game (the main menu, Characters, Items, Quests, ...), then the editor: it starts on
 **Menu**, with a frame round each panel of that page. The editor works the panels out from what is on the screen, so every page has its

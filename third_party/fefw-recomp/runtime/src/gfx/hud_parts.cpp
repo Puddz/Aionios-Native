@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 #include "nxrt/gfx_tuning.h"
@@ -26,8 +27,10 @@ struct State {
     int count = 0;
     std::vector<Place> places;
     std::vector<Base> bases;
+    std::vector<std::pair<float, float>> away;   // set_away
     bool enabled = false;
     bool battle = false;
+    bool chain = false;
     std::string saved;         // the layout's text as last loaded or saved
     bool changed = false;      // places were set since
     int64_t edited_ms = -1'000'000;
@@ -61,9 +64,9 @@ Root root_of(const Part& p, const Base& b, const Place& pl) {
 
 Box box_of(const Part& p, const Root& r) { return {r.x + r.scale * p.x, r.y + r.scale * p.y, r.scale * p.w, r.scale * p.h}; }
 
-// One axis: how far to move [at, at + len] so that kKeepInView units of it are inside [lo, hi].
-float push_in(float at, float len, float lo, float hi) {
-    const float keep = std::min(len, kKeepInView);
+// One axis: how far to move [at, at + len] so that `want` units of it are inside [lo, hi].
+float push_in(float at, float len, float lo, float hi, float want = kKeepInView) {
+    const float keep = std::min({len, want, hi - lo});
     return std::clamp(at, lo + keep - len, hi - keep) - at;
 }
 
@@ -72,6 +75,22 @@ const Part* fixed(const State& s, int i) { return i >= 0 && i < s.count ? &s.par
 const Piece* piece(const State& s, int i) {
     const int k = i - s.count;
     return i >= s.count && k < static_cast<int>(s.menu.size()) ? s.menu[static_cast<size_t>(k)].get() : nullptr;
+}
+// Where the game shows fixed part `i` at the moment, and its root, pushed so far that all of a part that roams is on the screen.
+Box away_box(const State& s, int i, const Root& r) {
+    const auto [x, y] = s.away[static_cast<size_t>(i)];
+    Box b = box_of(s.parts[i], r);
+    b.x += r.scale * x;
+    b.y += r.scale * y;
+    return b;
+}
+Root root_in_view(const State& s, int i, const Place& p) {
+    Root r = root_of(s.parts[i], s.bases[static_cast<size_t>(i)], p);
+    if (!s.parts[i].roams || p.own()) return r;
+    const Box v = view(), b = away_box(s, i, r);
+    r.x += push_in(b.x, b.w, v.x, v.x + v.w, b.w);
+    r.y += push_in(b.y, b.h, v.y, v.y + v.h, b.h);
+    return r;
 }
 // A menu piece's place is kept for the HUD's plane; the editor sees it from the piece's anchor, like every other part's.
 Place piece_place(const State& s, const Piece& p) {
@@ -145,6 +164,7 @@ void set_parts(const Part* parts, int count) {
     s.count = count;
     s.places.assign(static_cast<size_t>(count), {});
     s.bases.assign(static_cast<size_t>(count), {});
+    s.away.assign(static_cast<size_t>(count), {});
     s.menu.clear();
     s.menu_next.clear();
     s.menu_waits = false;
@@ -161,7 +181,7 @@ Root root(int i) {
     std::lock_guard<std::mutex> lk(s.mu);
     if (const Piece* m = piece(s, i)) return root_of(m->part, Base{}, s.enabled ? piece_place(s, *m) : Place{});
     if (!fixed(s, i)) return {};
-    return root_of(s.parts[i], s.bases[static_cast<size_t>(i)], s.enabled ? s.places[static_cast<size_t>(i)] : Place{});
+    return root_in_view(s, i, s.enabled ? s.places[static_cast<size_t>(i)] : Place{});
 }
 
 int count() {
@@ -219,18 +239,32 @@ void reset() {
     s.changed = true;
 }
 
+void set_away(int i, float x, float y) {
+    State& s = st();
+    std::lock_guard<std::mutex> lk(s.mu);
+    if (i >= 0 && i < s.count) s.away[static_cast<size_t>(i)] = {x, y};
+}
+
 Box box_at(int i, const Place& p) {
     State& s = st();
     std::lock_guard<std::mutex> lk(s.mu);
     if (const Piece* m = piece(s, i)) return box_of(m->part, root_of(m->part, Base{}, p));
     if (!fixed(s, i)) return {};
-    return box_of(s.parts[i], root_of(s.parts[i], s.bases[static_cast<size_t>(i)], p));
+    return away_box(s, i, root_in_view(s, i, p));
 }
 
 Box box(int i) { return box_at(i, enabled() ? place(i) : Place{}); }
 
 Place keep_in_view(int i, Place p) {
     if (part(i).pinned) return p;
+    if (part(i).roams) {
+        State& s = st();
+        std::lock_guard<std::mutex> lk(s.mu);
+        const Root is = root_of(s.parts[i], s.bases[static_cast<size_t>(i)], p), in = root_in_view(s, i, p);
+        p.x += in.x - is.x;
+        p.y += in.y - is.y;
+        return p;
+    }
     const Box v = view(), b = box_at(i, p);
     p.x += push_in(b.x, b.w, v.x, v.x + v.w);
     p.y += push_in(b.y, b.h, v.y, v.y + v.h);
@@ -366,6 +400,18 @@ bool battle() {
     State& s = st();
     std::lock_guard<std::mutex> lk(s.mu);
     return s.battle;
+}
+
+void set_chain(bool on) {
+    State& s = st();
+    std::lock_guard<std::mutex> lk(s.mu);
+    s.chain = on;
+}
+
+bool chain() {
+    State& s = st();
+    std::lock_guard<std::mutex> lk(s.mu);
+    return s.chain;
 }
 
 void set_enabled(bool on) {

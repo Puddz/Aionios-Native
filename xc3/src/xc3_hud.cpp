@@ -15,6 +15,8 @@
 // moves their root nodes, so what is right under the root is sized (kPinned). The rest over the world is left alone: the markers of places,
 // the names of enemies, damage numbers.
 //
+// The screens of a Chain Attack are groups of a few layouts (kChainGroups).
+//
 // The game's menus are done in xc3_hud_menus.cpp.
 #include <algorithm>
 #include <atomic>
@@ -44,14 +46,17 @@ constexpr const char* kTag = "xc3";
 using namespace xc3ui;
 constexpr uint64_t kLayoutMade  = 0x7100f85580ull;    // (factory, x1 layout): keeps a new layout; called twice for each
 constexpr uint64_t kLayoutGone  = 0x7100f77c30ull;    // the layout's deleting destructor
+constexpr uint64_t kChainAttack = 0x7101acc910ull, kChainStateAt = 0x127;   // -> -> the Chain Attack; its state, 0 = none is running
+constexpr uint8_t kPickState = 51;                    // the Chain Orders are on the screen (50: they come in)
 
 // The parts, in the order the editor walks them. The boxes were measured in pictures at 16:9, each at its largest (seven in the party, both
 // sets of Arts, a two-line place name).
 enum { kParty, kEnemy, kTactics, kArts, kSheathe, kCounter, kMap, kGauge, kGoal, kItems, kSold, kShortcuts, kHints, kSubtitles,
-       kQuestMarker, kPeople, kSpeech, kPartCount };
+       kQuestMarker, kPeople, kSpeech,
+       kChainGauge, kOrders, kOrder, kMembers, kChainArts, kDamage, kPoints, kBonuses, kNotice, kEndChain, kPartCount };
 constexpr hud::Part kParts[kPartCount] = {
-    {"party", "队伍 HP", "Party", true, true, 0, 12, 306, 680, 0, 0},
-    {"enemy", "敌人 HP", "Enemy HP", true, true, 520, 24, 880, 116, 960, 0},
+    {"party", "队伍 HP", "Party", true, true, 0, 12, 306, 680, 0, 0, false, false, false, true},
+    {"enemy", "敌人 HP", "Enemy HP", true, true, 520, 24, 880, 116, 960, 0, false, false, false, true},
     {"tactics", "战术与左侧战技", "Tactics, left Arts", false, true, 170, 760, 740, 270, 0, 1080},
     {"arts", "战技", "Arts", false, true, 1030, 715, 740, 330, 1920, 1080},
     {"sheathe", "收刀提示", "Sheathe prompt", false, true, 1600, 520, 155, 170, 1920, 540},
@@ -67,6 +72,17 @@ constexpr hud::Part kParts[kPartCount] = {
     {"quest_marker", "任务目的地标记", "Quest marker", false, false, 420, 240, 126, 132, 483, 303, true, false, true},   // where the editor draws samples of these three
     {"npc_icons", "人物图标与名字", "NPC icons and names", false, false, 250, 480, 342, 108, 332, 564, true, false, true},
     {"npc_speech", "对话气泡", "Speech balloons", false, false, 1340, 700, 480, 122, 1580, 822, true, false, true},
+    {"chain_gauge", "连锁攻击槽", "Chain Attack gauge", false, true, 1604, 490, 290, 270, 1920, 540},
+    // During a Chain Attack. Where a piece stands somewhere else for a while (the order in the middle when it is done), the box is its usual place.
+    {"chain_orders", "选择连锁指令", "Chain Orders to pick", false, false, 390, 120, 1140, 770, 960, 540, false, false, false, true},
+    {"chain_order", "当前指令与战术点", "Order and Tactical Points", false, false, 1385, 0, 535, 525, 1920, 0, false, false, false, true},
+    {"chain_members", "连锁攻击角色", "Chain characters", false, false, 30, 765, 785, 205, 0, 1080, false, false, false, true, true},
+    {"chain_arts", "连锁攻击战技", "Chain Arts", false, false, 837, 800, 865, 250, 1920, 1080, false, false, false, true},
+    {"chain_damage", "伤害倍率与连锁攻击槽", "Chain damage and gauge", false, false, 1395, 665, 505, 225, 1920, 1080, false, false, false, true, true},
+    {"chain_points", "本次攻击的点数", "Attack's points", false, false, 860, 190, 200, 155, 960, 267, false, false, false, true},
+    {"chain_bonuses", "点数加成", "Point bonuses", false, false, 480, 390, 960, 515, 960, 647, false, false, false, true},
+    {"chain_notice", "特殊攻击提示", "Special attack notice", false, false, 340, 680, 480, 75, 580, 717, false, false, false, true},
+    {"chain_end", "结束连锁攻击提示", "End Chain Attack prompt", false, false, 18, 984, 337, 78, 0, 1080, false, false, false, true},
 };
 // Screens over the world, one for each marker, and the point of it that says where: the middle of the quest's hexagon, the tip of a
 // bubble's or balloon's tail. It stays put when the size changes. In the screen's own units, from its top left. `side`, `above`, `below`: how
@@ -80,6 +96,21 @@ constexpr int kArtsScreen = kPartCount;               // the layout of the Arts 
 constexpr const char* kShortcutsScreen = "mnu501_cont01";
 constexpr const char* kShortcutsPage = "mc_Edit";
 constexpr const char* kHintsScreen = "mnu619_cont01";
+// The gauge of a fight and the screens of a Chain Attack: several parts in one layout, each one or more groups of it (named by their path from
+// the root). The gauge's group is the button of a fight and, in a Chain Attack, stands beside the damage. Where the orders are picked the dark
+// backdrop hangs beside the cards and stays, and so do the banners across the screen and the cut-ins.
+constexpr const char* kGaugeScreen = "mnu414_cont01";
+constexpr const char* kChainScreen = "mnu414_cont02";
+struct ChainGroup { const char* screen; std::string_view path; int part; };
+constexpr ChainGroup kChainGroups[] = {
+    {kGaugeScreen, "mc_GroupGauge", kDamage}, {kGaugeScreen, "mc_Score", kDamage},
+    {kChainScreen, "mc_GroupOrder/mc_GroupOrderAnim/mc_Order01", kOrders}, {kChainScreen, "mc_GroupOrder/mc_GroupOrderAnim/mc_Order02", kOrders},
+    {kChainScreen, "mc_GroupOrder/mc_GroupOrderAnim/mc_Order03", kOrders}, {kChainScreen, "mc_GroupOrder/mc_GroupOrderAnim/mc_CompBonus", kOrders},
+    {kChainScreen, "mc_GroupOrder/mc_GroupOrderAnim/mc_TxtChainOrder", kOrders},
+    {kChainScreen, "mc_GroupInfo", kOrder}, {kChainScreen, "mc_GroupTp/mc_GroupTpGauge", kOrder},
+    {kChainScreen, "mc_GroupTp/mc_GroupTpPool", kPoints}, {kChainScreen, "mc_GroupTp/mc_GroupTpCount", kBonuses}, {kChainScreen, "mc_GroupTp/mc_GroupTpRole", kBonuses},
+    {kChainScreen, "mc_GroupRoleSel", kMembers}, {kChainScreen, "mc_Guide", kEndChain},
+};
 struct Screen { const char* name; int part; };
 constexpr Screen kScreens[] = {
     {"mnu402_cont01", kParty},   {"mnu401_cont01", kEnemy}, {"mnu426_cont01", kCounter}, {"mnu302_cont01", kMap}, {"mnu609_cont02", kGauge},
@@ -87,6 +118,7 @@ constexpr Screen kScreens[] = {
     {"mnu316_cont01", kItems},   {"mnu318_cont01", kSold},   {"mnu702_cont01", kSubtitles},
     {"mnu417_cont01", kArtsScreen},
     {"mnu304_cont01", kQuestMarker}, {"mnu308_cont01", kPeople}, {"mnu307_cont01", kSpeech},
+    {"mnu414_cont06", kChainArts}, {"mnu414_cont07", kNotice},
 };
 
 std::mutex g_mu;            // layouts are made on the game's loading threads too
@@ -161,6 +193,35 @@ void place_pinned(Ctx* c, Live& v, const Pinned& p, const hud::Root& now) {
     xc3_hud_each_group(root, [&](uint64_t group, std::string_view) {
         if (place_node(c, group, r)) v.changed = root;
     });
+}
+
+uint8_t chain_attack() {   // the state of the one that is running, 0 for none
+    const uint64_t p = at<uint64_t>(g_base + (kChainAttack - 0x7100000000ull)), chain = p ? at<uint64_t>(p) : 0;
+    return chain ? at<uint8_t>(chain + kChainStateAt) : 0;
+}
+
+void place_chain(Ctx* c, Live& v, const hud::Root (&roots)[kPartCount], bool running) {
+    const uint64_t root = at<uint64_t>(v.layout + kRootAt);
+    if (!root || !nxrt::mem::is_mapped(root, kUserTransformAt + 8)) return;
+    if (v.changed != root) {   // nothing to do before the player has changed one of its parts
+        v.changed = 0;
+        const auto own = [](const hud::Root& r) { return r.scale == 1.0f && r.x == 0.0f && r.y == 0.0f && r.opacity == 1.0f && !r.hidden; };
+        if (std::all_of(std::begin(kChainGroups), std::end(kChainGroups), [&](const ChainGroup& g) { return v.name != g.screen || own(roots[g.part]); }) &&
+            (v.name != kGaugeScreen || own(roots[kChainGauge]))) return;
+    }
+    const auto walk = [&](const auto& self, uint64_t node, const std::string& in) -> void {
+        xc3_hud_each_group(node, [&](uint64_t group, std::string_view name) {
+            const std::string path = in + std::string(name);
+            bool deeper = false;
+            for (const ChainGroup& g : kChainGroups) {
+                if (v.name != g.screen || !g.path.starts_with(path)) continue;
+                if (g.path.size() > path.size()) deeper |= g.path[path.size()] == '/';
+                else if (place_node(c, group, roots[g.part == kDamage && !running ? kChainGauge : g.part])) v.changed = root;
+            }
+            if (deeper) self(self, group, path + "/");
+        });
+    };
+    walk(walk, root, "");
 }
 
 // The game does not draw what is wholly outside the HUD's own area: neither a window (portraits, bars and the map are drawn in windows of their
@@ -334,12 +395,18 @@ void xc3_hud_tick(Ctx* c, bool quarter) {
     t.ui_past_top.store(moved && hud::enabled(), rlx);
     std::lock_guard<std::mutex> lk(g_mu);
     sort_shortcuts();
+    const uint8_t state = chain_attack();
+    const bool chain = state != 0, pick = state == kPickState || state == kPickState - 1;
+    hud::set_chain(chain);
+    hud::set_away(kMembers, pick ? 538.0f : 0.0f, pick ? 80.0f : 0.0f);   // in the middle, and lower down, while an order is picked
+    hud::set_away(kDamage, 0.0f, pick ? 166.0f : 0.0f);
     bool battle = false;
     for (Live& v : g_live) {
         const auto pin = std::find_if(std::begin(kPinned), std::end(kPinned), [&](const Pinned& p) { return p.part == v.part; });
         if (v.part == kArtsScreen) battle |= on_screen(v);
         else if (pin != std::end(kPinned)) place_pinned(c, v, *pin, roots[v.part]);
         else if (v.part >= 0) place(c, v, roots[v.part]);
+        else if (v.name == kGaugeScreen || v.name == kChainScreen) place_chain(c, v, roots, chain);
         else if (v.name.starts_with("mnu001_cont01")) place_logo(c, v);   // one file for each language
         else if (v.changed) place(c, v, hud::Root{});   // was a part a moment ago (sort_shortcuts)
     }

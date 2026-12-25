@@ -205,6 +205,25 @@ NXTEST(menu_places_in_the_text) {
     CHECK(hud::format().empty());
 }
 
+NXTEST(all_of_a_part_that_roams_stays_in_view) {
+    static constexpr hud::Part part[] = {{"row", "", "Row", false, false, 30, 765, 785, 205, 0, 1080, false, false, false, true, true}};
+    hud::set_parts(part, 1);
+    hud::set_enabled(true);
+    nxrt::gfx::tuning().ui_squeeze.store(1.0f);
+    hud::set_away(0, 538.0f, 80.0f);                     // the game shows it in the middle for now
+    CHECK(near(hud::box(0).x, 568.0f) && near(hud::box(0).y, 845.0f));
+    CHECK(near(hud::root(0).x, 0.0f) && near(hud::root(0).y, 0.0f));
+    hud::set_place(0, {-516.0f, -145.0f});
+    CHECK(near(hud::box(0).x, 52.0f) && near(hud::root(0).x, -516.0f));
+    hud::set_away(0, 0.0f, 0.0f);                        // and now at the left: the same move would take it off the screen
+    CHECK(near(hud::box(0).x, 0.0f) && near(hud::root(0).x, -30.0f) && near(hud::box(0).y, 620.0f));
+    CHECK(near(hud::place(0).x, -516.0f));               // the player's place stays
+    CHECK(near(hud::keep_in_view(0, hud::place(0)).x, -30.0f));
+    hud::set_place(0, {0.0f, 0.0f, 0.5f});
+    hud::set_away(0, 538.0f, 80.0f);
+    CHECK(near(hud::box(0).x, 284.0f) && near(hud::box(0).w, 392.5f));
+}
+
 NXTEST(some_of_a_part_stays_in_view) {
     start();
     hud::Place p = hud::keep_in_view(1, {5000.0f, -5000.0f, 1.0f, false});

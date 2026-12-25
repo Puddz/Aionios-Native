@@ -245,9 +245,9 @@ NXTEST(hud_editor_with_mouse_keyboard_and_pad) {
     static constexpr hud::Part kParts[] = {   // the window is 800 x 450: 1 pixel is 2.4 HUD units
         {"list", "", "List", true, true, 0, 0, 240, 600, 0, 0},
         {"map", "", "Map", true, false, 1680, 0, 240, 240, 1920, 0},
-        {"arts", "", "Arts", false, true, 1200, 720, 600, 240, 1920, 1080},
-        {"speech", "", "Speech", false, false, 360, 900, 1200, 110, 960, 1010, true},
-        {"quest_marker", "", "Marker", false, false, 240, 240, 120, 132, 300, 300, true, false, true},
+        {"arts", "", "Arts", false, true, 1200, 720, 600, 240, 1920, 1080, false, false, false, true},
+        {"speech", "", "Speech", false, false, 120, 900, 1680, 110, 960, 1010, true},
+        {"quest_marker", "", "Marker", false, false, 96, 240, 120, 132, 156, 300, true, false, true},
     };
     const auto ini = std::filesystem::temp_directory_path() / "nxrt_hud_edit_test.ini";
     { std::ofstream(ini) << "; kept\n[xc3]\nhud_custom = false\n"; }
@@ -330,6 +330,12 @@ NXTEST(hud_editor_with_mouse_keyboard_and_pad) {
     CHECK_EQ(hud::format(), std::string("list 1 0 101, arts 0 -10 99"));
 
     // The menu's pieces have a filter of their own, which is empty while no page is open. The selection follows its piece when the page changes.
+    // Before it comes the Chain Attack's, where the Arts are the only one here.
+    pad(hid::kBtnY);
+    pad(hid::kBtnL);
+    pad(hid::kBtnRight);
+    CHECK_EQ(hud::format(), std::string("list 1 0 101, arts 1 -10 99"));
+    pad(hid::kBtnLeft);
     pad(hid::kBtnY);
     const std::string before = hud::format();
     press(SDL_SCANCODE_RIGHT);
@@ -347,14 +353,14 @@ NXTEST(hud_editor_with_mouse_keyboard_and_pad) {
     CHECK_EQ(hud::format(), before);
     // Two panels edge to edge: the corner that sizes D, at its lower right, and E's at its upper right are 10 units (4 pixels) apart. Each is
     // sized by its own, though E is the smaller one.
-    hud::set_menu_parts({{{"page/mc_D"}, "", "D", {0, 100, 300, 300}}, {{"page/mc_E"}, "", "E", {10, 410, 280, 300}}});
+    hud::set_menu_parts({{{"page/mc_D"}, "", "D", {0, 100, 200, 300}}, {{"page/mc_E"}, "", "E", {10, 410, 180, 300}}});
     frames(3);
-    o.handle_event(motion(125, 166));   // left of the panel
+    o.handle_event(motion(83, 166));   // left of the panel
     frames(3);
-    button(true, 125, 166);
-    o.handle_event(motion(155, 181));
+    button(true, 83, 166);
+    o.handle_event(motion(103, 196));
     frames(3);
-    button(false, 155, 181);
+    button(false, 103, 196);
     std::printf("    sized: %s\n", hud::format().c_str());
     CHECK(hud::format().find("page/mc_D") != std::string::npos && hud::format().find("page/mc_E") == std::string::npos);
     CHECK(hud::place(5).scale > 1.05f);
@@ -376,7 +382,7 @@ NXTEST(hud_editor_with_mouse_keyboard_and_pad) {
     press(SDL_SCANCODE_P);
     CHECK_EQ(hud::format(), std::string("list 1 0 101, arts 0 -10 99, speech 0 0 100 90%"));
     o.handle_event(key(SDL_SCANCODE_LCTRL, true));
-    o.handle_event(motion(630, 385));   // beside the panel
+    o.handle_event(motion(65, 385));   // beside the panel
     frames(2);
     {
         input::Event e;
@@ -396,12 +402,12 @@ NXTEST(hud_editor_with_mouse_keyboard_and_pad) {
     CHECK(hud::sample() == 4);
     press(SDL_SCANCODE_RIGHT);
     pad(hid::kBtnDown);
-    o.handle_event(motion(125, 125));
+    o.handle_event(motion(65, 125));
     frames(3);
-    button(true, 125, 125);
-    o.handle_event(motion(165, 145));
+    button(true, 65, 125);
+    o.handle_event(motion(95, 145));
     frames(3);
-    button(false, 165, 145);
+    button(false, 95, 145);
     CHECK_EQ(hud::format(), std::string("list 1 0 101, arts 0 -10 99"));
     pad(hid::kBtnZR);
     CHECK_EQ(hud::format(), std::string("list 1 0 101, arts 0 -10 99, quest_marker 0 0 101"));

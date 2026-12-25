@@ -934,3 +934,6 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   text names the larger logo without the ribbon (the work is done in xc3/src). Regenerated runtime/docs/CONFIG.md.
 - 2026-12-25: seven more entries in the F1 menu's Cheats tab (runtime/src/gfx/play/play_ui.cpp; the work is done in xc3/src). Regenerated
   runtime/docs/CONFIG.md.
+- 2026-12-25: the HUD editor has a set of parts for Chain Attacks (`Part::chain`, `set_chain`, `chain`), and a part
+  that the game shows in more than one place (`Part::roams`, `set_away`) keeps all of itself on the screen (runtime/include/nxrt/hud_parts.h,
+  runtime/src/gfx/hud_parts.cpp, runtime/src/gfx/play/play_hud_edit.cpp; checks in runtime/tests/gfx/test_gfx_overlay.cpp and test_hud_parts.cpp).

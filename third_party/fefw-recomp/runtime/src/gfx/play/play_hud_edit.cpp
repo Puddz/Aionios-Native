@@ -21,7 +21,7 @@ constexpr ImGuiConfigFlags kNav = ImGuiConfigFlags_NavEnableKeyboard | ImGuiConf
 constexpr const char* kSection = "xc3";
 
 enum class Drag { None, Move, Size };
-enum { kField, kBattle, kMenu, kSystem, kAll, kFilters };
+enum { kField, kBattle, kChain, kMenu, kSystem, kAll, kFilters };
 
 struct Editor {
     bool open = false;
@@ -46,7 +46,7 @@ bool ctrl() { return ImGui::IsKeyDown(ImGuiKey_LeftCtrl) || ImGui::IsKeyDown(ImG
 bool shift() { return ImGui::IsKeyDown(ImGuiKey_LeftShift) || ImGui::IsKeyDown(ImGuiKey_RightShift); }   // io.KeyShift needs events the overlay does not send
 bool shown(int i) {
     const hud::Part& p = hud::part(i);
-    return E.filter == kAll || (E.filter == kField ? p.field : E.filter == kBattle ? p.battle : E.filter == kMenu ? p.menu : p.system);
+    return E.filter == kAll || (E.filter == kField ? p.field : E.filter == kBattle ? p.battle : E.filter == kChain ? p.chain : E.filter == kMenu ? p.menu : p.system);
 }
 
 // HUD units to pixels of the window and back.
@@ -201,7 +201,7 @@ void mouse(const Map& m, bool on_canvas, float grip) {
                 const ImVec2 g = grip_of(over, hud::box(over));
                 E.sel = over;
                 E.drag = on_grip ? Drag::Size : part.pinned ? Drag::None : Drag::Move;
-                E.from = hud::place(over);
+                E.from = part.roams ? hud::keep_in_view(over, hud::place(over)) : hud::place(over);
                 E.mx = mx;
                 E.my = my;
                 E.cx = g.x;
@@ -432,7 +432,7 @@ bool panel() {
     const float em = ImGui::GetFontSize();
     bool done = false;
     ImGui::SetNextWindowPos(ImVec2(0.5f * disp.x, 0.5f * disp.y), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    const char* const filters[kFilters] = {tr("探索", "Field"), tr("战斗", "Battle"), tr("菜单", "Menu"), tr("系统", "System"), tr("全部", "All")};
+    const char* const filters[kFilters] = {tr("探索", "Field"), tr("战斗", "Battle"), tr("连锁攻击", "Chain Attack"), tr("菜单", "Menu"), tr("系统", "System"), tr("全部", "All")};
     const ImGuiStyle& style = ImGui::GetStyle();
     float row = 2.0f * style.WindowPadding.x - style.ItemSpacing.x;   // the filters side by side
     for (const char* f : filters) row += ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize(f).x + style.ItemSpacing.x;
@@ -496,7 +496,7 @@ void hud_edit_open(gfx::Overlay& ov) {
     E.open = true;
     E.sel = std::clamp(sel, 0, hud::count() - 1);
     E.sel_id = hud::part(E.sel).id;
-    set_filter(hud::menu() ? kMenu : hud::battle() ? kBattle : kField);   // the frames of what is on the screen now; the others are one click away
+    set_filter(hud::menu() ? kMenu : hud::chain() ? kChain : hud::battle() ? kBattle : kField);   // the frames of what is on the screen now; the others are one click away
     E.start = hud::format();
     hud::edit_frame();
     hud::set_enabled(true);
