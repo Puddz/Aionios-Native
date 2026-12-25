@@ -946,3 +946,5 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2026-12-25: fast-forward: a game module can have only some frames shown, with no wait for the frame limiter or the display for the others (`set_present_skip_period_ns`:
   runtime/include/nxrt/frame_limiter.h, runtime/src/gfx/nvn/nvn_present.cpp). F1 menu: a card for the animations of a Chain Attack (runtime/src/gfx/play/play_ui.cpp).
   Regenerated runtime/docs/CONFIG.md.
+- 2026-12-25: `[nvn] focus_margin` removed again (runtime/src/gfx/nvn/nvn_spirv_focus_margin.h, its call in nvn_shaders.cpp, its place in nvn_gpl.cpp `prepare_options`,
+  runtime/tests/gfx/test_focus_margin.cpp and focus_margin_spirv.inc): it repaired a side effect of `[xc3] zoom_near_plane`, which is gone. Regenerated runtime/docs/CONFIG.md.

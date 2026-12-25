@@ -1327,10 +1327,6 @@ int main(int argc, char **argv) {
     // and missed in the next, flickered in blurred spots (GitHub issue #32; at the console's own resolution too). A new frame now counts for an
     // eighth at most; the game's own rules against trails stay.
     if (!nxrt::config_has("nvn", "blur_history")) nxrt::config_set("nvn", "blur_history", "8");
-    // [nvn] focus_margin: the autofocus of story scenes keeps everything sharp up to two near planes behind the point it measured: 20 cm with the
-    // game's own near plane. [xc3] zoom_near_plane moves that plane out in zoomed shots, and faces fell out of focus. A hair over 0.2, so that
-    // the game's own 0.2 stays as it is.
-    if (!nxrt::config_has("nvn", "focus_margin")) nxrt::config_set("nvn", "focus_margin", "0.2001");
     // [nvn] smooth_menu_blur: the blurred picture behind some screens (Heroes' Vault: "Choose an upgrade", the results) showed fine stripes. Its
     // first pass shrinks the picture to 256 x 256 and looks at half of it only.
     if (!nxrt::config_has("nvn", "smooth_menu_blur")) nxrt::config_set("nvn", "smooth_menu_blur", "true");
