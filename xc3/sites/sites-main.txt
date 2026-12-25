@@ -113,3 +113,9 @@ midhook 71010e5d8c     # map object: s8 = the walk's squared near range (picks o
 entryhook 7101083740   # shadow map setup (the setting is read here and the renderer's map scale written)
 midhook 7101083dcc     # s2 = radius of the nearest map, just loaded (x19 = the lighting object)
 midhook 7101083ecc     # s2 = radius of the middle map, just loaded
+
+# Cheats ([xc3] cheats with item_amount or affinity_points, xc3_cheats.cpp). All three are called straight from several places,
+# so they cannot be wrapped. The caller's return address tells an item picked up on the field from one bought or crafted.
+entryhook 710032f850   # an item is given to the player (w1 = item, w2 = how many)
+entryhook 71003570b0   # Ether for the party's cylinders (w1 = how much)
+entryhook 7100364e10   # Affinity Points for a colony (w1 = colony, w2 = how many)

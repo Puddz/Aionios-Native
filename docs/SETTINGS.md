@@ -256,7 +256,7 @@ amiibo files come with the port, and it has no list of them.
 
 The F1 menu's last tab, **Cheats**, asks first: *Turn on cheats?* **Turn on** opens it and is remembered
 (`[xc3] cheats = true`); **Not now** leaves everything as it is and the tab asks again on the next click. Switching
-**Cheats** off in the tab puts the game's own rewards back, and the tab asks again after that. The tab is in the menu
+**Cheats** off in the tab stops them all and puts the game's own values back, and the tab asks again after that. The tab is in the menu
 only, not in the launcher, so that a player always meets the question in the game first.
 
 | option | file | key | default |
@@ -265,10 +265,24 @@ only, not in the launcher, so that a player always meets the question in the gam
 | Class EXP rate | `nxrt.ini` | `[xc3] reward_class_exp` | `1` |
 | Gold rate | `nxrt.ini` | `[xc3] reward_gold` | `1` |
 | Meal duration | `nxrt.ini` | `[xc3] meal_duration` | `1` (the game's own); 1x to 10x |
+| Damage taken | `nxrt.ini` | `[xc3] damage_taken` | `1` (100%); 50%, 25%, 10%, 0% |
+| No Arts cooldown | `nxrt.ini` | `[xc3] arts_ready` | `false` |
+| Talent Arts always ready | `nxrt.ini` | `[xc3] talent_arts_ready` | `false` |
+| Chain Attack always ready | `nxrt.ini` | `[xc3] chain_gauge_full` | `false` |
+| Items picked up | `nxrt.ini` | `[xc3] item_amount` | `1`; 1x to 10x |
+| Pick-up range | `nxrt.ini` | `[xc3] pickup_reach` | `1` (1.8 m); 1x to 100x (180 m) |
+| Affinity Points rate | `nxrt.ini` | `[xc3] affinity_points` | `1`; 1x to 10x |
 
 The rates apply to enemies defeated in battle, from the next one on, while the game runs. They do nothing while
 `cheats` is off. **Meal duration** is how long the bonus of a meal lasts; it applies from the next meal, and a meal already
-eaten keeps the time it was given, also after the cheats are switched off. Below them the tab lists the cheats of mods you installed yourself (`recompdata/mods/<name>/cheats/<build
+eaten keeps the time it was given, also after the cheats are switched off.
+
+The battle cheats cover your whole party, heroes and Ouroboros forms included; enemies are not changed. **Chain Attack always
+ready** waits until the story has given you Chain Attacks. **Items picked up** counts for what you collect on the field (collectables,
+what enemies and chests drop, Nopon Coins) and for the Ether from an Ether Channel, not for gold, key items, or what you buy, craft or get
+from a quest; for gold there is the gold rate. What you got with a cheat on stays in your save.
+
+Below them the tab lists the cheats of mods you installed yourself (`recompdata/mods/<name>/cheats/<build
 id>.txt`, Atmosphere format) with a switch each; a change applies at once. A cheat titled `Group = choice` is one choice
 of a group, and only one choice of a group is on at a time. A mod's own cheat that rewrites the reward table should not
 be used together with the rates above.

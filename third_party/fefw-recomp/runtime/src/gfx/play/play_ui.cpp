@@ -2209,11 +2209,11 @@ bool cheats_on() { return config_get_bool("xc3", "cheats", false); }
 void tab_cheats(const LiveStatus& live, Page& p, float bottom_h) {
     pane_begin("tab_cheats", bottom_h);
     bool on = true;
-    if (card_toggle("cheats_on", "金手指", "Cheats", "关闭后恢复游戏原本的奖励与料理时间。之后再打开此页时会再次询问。",
-                    "Off puts the game's own rewards and meal times back. Opening this tab asks again after that.", &on, false, true)) {
+    if (card_toggle("cheats_on", "金手指", "Cheats", "关闭后以下选项全部停用，恢复游戏原本的规则。之后再打开此页时会再次询问。",
+                    "Off stops everything below and the game's own rules are back. Opening this tab asks again after that.", &on, false, true)) {
         std::string err;
         if (config_write("xc3", "cheats", "false", &err)) {
-            set_notice(p, tr("金手指已关闭：恢复游戏原本的奖励", "Cheats off: the game's own rewards are back"), false);
+            set_notice(p, tr("金手指已关闭：恢复游戏原本的规则", "Cheats off: the game's own rules are back"), false);
             p.active_tab = 0;
             g_pane.shown.valid = false;
             g_pane.focus_first = true;
@@ -2242,6 +2242,39 @@ void tab_cheats(const LiveStatus& live, Page& p, float bottom_h) {
     card_ini_choice(p, "meal_duration", "料理效果时间", "Meal duration", "料理效果的持续时间。1x 为游戏原本的时间，从下一次用餐开始生效。",
                     "How long the bonus of a meal lasts. 1x is the game's own time. Applies from the next meal.",
                     "xc3", "meal_duration", "1", kMeal, kMealNames, kMealNames, static_cast<int>(sizeof kMeal / sizeof kMeal[0]), false);
+    // xc3/src/xc3_cheats.cpp
+    static constexpr const char* kSwitch[] = {"false", "true"};
+    static constexpr const char* kSwitchZh[] = {"关", "开"};
+    static constexpr const char* kSwitchEn[] = {"Off", "On"};
+    static constexpr const char* kTaken[] = {"1", "0.5", "0.25", "0.1", "0"};
+    static constexpr const char* kTakenNames[] = {"100%", "50%", "25%", "10%", "0%"};
+    card_group("战斗", "Battle");
+    card_ini_choice(p, "damage_taken", "受到的伤害", "Damage taken", "我方全员受到的伤害。0% 表示完全不受伤害。立即生效。",
+                    "How much of each hit your party takes, heroes and Ouroboros forms too. At 0% nothing hurts them. Applies at once.",
+                    "xc3", "damage_taken", "1", kTaken, kTakenNames, kTakenNames, 5, false);
+    card_ini_choice(p, "arts_ready", "战技无需冷却", "No Arts cooldown", "战技与大师战技始终可用。对全体队员有效，敌人不变。立即生效。",
+                    "Arts and Master Arts are always ready, for the whole party. Enemies keep their own waits. Applies at once.",
+                    "xc3", "arts_ready", "false", kSwitch, kSwitchZh, kSwitchEn, 2, false);
+    card_ini_choice(p, "talent_arts_ready", "天赋战技始终可用", "Talent Arts always ready", "全体队员的天赋战技槽始终充满。立即生效。",
+                    "The gauge of the Talent Art stays full, for the whole party. Applies at once.",
+                    "xc3", "talent_arts_ready", "false", kSwitch, kSwitchZh, kSwitchEn, 2, false);
+    card_ini_choice(p, "chain_gauge_full", "连锁攻击槽始终充满", "Chain Attack always ready", "战斗中连锁攻击槽始终充满。需要剧情中已解锁连锁攻击。立即生效。",
+                    "The Chain Attack gauge stays full in battle, once the story has given you Chain Attacks. Applies at once.",
+                    "xc3", "chain_gauge_full", "false", kSwitch, kSwitchZh, kSwitchEn, 2, false);
+    static constexpr const char* kMore[] = {"1", "2", "3", "4", "5", "8", "10"};
+    static constexpr const char* kMoreNames[] = {"1x", "2x", "3x", "4x", "5x", "8x", "10x"};
+    static constexpr const char* kReach[] = {"1", "3", "5", "10", "25", "50", "100"};
+    static constexpr const char* kReachNames[] = {"1x", "3x", "5x", "10x", "25x", "50x", "100x"};
+    card_group("探索", "Exploration");
+    card_ini_choice(p, "item_amount", "拾取数量", "Items picked up", "拾取的每件物品（包括敌人与宝箱掉落的物品和诺彭币）以及以太通道的以太所得数量。重要物品除外。立即生效。",
+                    "How many of each item you get from one pick-up (collectables, drops, Nopon Coins), and how much Ether from a channel. Not key items. Applies at once.",
+                    "xc3", "item_amount", "1", kMore, kMoreNames, kMoreNames, 7, false);
+    card_ini_choice(p, "pickup_reach", "拾取范围", "Pick-up range", "多近才能拾取物品。1x 为游戏原本的 1.8 米，100x 为 180 米。立即生效。",
+                    "How close you have to be to pick an item up. 1x is the game's own 1.8 m, 100x is 180 m. Applies at once.",
+                    "xc3", "pickup_reach", "1", kReach, kReachNames, kReachNames, 7, false);
+    card_ini_choice(p, "affinity_points", "好感度倍率", "Affinity Points rate", "从各殖民地获得的好感度点数。立即生效。",
+                    "Affinity Points you earn with the colonies. Applies at once.",
+                    "xc3", "affinity_points", "1", kMore, kMoreNames, kMoreNames, 7, false);
     if (!g_cheats.empty()) {
         ImGui::Dummy(ImVec2(0.0f, px(6.0f)));
         ImGui::PushStyleColor(ImGuiCol_Text, kDimText);
@@ -2386,9 +2419,9 @@ void draw_category_tabs(Page& p) {
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + px(460.0f));
         ImGui::TextUnformatted(tr("开启金手指？", "Turn on cheats?"));
         ImGui::Dummy(ImVec2(0.0f, px(4.0f)));
-        ImGui::TextUnformatted(tr("金手指会改变游戏的玩法，例如战斗获得的经验值、职业经验和金币，以及料理效果的时间。你的选择和设置的倍率会被记住，可以随时在此页关闭。",
-                                  "Cheats change how the game plays, such as the EXP, class EXP and gold battles give and how long meals last. Your choice and "
-                                  "the rates you set are remembered. You can turn cheats off again in this tab."));
+        ImGui::TextUnformatted(tr("金手指会改变游戏的玩法，例如战斗奖励、受到的伤害、战技的冷却和拾取的物品。你的选择和设置会被记住，可以随时在此页关闭。",
+                                  "Cheats change how the game plays: what battles give, how much your party is hurt, how long Arts take, what you pick up. Your choice and "
+                                  "what you set are remembered. You can turn cheats off again in this tab."));
         ImGui::PopTextWrapPos();
         ImGui::Dummy(ImVec2(0.0f, px(6.0f)));
         if (ImGui::Button(tr("开启", "Turn on"), ImVec2(px(120.0f), 0.0f))) {

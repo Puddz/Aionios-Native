@@ -67,6 +67,8 @@ void xc3_vault_install(uint64_t main_base);   // xc3_vault.cpp
 void xc3_grass_install(uint64_t main_base);   // xc3_grass.cpp
 void xc3_rewards_init(uint64_t main_base);    // xc3_rewards.cpp
 void xc3_rewards_tick();
+void xc3_cheats_install(uint64_t main_base);  // xc3_cheats.cpp
+void xc3_cheats_tick(Ctx* c);
 void xc3_leader_install(uint64_t main_base);   // xc3_leader.cpp
 void xc3_theater_install(uint64_t main_base);   // xc3_theater.cpp
 void xc3_camera_install(uint64_t main_base);   // xc3_camera.cpp
@@ -1764,6 +1766,7 @@ int main(int argc, char **argv) {
     xc3_vault_install(main_base);   // [xc3] vault: the standalone Heroes' Vault (xc3_vault.cpp)
     xc3_grass_install(main_base);   // [xc3] grass_native: the grass instance build in native code (xc3_grass.cpp)
     xc3_rewards_init(main_base);    // [xc3] cheats + reward_*: battle reward multipliers, run from the frame gate below (xc3_rewards.cpp)
+    xc3_cheats_install(main_base);  // [xc3] cheats + damage_taken, arts_ready, pickup_reach...: fights, pick-ups, Affinity Points (xc3_cheats.cpp)
     xc3_hud_install(main_base);     // the HUD's parts at the player's size and place: [xc3] combat_ui_*, field_ui_*, hud_custom, hud_layout (xc3_hud.cpp)
     xc3_leader_install(main_base);  // [xc3] hero_leader: ZL with L or R also switches to the hero in the party (xc3_leader.cpp)
     xc3_theater_install(main_base); // [xc3] theater_outfits: an Event Theater outfit choice numbered as before the last outfit update (xc3_theater.cpp)
@@ -1797,6 +1800,7 @@ int main(int argc, char **argv) {
                 xc3_hud_title_logo({logo.scale, logo.x, logo.y});
             }
             xc3_rewards_tick();
+            xc3_cheats_tick(c);
             hud_tick(c);
         }
         nxrt::FrameLimiter* lim = g_fast_frames ? nxrt::play::limiter() : nullptr;

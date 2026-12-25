@@ -932,3 +932,5 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2026-12-25: a render quality "Ultra quality": the 3D scene at 77 % (1 / 1.3) of the output's height, between native and quality, for every upscaler
   (runtime/include/nxrt/render_quality.h, labels in runtime/src/gfx/play/play_ui.cpp, checks in runtime/tests/gfx/test_play_config.cpp). The title logo card's
   text names the larger logo without the ribbon (the work is done in xc3/src). Regenerated runtime/docs/CONFIG.md.
+- 2026-12-25: seven more entries in the F1 menu's Cheats tab (runtime/src/gfx/play/play_ui.cpp; the work is done in xc3/src). Regenerated
+  runtime/docs/CONFIG.md.
