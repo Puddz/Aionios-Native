@@ -942,3 +942,4 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   entry grey, with the mod's name (`own_cheat` in runtime/src/gfx/play/play_ui.cpp).
 - 2026-12-25: F1 menu: cards for steady walking in Heroes' Vault and for Event Theater scenes in sequence, and Future Redeemed's battle music in the
   lists of battle music (runtime/src/gfx/play/play_ui.cpp; the work is done in xc3/src). Regenerated runtime/docs/CONFIG.md.
+- 2026-12-25: a borderless window is fitted to the screen again when the desktop's size or scaling changes while the game runs (`fit_borderless` in runtime/src/gfx/platform.cpp).

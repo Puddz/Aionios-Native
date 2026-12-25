@@ -327,6 +327,29 @@ void translate(const SDL_Event& ev) {
     }
 }
 
+// Fits a borderless window to its display when the two differ. The desktop's size can change while the game runs (Windows' settings,
+// another TV input). Windows resizes the window then, but when its scaling changes as well SDL puts the old size back, and the picture
+// goes on past the screen's edges. The messages come in no fixed order, so this looks at the outcome four times a second.
+void fit_borderless() {
+    static Uint64 next = 0;
+    static int tries = 0;
+    const Uint64 now = SDL_GetTicks();
+    if (!g_window || now < next) return;
+    next = now + 250;
+    if (window_flag(SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN) || fullscreen_mode() != FullscreenMode::Borderless) return;
+    SDL_Rect screen{};
+    int w = 0, h = 0;
+    if (!SDL_GetDisplayBounds(SDL_GetDisplayForWindow(g_window), &screen) || !SDL_GetWindowSize(g_window, &w, &h)) return;
+    if (w == screen.w && h == screen.h) {
+        tries = 0;
+        return;
+    }
+    if (tries >= 4) return;  // something else decides the size: leave it
+    ++tries;
+    SDL_SetWindowFullscreenMode(g_window, nullptr);  // the same mode again: SDL then sizes the window to the display
+    NXLOG_I(kTag, "borderless window of %dx%d on a %dx%d screen: fitted again", w, h, screen.w, screen.h);
+}
+
 }  // namespace
 
 // ---- lifecycle ----------------------------------------------------------------------------------------------------
@@ -602,6 +625,7 @@ int pump_events(bool wait, int timeout_ms) {
         translate(ev);
         have = SDL_PollEvent(&ev);
     }
+    fit_borderless();
     return handled;
 }
 
