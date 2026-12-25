@@ -22,6 +22,7 @@
 #include <cstdarg>
 #include <string>
 
+#include "nxrt/cheats.h"
 #include "nxrt/config.h"
 #include "combat/runtime.hpp"
 #include "nxrt/diag.h"
@@ -1682,6 +1683,7 @@ int main(int argc, char **argv) {
         if (!r.ok()) die("lifted module %s refused: %s", g.file, r.message.c_str());
         NXLOG_I("boot", "module %s at 0x%llx", g.file, static_cast<unsigned long long>(m->base()));
     }
+    nxrt::cheats::load_built_in(exefs);   // what mods changed in this program: the port's own cheat of the same kind stays out of it
 
     // In the DLL build the lifted modules come from the exe, so ask the table rather than naming nxmod_*.
     const auto module_base = [&](const char *name) -> uint64_t {

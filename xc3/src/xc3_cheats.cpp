@@ -3,7 +3,8 @@
 // chain_gauge_full, pickup_reach, item_amount, affinity_points). The rates on battle rewards and meals are in xc3_rewards.cpp.
 //
 // All of it only with `[xc3] cheats = true` (the player agreed in the F1 menu's Cheats tab). The settings are read four times a
-// second. Nothing here is kept in a save except what the player got while a cheat was on.
+// second. Nothing here is kept in a save except what the player got while a cheat was on. One that a mod's cheat does already
+// does nothing (xc3_cheat_overlap.h).
 //
 // Fighters: 0x7101ace1e0 -> -> the list of everyone in the fight, 0x20 bytes each from +0xa0 (the fighter, then its object number),
 // a sorted index of bytes at +0x65b80, how many at +0x65c40 (0x7100217940 looks one up that way). A fighter's actor (+0x38) holds
@@ -18,11 +19,13 @@
 #include <mutex>
 
 #include "nxrt/abi.h"
+#include "nxrt/cheats.h"
 #include "nxrt/config.h"
 #include "nxrt/dispatch.h"
 #include "nxrt/hooks.h"
 #include "nxrt/log.h"
 #include "nxrt/memory.h"
+#include "xc3_cheat_overlap.h"
 
 namespace {
 constexpr const char* kTag = "xc3";
@@ -131,10 +134,10 @@ void xc3_cheats_tick(Ctx* c) {
         next = now + 250;
         const bool on = nxrt::config_get_bool("xc3", "cheats", false);
         const auto rate = [on](const char* key, float lo, float hi) {
-            const double v = on ? nxrt::config_get_double("xc3", key, 1.0) : 1.0;
+            const double v = on && !nxrt::cheats::taken_by_mod(key) ? nxrt::config_get_double("xc3", key, 1.0) : 1.0;
             return std::isfinite(v) ? std::clamp(static_cast<float>(v), lo, hi) : 1.0f;
         };
-        const auto flag = [on](const char* key) { return on && nxrt::config_get_bool("xc3", key, false); };
+        const auto flag = [on](const char* key) { return on && nxrt::config_get_bool("xc3", key, false) && !nxrt::cheats::taken_by_mod(key); };
         g_damage = rate("damage_taken", 0.0f, 1.0f);
         g_reach = rate("pickup_reach", 1.0f, 100.0f);
         g_items = rate("item_amount", 1.0f, 10.0f);
@@ -159,6 +162,13 @@ void xc3_cheats_tick(Ctx* c) {
 
 void xc3_cheats_install(uint64_t main_base) {
     g_main = main_base;
+    std::vector<nxrt::cheats::OwnCheat> own;
+    for (const auto& o : xc3::cheat_overlap::list()) {
+        const std::string key = o.key;
+        own.push_back({key, [key](uint64_t at, uint64_t size) { return xc3::cheat_overlap::same_code(key, at, size); },
+                       [key](const std::string& title) { return xc3::cheat_overlap::same_title(key, title); }});
+    }
+    nxrt::cheats::set_own_cheats(std::move(own));
     // The end of queueing a change of HP: x8 = the entry, +0x20 who does it, +0x24 who gets it, +0x34 the amount, +0x5a flags (bit 0: healing).
     nxrt::hook_add_inline(main_base + 0x233fdc, [](Ctx* c, uint64_t, void*) {
         const uint64_t e = c->x[8];

@@ -290,8 +290,12 @@ from a quest; for gold there is the gold rate. What you got with a cheat on stay
 
 Below them the tab lists the cheats of mods you installed yourself (`recompdata/mods/<name>/cheats/<build
 id>.txt`, Atmosphere format) with a switch each; a change applies at once. A cheat titled `Group = choice` is one choice
-of a group, and only one choice of a group is on at a time. A mod's own cheat that rewrites the reward table should not
-be used together with the rates above.
+of a group, and only one choice of a group is on at a time.
+
+**A mod's cheat goes first.** While a cheat of a mod is on that does the same as one of the options above (a pick-up distance, a damage or
+reward rate, ...), that option is grey, names the mod and does nothing, because the two would add up or cancel each other. What you had
+chosen there is kept and counts again once the mod's cheat is off. A cheat or patch that rewrites the game's code is recognised by the
+place it changes, any other cheat by its title, so one with an unusual title is not noticed: leave the option above at the game's own value then.
 
 The cheat lists are Atmosphere's: every code type of its cheat virtual machine (0 to 9, A, C0 to C4, FF0, FF1, FFF) and
 the memory regions main, heap, alias and aslr, run once a frame. A section in braces (`{...}`, the master code) is on

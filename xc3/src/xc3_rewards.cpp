@@ -8,7 +8,8 @@
 // a second it finds the table in the running game, remembers the values it holds, and writes them times the chosen rates.
 // Back at 1, or with cheats off, the game's own values go back. A table the game loads again (other values than the ones
 // written) is taken as the game's own anew. Runs on the game's main thread, from the frame gate hook in xc3_boot.cpp.
-// Another cheat that writes the same table (a mod's code list) would be taken for the game and scaled again: use one of the two.
+// Another cheat that writes the same table (a mod's code list) would be taken for the game and scaled again, so a rate that such a
+// cheat names in its title counts as 1 while that is on (xc3_cheat_overlap.h).
 //
 // Meals work the same way: FLD_PerkTemporary has one row per kind of meal bonus with the seconds it lasts, which the game reads
 // when a meal is eaten (0x710036ac18) and when it shows one. A meal eaten already keeps the time it was given.
@@ -19,6 +20,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "nxrt/cheats.h"
 #include "nxrt/config.h"
 #include "nxrt/log.h"
 #include "nxrt/memory.h"
@@ -102,7 +104,7 @@ bool g_meal_touched = false;
 double g_meal_logged = 1.0;
 
 void meals_tick(bool on) {
-    const double v = on ? nxrt::config_get_double("xc3", "meal_duration", 1.0) : 1.0;
+    const double v = on && !nxrt::cheats::taken_by_mod("meal_duration") ? nxrt::config_get_double("xc3", "meal_duration", 1.0) : 1.0;
     const double m = std::isfinite(v) ? std::clamp(v, 1.0, 10.0) : 1.0;
     if (m != g_meal_logged) {
         NXLOG_I(kTag, "meal duration: x%.2f%s", m, on ? "" : " (cheats off)");
@@ -146,7 +148,7 @@ void xc3_rewards_tick() {
     double m[3];
     bool all_one = true;
     for (int i = 0; i < 3; ++i) {
-        const double v = on ? nxrt::config_get_double("xc3", kFields[i].key, 1.0) : 1.0;
+        const double v = on && !nxrt::cheats::taken_by_mod(kFields[i].key) ? nxrt::config_get_double("xc3", kFields[i].key, 1.0) : 1.0;
         m[i] = std::isfinite(v) ? std::clamp(v, 0.0, 10.0) : 1.0;
         all_one = all_one && m[i] == 1.0;
     }

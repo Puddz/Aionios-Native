@@ -763,6 +763,24 @@ def plan_exefs_patches(
     return active_mods, state
 
 
+def patched_code_list(active_mods: dict[str, list[dict]]) -> str:
+    """Where the mods changed which module, one line each (module, offset, size, source; tabs between), for the running game: a cheat of
+    the port that a mod does already must stay out of it (nxrt::cheats::load_built_in). Offsets count from the module's start."""
+    out = []
+    for m, pats in active_mods.items():
+        for p in pats:
+            spans: list[list[int]] = []
+            for off, payload in sorted(p["records"], key=lambda rec: rec[0]):
+                at, size = off - NSO_HDR_SIZE, len(payload)
+                if spans and at <= spans[-1][0] + spans[-1][1]:     # a long change comes in many small pieces
+                    spans[-1][1] = max(spans[-1][1], at + size - spans[-1][0])
+                else:
+                    spans.append([at, size])
+            source = " ".join(p["source"].split())
+            out += [f"{m}\t{at:x}\t{size:x}\t{source}\n" for at, size in spans]
+    return "".join(out)
+
+
 def apply_exefs_patches(
     vanilla_exefs: Path,
     out_exefs: Path,
@@ -811,6 +829,7 @@ def apply_exefs_patches(
     state_file = out_exefs / "m3_state.json"
     if not (state_file.is_file() and state_file.read_text(encoding="utf-8") == text):
         state_file.write_text(text, encoding="utf-8")
+    (out_exefs / "patched_code.tsv").write_text(patched_code_list(active_mods), encoding="utf-8", newline="\n")
     return state
 
 

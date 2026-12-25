@@ -2,6 +2,7 @@
 #pragma once
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -91,5 +92,28 @@ std::string rewrite_enabled_tsv(const std::string& text, const std::string& mod,
 // Reads the cheat list again before the next frame. The frame tick also does this by itself when .cheats_enabled.tsv
 // changes on disk (checked once a second), so a tool that edits the file applies without a restart.
 void reload();
+
+// ---- The port's own cheats, and mods that do the same ----
+// One of the title's own cheats: `code` says whether a change of [at, at + size) in main's code does the same, `title` whether a
+// cheat with that title does.
+struct OwnCheat {
+    std::string key;
+    std::function<bool(uint64_t at, uint64_t size)> code;
+    std::function<bool(const std::string& title)> title;
+};
+// The mod, and its cheat (or patch file), that does it.
+struct TakenBy {
+    enum class Kind : uint8_t { Running, BuiltIn, Patch };   // a cheat run beside the game, a code cheat, an .ips or .pchtxt
+    std::string mod;
+    std::string title;
+    Kind kind = Kind::Running;
+};
+void set_own_cheats(std::vector<OwnCheat> list);
+// The mods' code patches and code cheats that were built into the program in this folder: `patched_code.tsv`, written by
+// exefs_patch.py beside the patched program (module, offset, size, source; tabs between). Without that file: none.
+void load_built_in(const std::filesystem::path& exefs_dir);
+// Is one of the title's own cheats done by a mod in the running game? A code cheat counts while it is built in, any other while it is
+// switched on.
+bool taken_by_mod(const std::string& key, TakenBy* by = nullptr);
 
 }  // namespace nxrt::cheats

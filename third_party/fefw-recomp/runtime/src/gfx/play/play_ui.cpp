@@ -2206,6 +2206,23 @@ bool g_ask_cheats = false;   // open the question on the next frame
 void refresh_cheats() { g_cheats = nxrt::cheats::list_available(); }
 bool cheats_on() { return config_get_bool("xc3", "cheats", false); }
 
+// One of the port's own cheats. While a mod's cheat does the same in the running game the card only says so: the two would add up, or
+// one would hide the other. The player's choice is kept and counts again once the mod's is off.
+void own_cheat(Page& p, const char* id, const char* lzh, const char* len, const char* dzh, const char* den, const char* key, const char* def,
+               const char* const* values, const char* const* zh_names, const char* const* en_names, int count) {
+    nxrt::cheats::TakenBy by;
+    if (!nxrt::cheats::taken_by_mod(key, &by)) {
+        card_ini_choice(p, id, lzh, len, dzh, den, "xc3", key, def, values, zh_names, en_names, count, false);
+        return;
+    }
+    using Kind = nxrt::cheats::TakenBy::Kind;
+    std::string text = g_zh ? "你的模组“" + by.mod + "”已包含此功能（" + by.title + "）。" : "Your mod \"" + by.mod + "\" does this already (" + by.title + "). ";
+    text += by.kind == Kind::Patch     ? tr("移除该模组后即可使用此选项。", "Take that mod out to use this one.")
+            : by.kind == Kind::BuiltIn ? tr("在下方关闭它并重新启动游戏后即可使用此选项。", "Switch it off below and start the game again to use this one.")
+                                       : tr("在下方关闭它后即可使用此选项。", "Switch it off below to use this one.");
+    draw_card_raw(id, tr(lzh, len), tr("由模组提供", "In your mod"), text.c_str(), false, false, false, false, true);
+}
+
 void tab_cheats(const LiveStatus& live, Page& p, float bottom_h) {
     pane_begin("tab_cheats", bottom_h);
     bool on = true;
@@ -2227,21 +2244,21 @@ void tab_cheats(const LiveStatus& live, Page& p, float bottom_h) {
     static constexpr const char* kRateNames[] = {"0x", "0.25x", "0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x", "3x", "4x", "5x", "10x"};
     constexpr int kRates = static_cast<int>(sizeof kRate / sizeof kRate[0]);
     card_group("战斗奖励", "Battle rewards");
-    card_ini_choice(p, "reward_exp", "经验值倍率", "EXP rate", "打倒敌人获得的经验值。1x 为游戏原本的数值，从下一个敌人开始生效。",
-                    "EXP from defeated enemies. 1x is the game's own amount. Applies from the next enemy.",
-                    "xc3", "reward_exp", "1", kRate, kRateNames, kRateNames, kRates, false);
-    card_ini_choice(p, "reward_class_exp", "职业经验倍率", "Class EXP rate", "打倒敌人获得的职业经验。1x 为游戏原本的数值，从下一个敌人开始生效。",
-                    "Class EXP from defeated enemies. 1x is the game's own amount. Applies from the next enemy.",
-                    "xc3", "reward_class_exp", "1", kRate, kRateNames, kRateNames, kRates, false);
-    card_ini_choice(p, "reward_gold", "金币倍率", "Gold rate", "打倒敌人获得的金币。1x 为游戏原本的数值，从下一个敌人开始生效。",
-                    "Gold from defeated enemies. 1x is the game's own amount. Applies from the next enemy.",
-                    "xc3", "reward_gold", "1", kRate, kRateNames, kRateNames, kRates, false);
+    own_cheat(p, "reward_exp", "经验值倍率", "EXP rate", "打倒敌人获得的经验值。1x 为游戏原本的数值，从下一个敌人开始生效。",
+              "EXP from defeated enemies. 1x is the game's own amount. Applies from the next enemy.",
+              "reward_exp", "1", kRate, kRateNames, kRateNames, kRates);
+    own_cheat(p, "reward_class_exp", "职业经验倍率", "Class EXP rate", "打倒敌人获得的职业经验。1x 为游戏原本的数值，从下一个敌人开始生效。",
+              "Class EXP from defeated enemies. 1x is the game's own amount. Applies from the next enemy.",
+              "reward_class_exp", "1", kRate, kRateNames, kRateNames, kRates);
+    own_cheat(p, "reward_gold", "金币倍率", "Gold rate", "打倒敌人获得的金币。1x 为游戏原本的数值，从下一个敌人开始生效。",
+              "Gold from defeated enemies. 1x is the game's own amount. Applies from the next enemy.",
+              "reward_gold", "1", kRate, kRateNames, kRateNames, kRates);
     static constexpr const char* kMeal[] = {"1", "1.5", "2", "3", "4", "5", "10"};
     static constexpr const char* kMealNames[] = {"1x", "1.5x", "2x", "3x", "4x", "5x", "10x"};
     card_group("料理", "Meals");
-    card_ini_choice(p, "meal_duration", "料理效果时间", "Meal duration", "料理效果的持续时间。1x 为游戏原本的时间，从下一次用餐开始生效。",
-                    "How long the bonus of a meal lasts. 1x is the game's own time. Applies from the next meal.",
-                    "xc3", "meal_duration", "1", kMeal, kMealNames, kMealNames, static_cast<int>(sizeof kMeal / sizeof kMeal[0]), false);
+    own_cheat(p, "meal_duration", "料理效果时间", "Meal duration", "料理效果的持续时间。1x 为游戏原本的时间，从下一次用餐开始生效。",
+              "How long the bonus of a meal lasts. 1x is the game's own time. Applies from the next meal.",
+              "meal_duration", "1", kMeal, kMealNames, kMealNames, static_cast<int>(sizeof kMeal / sizeof kMeal[0]));
     // xc3/src/xc3_cheats.cpp
     static constexpr const char* kSwitch[] = {"false", "true"};
     static constexpr const char* kSwitchZh[] = {"关", "开"};
@@ -2249,32 +2266,32 @@ void tab_cheats(const LiveStatus& live, Page& p, float bottom_h) {
     static constexpr const char* kTaken[] = {"1", "0.5", "0.25", "0.1", "0"};
     static constexpr const char* kTakenNames[] = {"100%", "50%", "25%", "10%", "0%"};
     card_group("战斗", "Battle");
-    card_ini_choice(p, "damage_taken", "受到的伤害", "Damage taken", "我方全员受到的伤害。0% 表示完全不受伤害。立即生效。",
-                    "How much of each hit your party takes, heroes and Ouroboros forms too. At 0% nothing hurts them. Applies at once.",
-                    "xc3", "damage_taken", "1", kTaken, kTakenNames, kTakenNames, 5, false);
-    card_ini_choice(p, "arts_ready", "战技无需冷却", "No Arts cooldown", "战技与大师战技始终可用。对全体队员有效，敌人不变。立即生效。",
-                    "Arts and Master Arts are always ready, for the whole party. Enemies keep their own waits. Applies at once.",
-                    "xc3", "arts_ready", "false", kSwitch, kSwitchZh, kSwitchEn, 2, false);
-    card_ini_choice(p, "talent_arts_ready", "天赋战技始终可用", "Talent Arts always ready", "全体队员的天赋战技槽始终充满。立即生效。",
-                    "The gauge of the Talent Art stays full, for the whole party. Applies at once.",
-                    "xc3", "talent_arts_ready", "false", kSwitch, kSwitchZh, kSwitchEn, 2, false);
-    card_ini_choice(p, "chain_gauge_full", "连锁攻击槽始终充满", "Chain Attack always ready", "战斗中连锁攻击槽始终充满。需要剧情中已解锁连锁攻击。立即生效。",
-                    "The Chain Attack gauge stays full in battle, once the story has given you Chain Attacks. Applies at once.",
-                    "xc3", "chain_gauge_full", "false", kSwitch, kSwitchZh, kSwitchEn, 2, false);
+    own_cheat(p, "damage_taken", "受到的伤害", "Damage taken", "我方全员受到的伤害。0% 表示完全不受伤害。立即生效。",
+              "How much of each hit your party takes, heroes and Ouroboros forms too. At 0% nothing hurts them. Applies at once.",
+              "damage_taken", "1", kTaken, kTakenNames, kTakenNames, 5);
+    own_cheat(p, "arts_ready", "战技无需冷却", "No Arts cooldown", "战技与大师战技始终可用。对全体队员有效，敌人不变。立即生效。",
+              "Arts and Master Arts are always ready, for the whole party. Enemies keep their own waits. Applies at once.",
+              "arts_ready", "false", kSwitch, kSwitchZh, kSwitchEn, 2);
+    own_cheat(p, "talent_arts_ready", "天赋战技始终可用", "Talent Arts always ready", "全体队员的天赋战技槽始终充满。立即生效。",
+              "The gauge of the Talent Art stays full, for the whole party. Applies at once.",
+              "talent_arts_ready", "false", kSwitch, kSwitchZh, kSwitchEn, 2);
+    own_cheat(p, "chain_gauge_full", "连锁攻击槽始终充满", "Chain Attack always ready", "战斗中连锁攻击槽始终充满。需要剧情中已解锁连锁攻击。立即生效。",
+              "The Chain Attack gauge stays full in battle, once the story has given you Chain Attacks. Applies at once.",
+              "chain_gauge_full", "false", kSwitch, kSwitchZh, kSwitchEn, 2);
     static constexpr const char* kMore[] = {"1", "2", "3", "4", "5", "8", "10"};
     static constexpr const char* kMoreNames[] = {"1x", "2x", "3x", "4x", "5x", "8x", "10x"};
     static constexpr const char* kReach[] = {"1", "3", "5", "10", "25", "50", "100"};
     static constexpr const char* kReachNames[] = {"1x", "3x", "5x", "10x", "25x", "50x", "100x"};
     card_group("探索", "Exploration");
-    card_ini_choice(p, "item_amount", "拾取数量", "Items picked up", "拾取的每件物品（包括敌人与宝箱掉落的物品和诺彭币）以及以太通道的以太所得数量。重要物品除外。立即生效。",
-                    "How many of each item you get from one pick-up (collectables, drops, Nopon Coins), and how much Ether from a channel. Not key items. Applies at once.",
-                    "xc3", "item_amount", "1", kMore, kMoreNames, kMoreNames, 7, false);
-    card_ini_choice(p, "pickup_reach", "拾取范围", "Pick-up range", "多近才能拾取物品。1x 为游戏原本的 1.8 米，100x 为 180 米。立即生效。",
-                    "How close you have to be to pick an item up. 1x is the game's own 1.8 m, 100x is 180 m. Applies at once.",
-                    "xc3", "pickup_reach", "1", kReach, kReachNames, kReachNames, 7, false);
-    card_ini_choice(p, "affinity_points", "好感度倍率", "Affinity Points rate", "从各殖民地获得的好感度点数。立即生效。",
-                    "Affinity Points you earn with the colonies. Applies at once.",
-                    "xc3", "affinity_points", "1", kMore, kMoreNames, kMoreNames, 7, false);
+    own_cheat(p, "item_amount", "拾取数量", "Items picked up", "拾取的每件物品（包括敌人与宝箱掉落的物品和诺彭币）以及以太通道的以太所得数量。重要物品除外。立即生效。",
+              "How many of each item you get from one pick-up (collectables, drops, Nopon Coins), and how much Ether from a channel. Not key items. Applies at once.",
+              "item_amount", "1", kMore, kMoreNames, kMoreNames, 7);
+    own_cheat(p, "pickup_reach", "拾取范围", "Pick-up range", "多近才能拾取物品。1x 为游戏原本的 1.8 米，100x 为 180 米。立即生效。",
+              "How close you have to be to pick an item up. 1x is the game's own 1.8 m, 100x is 180 m. Applies at once.",
+              "pickup_reach", "1", kReach, kReachNames, kReachNames, 7);
+    own_cheat(p, "affinity_points", "好感度倍率", "Affinity Points rate", "从各殖民地获得的好感度点数。立即生效。",
+              "Affinity Points you earn with the colonies. Applies at once.",
+              "affinity_points", "1", kMore, kMoreNames, kMoreNames, 7);
     if (!g_cheats.empty()) {
         ImGui::Dummy(ImVec2(0.0f, px(6.0f)));
         ImGui::PushStyleColor(ImGuiCol_Text, kDimText);
@@ -2301,7 +2318,7 @@ void tab_cheats(const LiveStatus& live, Page& p, float bottom_h) {
             // a cheat that rewrites the game's code is built into the game by the setup: the switch is kept for the next start
             if (card_toggle(id.c_str(), c.title.c_str(), c.title.c_str(), c.code ? "会修改游戏代码：下次启动游戏时生效（启动前会重新构建，约一分钟）。" : "",
                             c.code ? "Changes the game's code: applies the next time the game starts (it is built in first, about a minute)." : "",
-                            &on, false, true)) {
+                            &on, c.code, !c.code)) {
                 if (nxrt::cheats::set_enabled(c.mod, c.title, on, &err)) {
                     set_notice(p, c.title + (c.code ? (on ? tr("：下次启动游戏时开启", ": on from the next start of the game")
                                                          : tr("：下次启动游戏时关闭", ": off from the next start of the game"))
@@ -2334,7 +2351,7 @@ void tab_cheats(const LiveStatus& live, Page& p, float bottom_h) {
                             code ? "一次只能选一个。会修改游戏代码：下次启动游戏时生效（启动前会重新构建，约一分钟）。" : "一次只能选一个，立即生效。",
                             code ? "One choice at a time. Changes the game's code: applies the next time the game starts (it is built in first, about a minute)."
                                  : "One choice at a time. Applies at once.",
-                            &idx, items) && idx != was) {
+                            &idx, items, code) && idx != was) {
             const bool ok = idx == off ? nxrt::cheats::set_enabled(c.mod, titles[static_cast<std::size_t>(was)], false, &err)
                                        : nxrt::cheats::set_enabled(c.mod, titles[static_cast<std::size_t>(idx)], true, &err);
             if (ok) set_notice(p, c.group + ": " + items[static_cast<std::size_t>(idx)] + (code ? tr("（下次启动游戏时生效）", " (from the next start of the game)") : ""), false);

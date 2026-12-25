@@ -405,6 +405,15 @@ class ExefsPatchM3Tests(unittest.TestCase):
             self.assertEqual(st["applied"][0]["source"], f"CheatPack:{bid_main[:16].upper()}.txt#60 FPS Text")
             patched = (out / "main").read_bytes()
             self.assertEqual(patched[0x110:0x114], bytes.fromhex("01000014"))
+            self.assertEqual((out / "patched_code.tsv").read_text(encoding="utf-8"),
+                             f"main\t10\t4\tCheatPack:{bid_main[:16].upper()}.txt#60 FPS Text\n")
+
+    def test_patched_code_list_joins_neighbours(self):
+        H = exefs_patch.NSO_HDR_SIZE
+        pats = {"main": [{"source": "A:x.ips", "records": [(H + 8, b"1234"), (H + 4, b"1234"), (H + 0x20, b"12")]}],
+                "sdk": [{"source": "B:b.txt#Two  words", "records": [(H, b"1234")]}]}
+        self.assertEqual(exefs_patch.patched_code_list(pats),
+                         "main\t4\t8\tA:x.ips\nmain\t20\t2\tA:x.ips\nsdk\t0\t4\tB:b.txt#Two words\n")
 
     def test_code_cheat_with_a_cave_moves_into_the_code(self):
         # code 0..0xF00 with a page of slack to 0x1000, read-only data 0x1000..0x2000, the program ends at 0x3000

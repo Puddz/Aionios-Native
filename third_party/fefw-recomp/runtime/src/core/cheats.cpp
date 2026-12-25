@@ -47,6 +47,12 @@ struct State {
     bool tsv_known = false;                     // .cheats_enabled.tsv existed at the last load
     std::filesystem::file_time_type tsv_time{}; // its time then
     uint64_t next_check_ms = 0;                 // when the frame tick looks at the file again
+
+    struct BuiltIn { TakenBy by; uint64_t at = 0, size = 0; };
+    std::vector<BuiltIn> built;                 // what mods changed in main's code (load_built_in)
+    std::vector<OwnCheat> own;                  // the title's own cheats
+    std::map<std::string, TakenBy> taken;       // those of them a mod does
+    bool taken_known = false;                   // `taken` fits the lists above and `programs`
 };
 
 State& state() {
@@ -895,6 +901,7 @@ void load_from_mods_dir(
     std::lock_guard<std::mutex> lk(st.mu);
     st.cfg = cfg;
     st.programs.clear();
+    st.taken_known = false;
     st.initialized = true;
 
     std::error_code ec;
@@ -965,6 +972,7 @@ static void load_from_config_locked(uint64_t main_base) {
     const auto pending = split_csv(config_get_str("mods", "pending_rebuild", ""));
     st.cfg = cfg;
     st.programs.clear();
+    st.taken_known = false;
     st.initialized = true;
     st.pending_config_load = false;
 
@@ -1059,6 +1067,7 @@ void init_from_config(uint64_t main_base) {
     st.started = true;
     st.reloading = false;
     st.programs.clear();
+    st.taken_known = false;
     if (!st.nso_bid.empty() && st.nso_text_end > 0) {
         load_from_config_locked(main_base);
     }
@@ -1102,9 +1111,67 @@ void clear() {
     State& st = state();
     std::lock_guard<std::mutex> lk(st.mu);
     st.programs.clear();
+    st.taken_known = false;
     st.initialized = false;
     st.started = false;
     st.pending_config_load = false;
+}
+
+void set_own_cheats(std::vector<OwnCheat> list) {
+    State& st = state();
+    std::lock_guard<std::mutex> lk(st.mu);
+    st.own = std::move(list);
+    st.taken_known = false;
+}
+
+void load_built_in(const std::filesystem::path& exefs_dir) {
+    State& st = state();
+    std::lock_guard<std::mutex> lk(st.mu);
+    st.built.clear();
+    st.taken_known = false;
+    std::ifstream in(exefs_dir / "patched_code.tsv", std::ios::binary);
+    std::string line;
+    while (in && std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const size_t a = line.find('\t'), b = a == std::string::npos ? a : line.find('\t', a + 1), c = b == std::string::npos ? b : line.find('\t', b + 1);
+        if (c == std::string::npos || line.compare(0, a, "main") != 0) continue;
+        State::BuiltIn p;
+        p.at = std::strtoull(line.c_str() + a + 1, nullptr, 16);
+        p.size = std::strtoull(line.c_str() + b + 1, nullptr, 16);
+        // "<mod>:<file>#<title>" for a cheat, "<mod>:<file>" for a patch; a folder's name cannot hold a colon
+        const std::string source = line.substr(c + 1);
+        const size_t colon = source.find(':'), hash = colon == std::string::npos ? colon : source.find('#', colon);
+        if (!p.size || colon == std::string::npos) continue;
+        p.by.mod = source.substr(0, colon);
+        p.by.kind = hash == std::string::npos ? TakenBy::Kind::Patch : TakenBy::Kind::BuiltIn;
+        p.by.title = source.substr((hash == std::string::npos ? colon : hash) + 1);
+        st.built.push_back(std::move(p));
+    }
+}
+
+bool taken_by_mod(const std::string& key, TakenBy* by) {
+    State& st = state();
+    std::lock_guard<std::mutex> lk(st.mu);
+    if (!st.taken_known) {
+        st.taken_known = true;
+        std::map<std::string, TakenBy> now;
+        for (const auto& o : st.own) {
+            for (const auto& p : st.built)
+                if ((o.code && o.code(p.at, p.size)) || (p.by.kind == TakenBy::Kind::BuiltIn && o.title && o.title(p.by.title))) now.emplace(o.key, p.by);
+            for (const auto& p : st.programs)
+                if (o.title && o.title(p.title)) now.emplace(o.key, TakenBy{p.mod_name, p.title, TakenBy::Kind::Running});
+            const auto was = st.taken.find(o.key), is = now.find(o.key);
+            if (is != now.end() && (was == st.taken.end() || was->second.mod != is->second.mod || was->second.title != is->second.title))
+                NXLOG_I(kTag, "%s: the mod %s does this already (%s), so the F1 menu's own cheat stays out of it", o.key.c_str(), is->second.mod.c_str(), is->second.title.c_str());
+            else if (is == now.end() && was != st.taken.end())
+                NXLOG_I(kTag, "%s: no mod does this any more, the F1 menu's own cheat counts again", o.key.c_str());
+        }
+        st.taken = std::move(now);
+    }
+    const auto it = st.taken.find(key);
+    if (it == st.taken.end()) return false;
+    if (by) *by = it->second;
+    return true;
 }
 
 std::string group_of(const std::string& title) {

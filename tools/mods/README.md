@@ -19,7 +19,7 @@ Everything the mod work needs lives here, so a future round finds it in one plac
 | `mod_check.py` | **M0.5**: for each file of a mod — `same` / `differs` / `only-archive` / `absent`, and where the game reads it from | works |
 | `ard_pack.py` | **M2**: turns a mod file into the archive record the game expects (`<mod>/.ard/<name>.rec`) | works |
 | `arh_index.py` | **M2b**: decodes full untruncated `bf2.arh` paths (`arh1` trie) for `ard_pack.py` & append deltas | works |
-| `exefs_patch.py` | **M3 / M4c**: applies `.pchtxt`, `.ips` and enabled code cheats (code caves moved into the end of `.text`) onto `build/exefs-patched`; the setup lifts from there | works (XC3: Unburger 0.6.0, one code cheat) |
+| `exefs_patch.py` | **M3 / M4c**: applies `.pchtxt`, `.ips` and enabled code cheats (code caves moved into the end of `.text`) onto `build/exefs-patched`; the setup lifts from there. `patched_code.tsv` beside the copy lists every place changed, for the running game | works (XC3: Unburger 0.6.0, one code cheat) |
 | `model_convert.py` | XC3: Switch 1 models (`.wimdo` + `.wismt`) get the shaders of the player's own copy of the Switch 2 Edition; run by the setup before the game starts. Test: `tools/tests/test_model_convert.py` | works |
 | `mod_pack.py` | validates and packs a mod folder (manifest, path escapes, no game data) | not started |
 

@@ -182,6 +182,49 @@ NXTEST(cheats_load_filters_code_patches_and_pending_rebuild) {
     nxrt::cheats::clear();
 }
 
+NXTEST(cheats_of_a_mod_take_the_place_of_our_own) {
+    using nxrt::cheats::TakenBy;
+    TempDir t("xc2-cheats-taken");
+    const auto mods = t.root / "mods", exefs = t.root / "exefs";
+    std::filesystem::create_directories(mods / "Rates" / "cheats");
+    std::filesystem::create_directories(exefs);
+    { std::ofstream(mods / "Rates" / "cheats" / "8BEF68ED1EEBC24B.txt", std::ios::binary) << "[Gold = 2x]\n04100000 00000020 00000002\n"; }
+    { std::ofstream(mods / ".cheats_enabled.tsv", std::ios::binary) << "Rates\tGold = 2x\n"; }
+    {
+        std::ofstream(exefs / "patched_code.tsv", std::ios::binary)
+            << "main\t10\t4\tPack: one:8BEF.txt#Reach 27x\nmain\t1000\t20\tOther:code.ips\nsdk\t2000\t4\tOther:sdk.ips\nmain\tbroken\n\nmain\t2000\t0\tOther:x\n";
+    }
+    const auto at = [](uint64_t want) { return [want](uint64_t a, uint64_t n) { return a <= want && want < a + n; }; };
+    const auto word = [](const char* w) { return [w](const std::string& s) { return s.find(w) != std::string::npos; }; };
+    nxrt::cheats::set_own_cheats({{"gold", at(0x9000), word("Gold")}, {"reach", at(0x12), nullptr}, {"named", nullptr, word("Reach")},
+                                  {"patch", at(0x101f), word("code.ips")}, {"sdk", at(0x2000), word("sdk")}, {"end", at(0x1020), nullptr}});
+    TakenBy by;
+    CHECK(!nxrt::cheats::taken_by_mod("reach"));
+    nxrt::cheats::load_built_in(exefs);
+    CHECK(nxrt::cheats::taken_by_mod("reach", &by));
+    CHECK(by.mod == "Pack" && by.title == "Reach 27x" && by.kind == TakenBy::Kind::BuiltIn);
+    CHECK(nxrt::cheats::taken_by_mod("named"));
+    CHECK(nxrt::cheats::taken_by_mod("patch", &by));
+    CHECK(by.mod == "Other" && by.title == "code.ips" && by.kind == TakenBy::Kind::Patch);
+    CHECK(!nxrt::cheats::taken_by_mod("sdk") && !nxrt::cheats::taken_by_mod("end") && !nxrt::cheats::taken_by_mod("gold") && !nxrt::cheats::taken_by_mod("other"));
+
+    // one that runs beside the game counts while it is switched on
+    MemArena main_mem(0x2000), heap_mem(0x2000);
+    nxrt::cheats::RuntimeConfig cfg{main_mem.addr(), heap_mem.addr(), heap_mem.addr(), 0x100};
+    const std::string bid64 = "8bef68ed1eebc24b" + std::string(48, '0');
+    nxrt::cheats::load_from_mods_dir(mods, bid64, cfg, {}, {});
+    CHECK(nxrt::cheats::taken_by_mod("gold", &by));
+    CHECK(by.mod == "Rates" && by.title == "Gold = 2x" && by.kind == TakenBy::Kind::Running);
+    { std::ofstream(mods / ".cheats_enabled.tsv", std::ios::binary) << "# none\n"; }
+    nxrt::cheats::load_from_mods_dir(mods, bid64, cfg, {}, {});
+    CHECK(!nxrt::cheats::taken_by_mod("gold") && nxrt::cheats::taken_by_mod("reach"));
+
+    nxrt::cheats::load_built_in(t.root / "nowhere");
+    CHECK(!nxrt::cheats::taken_by_mod("reach"));
+    nxrt::cheats::set_own_cheats({});
+    nxrt::cheats::clear();
+}
+
 NXTEST(cheats_code_sections_and_master_codes) {
     const std::string txt =
         "{Master}\n"

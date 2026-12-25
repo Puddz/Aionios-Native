@@ -43,6 +43,7 @@ def main() -> None:
         run(build("test_touch"))
         run(build("test_combat_buttons"))
         run(build("test_quit_menu"))
+        run(build("test_cheat_overlap"))
         run(build("test_battle_music"))
         run(build("test_save_date"))
         run(build("test_zoom_near"))
