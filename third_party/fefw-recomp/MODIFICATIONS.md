@@ -951,3 +951,4 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2026-12-25: `[nvn] exact_depth`: a vertex shader's gl_Position.z is worked out from .w at its end where the two differ from the camera's own relation by rounding alone (new
   runtime/src/gfx/nvn/nvn_spirv_exact_depth.h, called in nvn_shaders.cpp `move_pool_arrays`; nvn_gpl.cpp `prepare_options` holds the key). New runtime/tests/gfx/test_exact_depth.cpp and
   exact_depth_spirv.inc. Regenerated runtime/docs/CONFIG.md.
+- 2026-12-25: F1 menu, Cheats: cards for the fill rates of Arts, Talent Arts and the Chain Attack gauge (runtime/src/gfx/play/play_ui.cpp; the work is done in xc3/src). Regenerated runtime/docs/CONFIG.md.

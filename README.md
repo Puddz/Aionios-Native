@@ -116,7 +116,7 @@ for more details.
 - Enable [Heroes' Vault](docs/HEROES_VAULT.md) in the launcher's advanced settings to start missions directly
   with a separate save.
 - Cheats, off until you agree in the F1 menu's **Cheats** tab: EXP, class EXP and gold rates for battles (0x to 10x),
-  meals that last up to 10 times as long, less or no damage, Arts, Talent Arts and Chain Attacks that are always ready, more from
+  meals that last up to 10 times as long, less or no damage, Arts, Talent Arts and Chain Attacks that are always ready or fill faster, more from
   each pick-up and from farther away, more Affinity Points, and a switch for each cheat of the mods you install yourself. Atmosphère cheat codes are supported; one that rewrites
   game code is built in at the next start like a code patch. See [Cheats](docs/SETTINGS.md#cheats-f1-menu).
 - Install [Iris](docs/SETTINGS.md#optional-iris-combat-meter) separately for combat analytics: download `Iris.zip`

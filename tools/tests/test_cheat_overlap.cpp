@@ -44,21 +44,30 @@ int main() {
     assert(keys("Drop rate x2.5") == "item_amount");
     assert(keys("Affinity Points Multiplier 8X") == "affinity_points");
     assert(keys("Long meals (time x5)") == "meal_duration");
+    assert(keys("Max Arts Gauge") == "arts_ready");
+    assert(keys("Arts Gauge Filling Rate 3x") == "arts_fill");
+    assert(keys("Class Arts and Talent Arts Gauge Filling Rate Multiplier") == "arts_fill talent_arts_fill");
+    assert(keys("Talent Arts gauge x5") == "talent_arts_fill");
+    assert(keys("Arts recharge faster") == "arts_fill");
+    assert(keys("Arts cooldown speed 2x") == "arts_fill");
+    assert(keys("Chain Attack gauge fills 2x") == "chain_gauge_fill");
+    assert(keys("Instant Arts recharge x10") == "arts_ready");
     // other things
-    for (const char* t : {"60 FPS", "Unlock all Arts", "Unlock Talent Arts", "Max Arts level", "Draw distance 2x", "Run speed x2", "Item list opens faster", "Max level", "Expert mode", "", "x", "="})
+    for (const char* t : {"60 FPS", "Unlock all Arts", "Unlock Talent Arts", "Max Arts level", "Draw distance 2x", "Run speed x2", "Item list opens faster", "Max level", "Expert mode", "Arts damage 2x", "Chain Attack damage x3", "", "x", "="})
         assert(keys(t).empty());
 
     // where the code cheats known so far change the game
     assert(at(0x1f9990) == "damage_taken");
     assert(at(0x262bd4) == "talent_arts_ready");
     assert(at(0x1b1afc) == "arts_ready");
-    assert(at(0x1b9dfc) == "chain_gauge_full");
+    assert(at(0x1b9dfc) == "chain_gauge_full chain_gauge_fill");
+    assert(at(0x1b1870) == "arts_fill talent_arts_fill");
     assert(at(0xbfda6c) == "pickup_reach");
     assert(at(0x32f87c) == "reward_gold item_amount");
     assert(at(0x364e34) == "affinity_points");
     // the distance at which an item shows its model is another thing; ends count as outside, a long change counts wherever it reaches
     assert(at(0xbfdb70).empty());
-    assert(at(0x1b9e7c).empty() && at(0x1b9d1c).empty() && at(0x1b9d1c, 8) == "chain_gauge_full");
+    assert(at(0x1b9e7c).empty() && at(0x1b9d1c).empty() && at(0x1b9d1c, 8) == "chain_gauge_full chain_gauge_fill");
     assert(at(0x1494790).empty() && !same_code("no such key", 0x1f9990, 4) && !same_title("no such key", "EXP"));
     std::puts("cheat overlap: ok");
 }

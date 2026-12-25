@@ -44,6 +44,13 @@ inline bool a_rate(const std::vector<std::string>& w) {
 inline bool always_full(const std::vector<std::string>& w) {
     return any(w, {"max", "full", "infinite", "inf", "unlimited", "always", "instant", "ready", "cooldown", "cooldowns", "recharge", "recast", "gauge", "gauges"});
 }
+inline bool names_gauge(const std::vector<std::string>& w) {
+    return any(w, {"gauge", "gauges", "fill", "fills", "filling", "cooldown", "cooldowns", "recharge", "recharges", "recast", "charge", "charging"});
+}
+// "Arts gauge filling rate 3x" makes a gauge fill faster, "Max Arts gauge" keeps it full. A word that says full wins.
+inline bool fills_faster(const std::vector<std::string>& w) {
+    return !any(w, {"max", "full", "infinite", "inf", "unlimited", "always", "instant", "ready", "no"}) && (a_rate(w) || any(w, {"fill", "fills", "filling", "speed", "fast", "faster"}));
+}
 inline bool a_reach(const std::vector<std::string>& w) { return any(w, {"distance", "range", "radius", "reach", "magnet"}); }
 
 // EXP and class EXP by themselves: "Class EXP" is not a cheat for EXP.
@@ -76,9 +83,16 @@ inline const std::vector<Own>& list() {
                     (any(w, {"hp", "health"}) && any(w, {"infinite", "inf", "unlimited", "max", "full"})) ||
                     any(w, {"invincible", "invincibility", "invulnerable", "godmode"}) || (any(w, {"god"}) && any(w, {"mode"})); }},
         {"arts_ready", {kGaugeSet, {0x1b1a50, 0x1b1b18}}, [](const W& w) {
-             return any(w, {"art", "arts"}) && !any(w, {"talent", "level", "levels", "unlock"}) && always_full(w); }},
-        {"talent_arts_ready", {kGaugeSet, {0x262bcc, 0x262c30}}, [](const W& w) { return any(w, {"talent"}) && !any(w, {"level", "levels", "unlock"}) && always_full(w); }},
-        {"chain_gauge_full", {{0x1b9d20, 0x1b9e7c}}, [](const W& w) { return any(w, {"chain"}) && always_full(w); }},
+             return any(w, {"art", "arts"}) && !any(w, {"talent", "chain", "level", "levels", "unlock"}) && always_full(w) && !fills_faster(w); }},
+        {"talent_arts_ready", {kGaugeSet, {0x262bcc, 0x262c30}}, [](const W& w) { return any(w, {"talent"}) && !any(w, {"level", "levels", "unlock"}) && always_full(w) && !fills_faster(w); }},
+        {"chain_gauge_full", {{0x1b9d20, 0x1b9e7c}}, [](const W& w) { return any(w, {"chain"}) && always_full(w) && !fills_faster(w); }},
+        // "Class Arts and Talent Arts gauge filling rate" is both. Without a word for the gauge it could be a rate on the damage.
+        {"arts_fill", {{0x1b1870, 0x1b1a44}}, [](const W& w) {
+             const bool talent = any(w, {"talent"}), two = any(w, {"and"}) && any(w, {"class", "master", "both", "all"});
+             return any(w, {"art", "arts"}) && (!talent || two) && !any(w, {"chain", "level", "levels", "unlock", "damage"}) && names_gauge(w) && fills_faster(w); }},
+        {"talent_arts_fill", {{0x1b1870, 0x1b1a44}}, [](const W& w) {
+             return any(w, {"talent"}) && !any(w, {"level", "levels", "unlock", "damage"}) && names_gauge(w) && fills_faster(w); }},
+        {"chain_gauge_fill", {{0x1b9d20, 0x1b9e7c}}, [](const W& w) { return any(w, {"chain"}) && !any(w, {"damage"}) && names_gauge(w) && fills_faster(w); }},
         {"item_amount", {kItem, {0x3570b0, 0x357120}}, [](const W& w) {
              return any(w, {"item", "items", "material", "materials", "drop", "drops", "collectable", "collectables", "collectible", "collectibles", "ether"}) &&
                     a_rate(w) && !a_reach(w); }},

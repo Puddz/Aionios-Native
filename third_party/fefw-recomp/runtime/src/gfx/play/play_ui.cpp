@@ -2290,12 +2290,21 @@ void tab_cheats(const LiveStatus& live, Page& p, float bottom_h) {
     own_cheat(p, "arts_ready", "战技无需冷却", "No Arts cooldown", "战技与大师战技始终可用。对全体队员有效，敌人不变。立即生效。",
               "Arts and Master Arts are always ready, for the whole party. Enemies keep their own waits. Applies at once.",
               "arts_ready", "false", kSwitch, kSwitchZh, kSwitchEn, 2);
+    own_cheat(p, "arts_fill", "战技恢复速度", "Arts fill rate", "战技与大师战技槽的恢复速度。对全体队员有效，敌人不变。立即生效。",
+              "How fast Arts and Master Arts recharge, for the whole party. Enemies keep their own speed. Applies at once.",
+              "arts_fill", "1", kMeal, kMealNames, kMealNames, static_cast<int>(sizeof kMeal / sizeof kMeal[0]));
     own_cheat(p, "talent_arts_ready", "天赋战技始终可用", "Talent Arts always ready", "全体队员的天赋战技槽始终充满。立即生效。",
               "The gauge of the Talent Art stays full, for the whole party. Applies at once.",
               "talent_arts_ready", "false", kSwitch, kSwitchZh, kSwitchEn, 2);
+    own_cheat(p, "talent_arts_fill", "天赋战技恢复速度", "Talent Arts fill rate", "天赋战技槽的积累速度。对全体队员有效。立即生效。",
+              "How fast the gauge of the Talent Art fills, for the whole party. Applies at once.",
+              "talent_arts_fill", "1", kMeal, kMealNames, kMealNames, static_cast<int>(sizeof kMeal / sizeof kMeal[0]));
     own_cheat(p, "chain_gauge_full", "连锁攻击槽始终充满", "Chain Attack always ready", "战斗中连锁攻击槽始终充满。需要剧情中已解锁连锁攻击。立即生效。",
               "The Chain Attack gauge stays full in battle, once the story has given you Chain Attacks. Applies at once.",
               "chain_gauge_full", "false", kSwitch, kSwitchZh, kSwitchEn, 2);
+    own_cheat(p, "chain_gauge_fill", "连锁攻击槽积累速度", "Chain Attack fill rate", "战斗中连锁攻击槽的积累速度。连锁攻击进行中保持游戏原本的数值。立即生效。",
+              "How fast the Chain Attack gauge fills in battle. During a Chain Attack the game's own amounts count. Applies at once.",
+              "chain_gauge_fill", "1", kMeal, kMealNames, kMealNames, static_cast<int>(sizeof kMeal / sizeof kMeal[0]));
     static constexpr const char* kMore[] = {"1", "2", "3", "4", "5", "8", "10"};
     static constexpr const char* kMoreNames[] = {"1x", "2x", "3x", "4x", "5x", "8x", "10x"};
     static constexpr const char* kReach[] = {"1", "3", "5", "10", "25", "50", "100"};

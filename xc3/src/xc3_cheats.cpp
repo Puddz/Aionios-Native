@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // xc3_cheats: cheats for fights, pick-ups and Affinity Points ([xc3] damage_taken, arts_ready, talent_arts_ready,
-// chain_gauge_full, pickup_reach, item_amount, affinity_points). The rates on battle rewards and meals are in xc3_rewards.cpp.
+// chain_gauge_full, arts_fill, talent_arts_fill, chain_gauge_fill, pickup_reach, item_amount, affinity_points). The rates on battle rewards and meals are in xc3_rewards.cpp.
 //
 // All of it only with `[xc3] cheats = true` (the player agreed in the F1 menu's Cheats tab). The settings are read four times a
 // second. Nothing here is kept in a save except what the player got while a cheat was on. One that a mod's cheat does already
@@ -37,8 +37,13 @@ constexpr uint32_t kFighters   = 0x1ace1e0;  // -> -> the list of fighters
 constexpr uint32_t kChainRules = 0x1b27f28;  // -> +0x120 (s32): the full Chain Attack gauge
 constexpr uint32_t kChainAttack = 0x1acc910;  // -> -> the Chain Attack; +0x127 its state, 0 = none is running
 
+// An Art's slot: +0x25 its place on the palette, 0 to 5 the Arts and Master Arts, 15 the Talent Art; others are not on it.
+constexpr uint64_t kPlace = 0x25;
+constexpr uint8_t kLastArt = 5, kTalentArt = 15;
+
 uint64_t g_main = 0;
 std::atomic<float> g_damage{1.0f}, g_reach{1.0f}, g_items{1.0f}, g_affinity{1.0f};
+std::atomic<float> g_arts_fill{1.0f}, g_talent_fill{1.0f}, g_chain_fill{1.0f};
 std::atomic<bool> g_arts{false}, g_talent{false}, g_chain{false};
 
 template <class T> T rd(uint64_t a) {
@@ -108,10 +113,10 @@ void fight_tick(Ctx* c) {
         if (!pal) continue;
         for (uint64_t s = pal + 0x90; s < pal + 0x90 + 16 * 0x30; s += 0x30) {
             if (!rd<uint16_t>(s + 0x22) || rd<uint8_t>(s + 0x2b) || rd<float>(s + 0x10) >= 1.0f) continue;
-            // place 0 to 5: the Arts and Master Arts, 15: the Talent Art, others are not on the palette. An Ouroboros form's Arts are always ready anyway.
-            const uint8_t place = rd<uint8_t>(s + 0x25);
-            if (place <= 5 ? g_arts.load(std::memory_order_relaxed)
-                           : place == 15 && g_talent.load(std::memory_order_relaxed)) gcall(c, kSetGauge, s, 1.0f);
+            // An Ouroboros form's Arts are always ready anyway.
+            const uint8_t place = rd<uint8_t>(s + kPlace);
+            if (place <= kLastArt ? g_arts.load(std::memory_order_relaxed)
+                           : place == kTalentArt && g_talent.load(std::memory_order_relaxed)) gcall(c, kSetGauge, s, 1.0f);
         }
     }
     // Not during a Chain Attack: it ends when the gauge has run out.
@@ -142,18 +147,22 @@ void xc3_cheats_tick(Ctx* c) {
         g_reach = rate("pickup_reach", 1.0f, 100.0f);
         g_items = rate("item_amount", 1.0f, 10.0f);
         g_affinity = rate("affinity_points", 1.0f, 10.0f);
+        g_arts_fill = rate("arts_fill", 1.0f, 10.0f);
+        g_talent_fill = rate("talent_arts_fill", 1.0f, 10.0f);
+        g_chain_fill = rate("chain_gauge_fill", 1.0f, 10.0f);
         g_arts = flag("arts_ready");
         g_talent = flag("talent_arts_ready");
         g_chain = flag("chain_gauge_full");
         any = g_arts || g_talent || g_chain;
-        static float logged[4] = {1, 1, 1, 1};
+        static float logged[7] = {1, 1, 1, 1, 1, 1, 1};
         static bool lf[3] = {};
-        const float v[4] = {g_damage, g_reach, g_items, g_affinity};
+        const float v[7] = {g_damage, g_reach, g_items, g_affinity, g_arts_fill, g_talent_fill, g_chain_fill};
         const bool b[3] = {g_arts, g_talent, g_chain};
-        if (!std::equal(v, v + 4, logged) || !std::equal(b, b + 3, lf)) {
-            NXLOG_I(kTag, "cheats: damage taken x%.2f, pick-up range x%.0f, items x%.2f, Affinity Points x%.2f, Arts ready %s, Talent Arts ready %s, Chain Attack gauge full %s%s",
-                    v[0], v[1], v[2], v[3], b[0] ? "on" : "off", b[1] ? "on" : "off", b[2] ? "on" : "off", on ? "" : " (cheats off)");
-            std::copy(v, v + 4, logged);
+        if (!std::equal(v, v + 7, logged) || !std::equal(b, b + 3, lf)) {
+            NXLOG_I(kTag, "cheats: damage taken x%.2f, pick-up range x%.0f, items x%.2f, Affinity Points x%.2f, Arts ready %s, Talent Arts ready %s, Chain Attack gauge full %s, "
+                    "fill rates: Arts x%.2f, Talent Arts x%.2f, Chain Attack x%.2f%s",
+                    v[0], v[1], v[2], v[3], b[0] ? "on" : "off", b[1] ? "on" : "off", b[2] ? "on" : "off", v[4], v[5], v[6], on ? "" : " (cheats off)");
+            std::copy(v, v + 7, logged);
             std::copy(b, b + 3, lf);
         }
     }
@@ -176,6 +185,24 @@ void xc3_cheats_install(uint64_t main_base) {
         const float m = g_damage.load(std::memory_order_relaxed);
         if (m >= 1.0f || !amount || (flags & 1) || !party_palette(fighter_by_id(to))) return;
         wr<uint32_t>(e + 0x34, m <= 0.0f ? 0u : (std::max)(1u, static_cast<uint32_t>(static_cast<double>(amount) * m)));
+    });
+    // An Art's gauge recharges: x0 = its slot, s0 = how much, as a share of the full gauge or in the Art's own units. Less than 0 drains it. Reached by every
+    // way an Art recharges, time, auto-attacks and what a class does for its Talent Art.
+    nxrt::hook_add_entry(main_base + 0x1b1870, [](Ctx* c, uint64_t, void*) -> int {
+        const float arts = g_arts_fill.load(std::memory_order_relaxed), talent = g_talent_fill.load(std::memory_order_relaxed);
+        if ((arts <= 1.0f && talent <= 1.0f) || !(c->v[0].f[0] > 0.0f)) return 0;
+        const uint64_t slot = c->x[0], pal = rd<uint64_t>(slot);
+        if (!pal || rd<uint8_t>(pal + 0x3c1) != 1) return 0;                 // the player's side only
+        const uint8_t place = rd<uint8_t>(slot + kPlace);
+        c->v[0].f[0] *= place <= kLastArt ? arts : place == kTalentArt ? talent : 1.0f;
+        return 0;
+    });
+    // The Chain Attack gauge changes: s0 = how much, w1 bit 0 = also during a Chain Attack. Those are the steps of the Chain Attack itself and
+    // stay the game's: multiplied, one might never end.
+    nxrt::hook_add_entry(main_base + kAddChain, [](Ctx* c, uint64_t, void*) -> int {
+        const float m = g_chain_fill.load(std::memory_order_relaxed);
+        if (m > 1.0f && c->v[0].f[0] > 0.0f && !(c->x[1] & 1)) c->v[0].f[0] *= m;
+        return 0;
     });
     // An item given to the player, whoever gives it: w1 = item, w2 = how many. Only what is picked up on the field counts here (return
     // address in 0x7100bfcd80: what enemies and chests drop, collectables), not what is bought, crafted or given for a quest.
