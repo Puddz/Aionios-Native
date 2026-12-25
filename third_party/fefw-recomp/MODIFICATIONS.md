@@ -928,3 +928,4 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2026-12-25: a Restart button beside Quit game in the F1 menu: the process ends with the code in `[play] restart_code`, and whoever started it starts it again
   (`platform::request_quit` takes an exit code, new `platform::quit_code`; `UiHost::can_restart` and `request_restart`; runtime/include/nxrt/platform.h,
   runtime/src/gfx/platform.cpp, runtime/src/gfx/play/{play.cpp,play_ui.cpp,play_ui.h}). Regenerated runtime/docs/CONFIG.md.
+- 2026-12-25: regenerated runtime/docs/CONFIG.md for `[xc3] quit_in_menus` (the code is the port's own, outside this directory).

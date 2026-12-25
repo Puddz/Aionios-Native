@@ -102,6 +102,7 @@ for more details.
   default).
 - Use dumps (`.bin`) of your own amiibo figures: put them into `recompdata\amiibo`, choose one under **amiibo file** and open the main menu,
   System, amiibo.
+- Leave from the game's own menus: **Quit Game** at the end of the title screen's list, **Return to Desktop** under System in the main menu.
 - Import Switch saves and keep automatic save backups.
 - Choose the game's language in the launcher, or let it follow Windows.
 - Manage mods in `recompdata\mods`. A mod folder can hold game files that replace the game's own (models, textures, menu

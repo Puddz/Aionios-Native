@@ -49,6 +49,7 @@
 #include "nxrt/platform.h"
 #include "nxrt/play.h"
 #include "xc3_combat_buttons.h"
+#include "xc3_quit_menu.h"
 #include "xc3_prompts.h"
 #include "xc3_title.h"
 #include "xc3_touch.h"
@@ -1770,6 +1771,7 @@ int main(int argc, char **argv) {
     xc3_music_install(main_base);   // [xc3] chain_attack_music, menu_music: play on instead of changing to that music; battle_music_*: other battle music (xc3_music.cpp)
     xc3_save_date_install();        // [xc3] save_dates: a save dated later than its file was written is read with the file's time (xc3_save_date.cpp)
     xc3::combat_buttons::install(main_base);    // [pad] combat_by_position: fights and shortcuts by position, menus by label (xc3_combat_buttons.cpp)
+    xc3::quit_menu::install(main_base);         // [xc3] quit_in_menus: "Return to Desktop" under System, "Quit Game" on the title screen (xc3_quit_menu.cpp)
 
     // The frame-rate gate (xc3/sites/sites-main.txt). XC3 ends each frame in 0x7101443300, spinning on a stopwatch until
     // period * vsyncs * 0.997 seconds have passed (period 1/60, vsyncs 1 on Switch 2): its own 60 fps lock, below the
@@ -1786,6 +1788,7 @@ int main(int argc, char **argv) {
             last_prompt_frame = presented;
             nxrt::play::external_selftest_tick();
             xc3::combat_buttons::tick();
+            xc3::quit_menu::tick();
             xc3::prompts::tick();
             xc3::title::tick();
             xc3_rewards_tick();
