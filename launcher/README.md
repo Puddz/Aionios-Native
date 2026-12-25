@@ -9,6 +9,9 @@
     and `wrong-input game <reason>` when the file is not version 3.0.0.
   - `Aionios.exe --play --data <folder>` starts the game.
   - `Aionios.exe --shaders --data <folder>` translates shaders the game reported missing.
+- **Desktop shortcut** (`src-tauri/src/shortcut.rs`): **Create desktop shortcut**, or `Aionios.exe --make-shortcut [--to <folder>]`, makes one
+  that runs `Aionios.exe --quick`. That starts the game without the window. The window opens instead when Shift is held, when the
+  game or a mod's code has to be built first, or when the game ends with an error.
 
 Both modes run the same engine, `engine/xc3_setup.py`, with the bundled Python. The launcher ships no game files and
 only writes under its own folder (`recompdata` by default, or `RECOMPLAUNCHER_DATA` when RecompLauncher sets it).

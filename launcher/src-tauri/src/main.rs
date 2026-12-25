@@ -8,6 +8,8 @@
 //!   Aionios.exe --play                        start the game without the window (RecompLauncher's `start`)
 //!   Aionios.exe --play --vault                the same for the standalone Heroes' Vault
 //!   Aionios.exe --shaders                     translate the shaders the last run met for the first time
+//!   Aionios.exe --quick                       the desktop shortcut: the game, or the window when it is needed first
+//!   Aionios.exe --make-shortcut [--to <dir>]  make that shortcut on the desktop (or in <dir>)
 //!   any of them: --data <folder>              default: $RECOMPLAUNCHER_DATA, else <this folder>/recompdata
 //!
 //! Both front ends use the same data folder, so a build made in one is the build the other plays.
@@ -17,6 +19,7 @@ mod ini;
 mod mods;
 mod saves;
 mod settings;
+mod shortcut;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
@@ -192,6 +195,8 @@ fn settings_cli(args: &[String]) -> ! {
 struct AppState {
     paths: Paths,
     job: Arc<Mutex<Option<Child>>>,
+    /// What the start from the desktop shortcut has to say beside Play; shown once.
+    notice: Mutex<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -214,6 +219,11 @@ fn spawn_job(app: &AppHandle, st: &AppState, job: &str, sub: &str, extra: Vec<St
             return Err("something is already running".into());
         }
     }
+    let lock = if job == "play" {
+        Some(shortcut::PlayLock::take(&st.paths.data).ok_or("the game is already running")?)
+    } else {
+        None
+    };
     let mut cmd = st.paths.engine_cmd(sub, &extra);
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
@@ -242,6 +252,7 @@ fn spawn_job(app: &AppHandle, st: &AppState, job: &str, sub: &str, extra: Vec<St
         // Its output has ended, so it is exiting: take it out of the slot and wait without holding the lock.
         let child = slot.lock().unwrap().take();
         let code = child.and_then(|mut c| c.wait().ok()).and_then(|s| s.code()).unwrap_or(-1);
+        drop(lock);
         if job == "play" {
             // the launcher was minimised when the game started (minimize_on_play): bring it back
             if let Some(w) = app.get_webview_window("main") {
@@ -262,6 +273,7 @@ fn status(st: State<AppState>) -> serde_json::Value {
     let mut v = serde_json::json!({
         "app": p.app, "data": p.data, "release_ok": p.python().is_file() && p.engine().is_file(),
         "version": env!("CARGO_PKG_VERSION"), "busy": st.job.lock().unwrap().is_some(),
+        "notice": std::mem::take(&mut *st.notice.lock().unwrap()),
     });
     if p.python().is_file() {
         let mut c = p.engine_cmd("status", &[]);
@@ -374,6 +386,13 @@ fn explorer(path: &Path, select: bool) -> std::io::Result<()> {
 /// The file in the engine's line `<path> (<n> files, <n> MB)`. The path itself may hold " (" (Program Files (x86)).
 fn report_file(line: &str) -> &str {
     line.rsplit_once(" (").map_or(line, |(path, _)| path)
+}
+
+/// Puts a shortcut that starts the game on the desktop; its file name.
+#[tauri::command]
+async fn make_shortcut(st: State<'_, AppState>) -> Result<String, String> {
+    let p = shortcut::make(&st.paths, None)?;
+    Ok(p.file_stem().unwrap_or_default().to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -515,9 +534,25 @@ fn main() {
     if let Some(i) = args.iter().position(|a| a == "--data") {
         data = args.get(i + 1).map(PathBuf::from);
     }
+    let paths = Paths::new(data);
+    if args.iter().any(|a| a == "--make-shortcut") {
+        attach_parent_console();
+        let to = args.iter().position(|a| a == "--to").and_then(|i| args.get(i + 1)).map(PathBuf::from);
+        match shortcut::make(&paths, to) {
+            Ok(p) => { println!("shortcut: {}", p.display()); std::process::exit(0) }
+            Err(e) => { println!("error: {e}"); std::process::exit(1) }
+        }
+    }
+    let mut notice = String::new();
+    if args.iter().any(|a| a == "--quick") {
+        match shortcut::quick_start(&paths) {
+            Some(why) => notice = why,
+            None => return,
+        }
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(AppState { paths: Paths::new(data), job: Arc::new(Mutex::new(None)) })
+        .manage(AppState { paths, job: Arc::new(Mutex::new(None)), notice: Mutex::new(notice) })
         .invoke_handler(tauri::generate_handler![
             status,
             pick_nup,
@@ -532,6 +567,7 @@ fn main() {
             dynamic_choices,
             import_save,
             bug_report,
+            make_shortcut,
             install_iris,
             list_mods,
             set_mod_enabled

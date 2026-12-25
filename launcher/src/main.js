@@ -65,6 +65,7 @@ async function refresh() {
   }
   if (eng.game && !ui.game.value) ui.game.value = eng.game;
   setBusy(status.busy ? running || 'prepare' : null);
+  if (status.notice) ui.playState.textContent = status.notice;
   await loadSettings();
   await loadMods();
 }
@@ -377,6 +378,13 @@ $('install-iris').addEventListener('click', async () => {
   }
 });
 
+$('make-shortcut').addEventListener('click', async () => {
+  try {
+    toast(`"${await invoke('make_shortcut')}" is on your desktop.`);
+  } catch (e) {
+    toast(String(e), true);
+  }
+});
 $('import-save').addEventListener('click', async () => {
   try {
     const msg = await invoke('import_save');

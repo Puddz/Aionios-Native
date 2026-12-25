@@ -59,7 +59,10 @@ especially your saves and screenshots.
    and extract it to a folder with enough free space.
 2. Run `Aionios.exe`, choose your `.nup` and press **Build**. The first build unpacks about 32 GB, compiles the game
    and translates roughly 29,000 shaders. If you close the launcher, **Build** resumes where it stopped.
-3. Press **Play**. Press **F1** in game to adjust the display, graphics and controls.
+3. Press **Play**. Press **F1** in game to adjust the display, graphics and controls. **Restart** at the top of that menu applies
+   the choices that need a new start.
+4. **Create desktop shortcut** in the launcher makes a shortcut that starts the game directly. Hold **Shift** while you open it to get the
+   launcher instead.
 
 Using [RecompLauncher](https://github.com/elripalda/RecompLauncher)? Add the game, pick your `.nup` when prompted
 and press **Play**. It runs the same setup.
