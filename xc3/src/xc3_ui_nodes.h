@@ -11,6 +11,7 @@
 #include <cstring>
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "nxrt/abi.h"
@@ -82,7 +83,9 @@ inline bool place_node(Ctx* c, uint64_t node, const nxrt::hud::Root& r) {
 
 // xc3_hud_menus.cpp: the player's places for the pieces of the game's menus, and the list of those pieces for the HUD editor.
 void xc3_hud_menus_tick(Ctx* c, bool quarter, std::vector<xc3ui::Live>& live);
+// Gives the logo on the title screen this size and place; {} is the game's own.
+void xc3_hud_title_logo(const nxrt::hud::Root& r);
 // Is the group of that name drawn now, in the top of the layout?
 bool xc3_hud_group_drawn(const xc3ui::Live& v, const char* name);
 // Calls fn for each group right under a layout's root node, drawn or not.
-void xc3_hud_each_group(uint64_t root, const std::function<void(uint64_t group)>& fn);
+void xc3_hud_each_group(uint64_t root, const std::function<void(uint64_t group, std::string_view name)>& fn);

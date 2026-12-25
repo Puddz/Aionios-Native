@@ -25,6 +25,7 @@
 #include "nxrt/config.h"
 #include "combat/runtime.hpp"
 #include "nxrt/diag.h"
+#include "nxrt/hud_parts.h"
 #include "nxrt/render_quality.h"
 #include "nxrt/dispatch.h"
 #include "nxrt/fiber.h"
@@ -71,6 +72,7 @@ void xc3_theater_install(uint64_t main_base);   // xc3_theater.cpp
 void xc3_camera_install(uint64_t main_base);   // xc3_camera.cpp
 void xc3_hud_install(uint64_t main_base);   // xc3_hud.cpp
 void xc3_hud_tick(Ctx* c, bool quarter);
+void xc3_hud_title_logo(const nxrt::hud::Root& r);
 void xc3_release_delay_install(uint64_t main_base);   // xc3_release_delay.cpp
 void xc3_ether_install(uint64_t main_base);   // xc3_ether.cpp
 void xc3_music_install(uint64_t main_base);   // xc3_music.cpp
@@ -1790,7 +1792,10 @@ int main(int argc, char **argv) {
             xc3::combat_buttons::tick();
             xc3::quit_menu::tick();
             xc3::prompts::tick();
-            xc3::title::tick();
+            {
+                const xc3::title::LogoPlace logo = xc3::title::tick() ? xc3::title::kFirstSwitch : xc3::title::LogoPlace{};
+                xc3_hud_title_logo({logo.scale, logo.x, logo.y});
+            }
             xc3_rewards_tick();
             hud_tick(c);
         }

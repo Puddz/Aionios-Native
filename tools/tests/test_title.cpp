@@ -125,6 +125,9 @@ int main() {
         real.update(b);
     }
     assert(!writes && !patches && same(textures[1].levels, whole));
+    real.look();
+    real.update(kNone);
+    assert(!real.bare());                               // so a mod's logo keeps its size
 
     // Pictures the watcher knows, one for each ribbon.
     Ribbons ribbons = kRibbons;
@@ -146,8 +149,9 @@ int main() {
         const Levels ours = textures[id].levels;
         assert(patches == before + 1 && !same(ours, game[r]));
         choose(kSwitch2);
-        assert(same(textures[id].levels, game[r]));
+        assert(same(textures[id].levels, game[r]) && !w.bare());
         choose(kNone);
+        assert(w.bare());
         assert(same(textures[id].levels, without_ribbon(game[r], ribbons[r].top)));
         const int written = writes;
         choose(kNone);

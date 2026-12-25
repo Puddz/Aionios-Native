@@ -158,7 +158,7 @@ void place_pinned(Ctx* c, Live& v, const Pinned& p, const hud::Root& now) {
         r.x += std::clamp(x, r.scale * p.side, hud::kWidth - r.scale * p.side) - x;
         r.y += std::clamp(y, r.scale * p.above, hud::kHeight - r.scale * p.below) - y;
     }
-    xc3_hud_each_group(root, [&](uint64_t group) {
+    xc3_hud_each_group(root, [&](uint64_t group, std::string_view) {
         if (place_node(c, group, r)) v.changed = root;
     });
 }
@@ -270,6 +270,17 @@ void sort_shortcuts() {
         if (v.name == kHintsScreen) v.part = hints ? kHints : -1;
 }
 
+// The title screen's logo, a group of its own (Future Redeemed's is another, mc_title02). Not when the player has moved it in the HUD editor.
+hud::Root g_logo;
+void place_logo(Ctx* c, Live& v) {
+    const bool own = g_logo.scale == 1.0f && g_logo.x == 0.0f && g_logo.y == 0.0f;
+    if ((own && !v.changed) || std::any_of(v.groups.begin(), v.groups.end(), [](const Live::Group& g) { return g.path == "mc_title"; })) return;
+    const uint64_t root = at<uint64_t>(v.layout + kRootAt);
+    xc3_hud_each_group(root, [&](uint64_t group, std::string_view name) {
+        if (name == "mc_title" && place_node(c, group, g_logo)) v.changed = root;
+    });
+}
+
 bool wrap(uint64_t fn, nxrt::GuestFn& orig, nxrt::GuestFn with) {
     const uint64_t a = g_base + (fn - 0x7100000000ull);
     orig = nxrt::fn_lookup(a);
@@ -286,6 +297,11 @@ void xc3_hud_install(uint64_t main_base) {
     wrap(kLayoutMade, g_made, made);
     wrap(kWindowBounds, g_window_bounds, window_bounds);
     wrap(kDrawList, g_draw_list, draw_list);
+}
+
+void xc3_hud_title_logo(const hud::Root& r) {
+    std::lock_guard<std::mutex> lk(g_mu);
+    g_logo = r;
 }
 
 // Each presented frame, on the game's main thread. `quarter`: a quarter of a second has passed, time to read the settings again.
@@ -324,6 +340,7 @@ void xc3_hud_tick(Ctx* c, bool quarter) {
         if (v.part == kArtsScreen) battle |= on_screen(v);
         else if (pin != std::end(kPinned)) place_pinned(c, v, *pin, roots[v.part]);
         else if (v.part >= 0) place(c, v, roots[v.part]);
+        else if (v.name.starts_with("mnu001_cont01")) place_logo(c, v);   // one file for each language
         else if (v.changed) place(c, v, hud::Root{});   // was a part a moment ago (sort_shortcuts)
     }
     hud::set_battle(battle);

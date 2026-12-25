@@ -1975,8 +1975,8 @@ void tab_gameplay(const LiveStatus& live, Page& p, float bottom_h) {
         static constexpr const char* kBannerZh[] = {"Aionios Native Edition", "Nintendo Switch 2 Edition", "无横幅"};
         static constexpr const char* kBannerEn[] = {"Aionios Native Edition", "Nintendo Switch 2 Edition", "No ribbon"};
         card_ini_choice(p, "title_banner", "标题徽标", "Title logo",
-                        "标题画面徽标下方的红色横幅：Aionios Native Edition、游戏原有的 Nintendo Switch 2 Edition，或不显示横幅（与初代 Switch 相同）。实时生效。",
-                        "The red ribbon under the logo on the title screen: Aionios Native Edition, the game's own Nintendo Switch 2 Edition, or no ribbon, as on the first Switch. Applies live.",
+                        "标题画面徽标下方的红色横幅：Aionios Native Edition、游戏原有的 Nintendo Switch 2 Edition，或不显示横幅、并使用初代 Switch 的较大徽标。实时生效。",
+                        "The red ribbon under the logo on the title screen: Aionios Native Edition, the game's own Nintendo Switch 2 Edition, or no ribbon and the larger logo of the first Switch. Applies live.",
                         "xc3", "title_banner", "aionios", kBanner, kBannerZh, kBannerEn, 3, false);
     }
     {   // [amiibo] file in nxrt.ini: a dump of a figure in the place of the figure. The folder is looked through once a second.

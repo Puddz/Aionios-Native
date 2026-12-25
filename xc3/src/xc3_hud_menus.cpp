@@ -423,12 +423,12 @@ bool xc3_hud_group_drawn(const xc3ui::Live& v, const char* name) {
     return drawn;
 }
 
-void xc3_hud_each_group(uint64_t root, const std::function<void(uint64_t group)>& fn) {
+void xc3_hud_each_group(uint64_t root, const std::function<void(uint64_t group, std::string_view name)>& fn) {
     if (!is_group(root)) return;
     const uint64_t groups = at<uint64_t>(root + kGroupsAt);
     const uint32_t n = groups ? at<uint32_t>(root + kGroupCountAt) : 0;
     for (uint32_t i = 0; i < n && nxrt::mem::is_mapped(groups + 8ull * i, 8); ++i)
-        if (const uint64_t g = at<uint64_t>(groups + 8ull * i); is_group(g)) fn(g);
+        if (const uint64_t g = at<uint64_t>(groups + 8ull * i); is_group(g)) fn(g, group_name(g));
 }
 
 void xc3_hud_menus_tick(Ctx* c, bool quarter, std::vector<xc3ui::Live>& live) {

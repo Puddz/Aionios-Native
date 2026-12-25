@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The ribbon under the title screen's logo ([xc3] title_banner): "Aionios Native Edition" (the default), the game's own "Nintendo Switch 2
-// Edition", or none, which leaves the logo as it is on the first Switch.
+// Edition", or none, which leaves the logo as it is on the first Switch: also as large as there (GitHub issue #29).
 //
 // The ribbon is a picture of its own, one for each language (menu/image/mnu001_cont01*.wilay, BC7, 1912x376). There are three drawings of
 // it, told apart by a hash of the blocks its lettering covers, so a picture from a mod is left alone. The logo's subtitle, which the
@@ -26,6 +26,11 @@
 namespace xc3::title {
 
 enum Banner : int { kAionios, kSwitch2, kNone, kBanners };
+
+// The game drew its logo smaller to make room for the ribbon. On the first Switch it is 1.2 times the size, a point p of it at 1.2 * p + (x, y)
+// in units of the 1920 x 1080 screen (matched against a picture of that title screen, to about a pixel).
+struct LogoPlace { float scale = 1.0f, x = 0.0f, y = 0.0f; };
+inline constexpr LogoPlace kFirstSwitch{1.2f, -106.0f, 16.0f};
 
 inline Banner banner_of(const std::string &value) {
     return value == "switch2" ? kSwitch2 : value == "none" ? kNone : kAionios;
@@ -163,6 +168,11 @@ public:
         std::erase_if(textures_, [](const Tracked &t) { return t.lost; });
     }
 
+    // The ribbon was taken away by the port: not so for a logo from a mod.
+    bool bare() const {
+        return std::any_of(textures_.begin(), textures_.end(), [](const Tracked &t) { return t.applied == kNone; });
+    }
+
 private:
     struct Tracked {
         uint32_t id = 0;
@@ -213,15 +223,17 @@ private:
 
 }  // namespace detail
 
-// Run on the game's frame gate.
-inline void tick() {
+// Run on the game's frame gate. True while the logo stands there without a ribbon.
+inline bool tick() {
     using namespace std::chrono;
     static steady_clock::time_point next;
+    static bool bare = false;
     const auto now = steady_clock::now();
-    if (now < next) return;
+    if (now < next) return bare;
     next = now + milliseconds(200);
     static detail::Watcher watcher;
     watcher.look();
     watcher.update(banner_of(nxrt::config_get_str("xc3", "title_banner", "aionios")));
+    return bare = watcher.bare();
 }
 }  // namespace xc3::title

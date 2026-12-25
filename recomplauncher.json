@@ -2135,7 +2135,7 @@
     {
       "id": "title_banner",
       "label": "Title logo",
-      "help": "The red ribbon under the logo on the title screen: Aionios Native Edition, the game's own Nintendo Switch 2 Edition, or no ribbon, as on the first Switch. Applies live in the F1 menu.",
+      "help": "The red ribbon under the logo on the title screen: Aionios Native Edition, the game's own Nintendo Switch 2 Edition, or no ribbon and the larger logo of the first Switch. Applies live in the F1 menu.",
       "in": "main",
       "choices": [
         {
