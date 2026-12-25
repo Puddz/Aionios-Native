@@ -1327,6 +1327,12 @@
           }
         },
         {
+          "label": "Ultra quality (77%)",
+          "set": {
+            "upscale/render_quality": "ultra_quality"
+          }
+        },
+        {
           "label": "Quality (67%)",
           "set": {
             "upscale/render_quality": "quality"

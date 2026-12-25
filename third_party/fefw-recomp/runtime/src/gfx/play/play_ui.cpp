@@ -138,14 +138,14 @@ constexpr const char* kLatencyEn[] = {"Off", "Auto (Reflex / Anti-Lag 2)", "On",
 
 // The upscaler's mode (kRenderQuality in play_types.h, same order): the share of the output the 3D scene renders at, named the way the
 // chosen upscaler names it - DLSS's top step is DLAA, FSR's and TAAU's is native AA, and without an upscaler the steps are plain shares.
-constexpr const char* kModeDlssZh[] = {"DLAA (100%)", "质量 (67%)", "平衡 (58%)", "性能 (50%)", "超级性能 (33%)", "主机原版 (动态 720p)"};
-constexpr const char* kModeDlssEn[] = {"DLAA (100%)", "Quality (67%)", "Balanced (58%)", "Performance (50%)", "Ultra performance (33%)",
+constexpr const char* kModeDlssZh[] = {"DLAA (100%)", "超级质量 (77%)", "质量 (67%)", "平衡 (58%)", "性能 (50%)", "超级性能 (33%)", "主机原版 (动态 720p)"};
+constexpr const char* kModeDlssEn[] = {"DLAA (100%)", "Ultra quality (77%)", "Quality (67%)", "Balanced (58%)", "Performance (50%)", "Ultra performance (33%)",
                                        "Like the console (dynamic 720p)"};
-constexpr const char* kModeTemporalZh[] = {"原生抗锯齿 (100%)", "质量 (67%)", "平衡 (58%)", "性能 (50%)", "超级性能 (33%)", "主机原版 (动态 720p)"};
-constexpr const char* kModeTemporalEn[] = {"Native (100%)", "Quality (67%)", "Balanced (58%)", "Performance (50%)", "Ultra performance (33%)",
+constexpr const char* kModeTemporalZh[] = {"原生抗锯齿 (100%)", "超级质量 (77%)", "质量 (67%)", "平衡 (58%)", "性能 (50%)", "超级性能 (33%)", "主机原版 (动态 720p)"};
+constexpr const char* kModeTemporalEn[] = {"Native (100%)", "Ultra quality (77%)", "Quality (67%)", "Balanced (58%)", "Performance (50%)", "Ultra performance (33%)",
                                            "Like the console (dynamic 720p)"};
-constexpr const char* kModeOffZh[] = {"原生 (100%)", "67%", "58%", "50%", "33%", "主机原版 (动态 720p)"};
-constexpr const char* kModeOffEn[] = {"Native (100%)", "67%", "58%", "50%", "33%", "Like the console (dynamic 720p)"};
+constexpr const char* kModeOffZh[] = {"原生 (100%)", "77%", "67%", "58%", "50%", "33%", "主机原版 (动态 720p)"};
+constexpr const char* kModeOffEn[] = {"Native (100%)", "77%", "67%", "58%", "50%", "33%", "Like the console (dynamic 720p)"};
 constexpr int kGameResCount = static_cast<int>(sizeof kModeDlssZh / sizeof kModeDlssZh[0]);
 static_assert(kGameResCount == kRenderQualityCount, "one label per render quality");
 

@@ -1905,6 +1905,12 @@ NXTEST(render_quality_tuning_contract) {
     REQUIRE(nxrt::render_quality_scales(*qual, 2160, &scene, &out));
     CHECK(std::fabs(scene - 2.0) < 1e-9);
     CHECK(std::fabs(out - 2.0) < 1e-9);
+    const nxrt::RenderQualityMode* ultra = nxrt::render_quality_mode("ultra_quality");
+    REQUIRE(ultra != nullptr);
+    REQUIRE(nxrt::render_quality_scales(*ultra, 2160, &scene, &out));
+    CHECK(std::lround(scene * 720.0) == 1662);
+    for (int i = 0; i + 1 < nxrt::kRenderQualityModeCount; ++i)   // the menus list them from the largest down
+        CHECK(nxrt::kRenderQualityModes[i].share > nxrt::kRenderQualityModes[i + 1].share);
     const nxrt::RenderQualityMode* con = nxrt::render_quality_mode("console");
     REQUIRE(con != nullptr);
     CHECK(!nxrt::render_quality_scales(*con, 2160, &scene, &out));

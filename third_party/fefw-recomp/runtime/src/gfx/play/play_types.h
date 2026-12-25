@@ -252,7 +252,7 @@ inline constexpr int kRenderQualityCount = nxrt::kRenderQualityModeCount;
 int render_output_height();   // [am] resolution's height (the output the share is of), else 1080
 
 struct Game3dSettings {
-    // Index into kRenderQuality: 0 native (100% / DLAA) .. 4 Ultra Performance, 5 console. Saved as [upscale] render_quality; restart.
+    // Index into kRenderQuality: 0 native (100% / DLAA), 1 Ultra Quality .. 5 Ultra Performance, 6 console. Saved as [upscale] render_quality; restart.
     int res_preset = 0;
     std::string upscaler = "taau";      // "dlss" | "fsr3" | "fsr4" | "taau" | "bilinear"
     double sharpness = 0.0;             // [dlss] sharpness (0.0..1.0): FSR's own sharpening

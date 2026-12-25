@@ -929,3 +929,6 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   (`platform::request_quit` takes an exit code, new `platform::quit_code`; `UiHost::can_restart` and `request_restart`; runtime/include/nxrt/platform.h,
   runtime/src/gfx/platform.cpp, runtime/src/gfx/play/{play.cpp,play_ui.cpp,play_ui.h}). Regenerated runtime/docs/CONFIG.md.
 - 2026-12-25: regenerated runtime/docs/CONFIG.md for `[xc3] quit_in_menus` (the code is the port's own, outside this directory).
+- 2026-12-25: a render quality "Ultra quality": the 3D scene at 77 % (1 / 1.3) of the output's height, between native and quality, for every upscaler
+  (runtime/include/nxrt/render_quality.h, labels in runtime/src/gfx/play/play_ui.cpp, checks in runtime/tests/gfx/test_play_config.cpp). The title logo card's
+  text names the larger logo without the ribbon (the work is done in xc3/src). Regenerated runtime/docs/CONFIG.md.

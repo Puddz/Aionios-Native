@@ -546,6 +546,7 @@
       "help": "How much of the resolution is rendered before upscaling. With DLSS, Native is DLAA.",
       "choices": [
         { "value": "native", "label": "Native (100%)" },
+        { "value": "ultra_quality", "label": "Ultra quality (77%)" },
         { "value": "quality", "label": "Quality (67%)" },
         { "value": "balanced", "label": "Balanced (58%)" },
         { "value": "performance", "label": "Performance (50%)" },

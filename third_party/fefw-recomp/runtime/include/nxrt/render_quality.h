@@ -12,7 +12,8 @@ struct RenderQualityMode {
 };
 
 inline constexpr RenderQualityMode kRenderQualityModes[] = {
-    {"native", 1.0}, {"quality", 2.0 / 3.0}, {"balanced", 0.58}, {"performance", 0.5}, {"ultra_performance", 1.0 / 3.0}, {"console", 0.0},
+    {"native", 1.0},      {"ultra_quality", 1.0 / 1.3},     {"quality", 2.0 / 3.0}, {"balanced", 0.58},
+    {"performance", 0.5}, {"ultra_performance", 1.0 / 3.0}, {"console", 0.0},
 };
 inline constexpr int kRenderQualityModeCount = static_cast<int>(sizeof kRenderQualityModes / sizeof kRenderQualityModes[0]);
 
