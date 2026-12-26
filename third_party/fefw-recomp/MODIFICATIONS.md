@@ -19,6 +19,7 @@ This directory is a **modified fork** of `Goldoire/fefw-recomp` (the original Gi
 
 ## Changed files (date = last change)
 
+| `runtime/docs/CONFIG.md` | 2026-12-26 | Document that `[xc3] chain_attack_speed` covers the finisher of an Ouroboros Order. |
 | `file` | date | change |
 |---|---|---|
 | `runtime/src/gfx/extras/temporal_dlss.cpp`, `runtime/src/gfx/nvn/api_dlss_replay.cpp` | 2026-12-20 | Streamline's `eWarnOutOfVRAM` from `slEvaluateFeature` is logged (first and every 3600th) and DLSS stays on; it used to turn DLSS off for the session. The fallback warning names a failure as a possible cause. |

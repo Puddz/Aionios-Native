@@ -33,7 +33,17 @@ constexpr uint64_t kChainState = 0x127;             // u8: its step (0: no Chain
 constexpr uint64_t kRate = 0x1b089a0;               // in main: the game's own frame rate, u32
 constexpr uint64_t kFrameState = 0x1b0ca20;         // in main: -> the main loop's state
 constexpr uint64_t kFrameStart = 0x2fb0;            // in it: when this frame began, in ticks
-constexpr int kFirstAttack = 101, kLastAttack = 113;   // from the picked Art to its end, and the finisher
+
+// The steps that only play something. An order that ends in something bigger leaves the usual way at 111, for steps of its own.
+constexpr bool plays(int step) {
+    return (step >= 101 && step <= 113)     // from the picked Art to its end, and the usual finisher
+        || step == 153 || step == 154       // the finisher of an Ouroboros Order
+        || (step >= 180 && step <= 183);    // Future Redeemed: the attack of two members together that ends some orders
+}
+// Choosing an order (50 to 52, 150 to 152), who and which Art (53 to 55), and the result (201 to 204) stay at normal speed.
+static_assert(!plays(0) && !plays(2) && !plays(55) && plays(101) && plays(113) && !plays(114));
+static_assert(!plays(152) && plays(153) && plays(154) && !plays(155) && plays(180) && plays(183) && !plays(201));
+
 constexpr int kSkip = 8;
 
 uint64_t g_base = 0;
@@ -58,8 +68,7 @@ int wanted() {
         setting = s == "2x" ? 2 : s == "4x" ? 4 : s == "skip" ? kSkip : 1;
     }
     if (setting == 1) return 1;
-    const int step = chain_state();
-    if (step < kFirstAttack || step > kLastAttack) return 1;
+    if (!plays(chain_state())) return 1;
     return setting == kSkip || (xc3::combat_buttons::held() & xc3::combat_buttons::kX) ? setting : 1;
 }
 }  // namespace
