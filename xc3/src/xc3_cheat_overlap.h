@@ -51,6 +51,7 @@ inline bool names_gauge(const std::vector<std::string>& w) {
 inline bool fills_faster(const std::vector<std::string>& w) {
     return !any(w, {"max", "full", "infinite", "inf", "unlimited", "always", "instant", "ready", "no"}) && (a_rate(w) || any(w, {"fill", "fills", "filling", "speed", "fast", "faster"}));
 }
+inline bool of_a_fall(const std::vector<std::string>& w) { return any(w, {"fall", "falls", "falling"}); }
 inline bool a_reach(const std::vector<std::string>& w) { return any(w, {"distance", "range", "radius", "reach", "magnet"}); }
 
 // EXP and class EXP by themselves: "Class EXP" is not a cheat for EXP.
@@ -79,9 +80,11 @@ inline const std::vector<Own>& list() {
         {"meal_duration", {}, [](const W& w) {
              return any(w, {"meal", "meals", "food", "cooking"}) && any(w, {"duration", "time", "timer", "long", "longer", "forever", "infinite", "effect", "effects"}); }},
         {"damage_taken", {{0x1f9940, 0x1f9dd4}, {0x233e30, 0x234014}}, [](const W& w) {
-             return (any(w, {"damage"}) && any(w, {"player", "players", "party", "taken", "received", "no", "zero"}) && !any(w, {"enemy", "enemies"})) ||
+             return (any(w, {"damage"}) && !of_a_fall(w) && any(w, {"player", "players", "party", "taken", "received", "no", "zero"}) && !any(w, {"enemy", "enemies"})) ||
                     (any(w, {"hp", "health"}) && any(w, {"infinite", "inf", "unlimited", "max", "full"})) ||
                     any(w, {"invincible", "invincibility", "invulnerable", "godmode"}) || (any(w, {"god"}) && any(w, {"mode"})); }},
+        {"no_fall_damage", {{0xbe5910, 0xbe5954}, {0xc5a480, 0xc5a6a8}, {0xc5ab00, 0xc5ae34}}, [](const W& w) {
+             return of_a_fall(w) && any(w, {"damage", "no", "zero", "death", "safe"}); }},
         {"arts_ready", {kGaugeSet, {0x1b1a50, 0x1b1b18}}, [](const W& w) {
              return any(w, {"art", "arts"}) && !any(w, {"talent", "chain", "level", "levels", "unlock"}) && always_full(w) && !fills_faster(w); }},
         {"talent_arts_ready", {kGaugeSet, {0x262bcc, 0x262c30}}, [](const W& w) { return any(w, {"talent"}) && !any(w, {"level", "levels", "unlock"}) && always_full(w) && !fills_faster(w); }},

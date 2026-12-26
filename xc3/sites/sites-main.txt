@@ -119,5 +119,6 @@ midhook 7101083ecc     # s2 = radius of the middle map, just loaded
 entryhook 710032f850   # an item is given to the player (w1 = item, w2 = how many)
 entryhook 71003570b0   # Ether for the party's cylinders (w1 = how much)
 entryhook 7100364e10   # Affinity Points for a colony (w1 = colony, w2 = how many)
+entryhook 7100c5a480   # what a fall costs whoever fell (x0 = who; gives back the HP to lose)
 entryhook 71001b1870   # an Art's gauge recharges (x0 = its slot, s0 = how much)
 entryhook 71001b9d20   # the Chain Attack gauge changes (x0 = battle, s0 = how much, w1 bit 0 = a step of a Chain Attack itself)

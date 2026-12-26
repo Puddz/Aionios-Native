@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// xc3_cheats: cheats for fights, pick-ups and Affinity Points ([xc3] damage_taken, arts_ready, talent_arts_ready,
+// xc3_cheats: cheats for fights, falls, pick-ups and Affinity Points ([xc3] damage_taken, no_fall_damage, arts_ready, talent_arts_ready,
 // chain_gauge_full, arts_fill, talent_arts_fill, chain_gauge_fill, pickup_reach, item_amount, affinity_points). The rates on battle rewards and meals are in xc3_rewards.cpp.
 //
 // All of it only with `[xc3] cheats = true` (the player agreed in the F1 menu's Cheats tab). The settings are read four times a
@@ -35,6 +35,7 @@ constexpr uint32_t kUnlocked   = 0x1b82d0;   // (battle, what) -> bit 0: the sto
 constexpr uint32_t kBattle     = 0x1b27b68;  // -> the battle object
 constexpr uint32_t kFighters   = 0x1ace1e0;  // -> -> the list of fighters
 constexpr uint32_t kChainRules = 0x1b27f28;  // -> +0x120 (s32): the full Chain Attack gauge
+constexpr uint32_t kPartyActor = 0x1a2a890;  // function table of a party member's actor (an enemy's: 0x1a2b420)
 constexpr uint32_t kChainAttack = 0x1acc910;  // -> -> the Chain Attack; +0x127 its state, 0 = none is running
 
 // An Art's slot: +0x25 its place on the palette, 0 to 5 the Arts and Master Arts, 15 the Talent Art; others are not on it.
@@ -44,7 +45,7 @@ constexpr uint8_t kLastArt = 5, kTalentArt = 15;
 uint64_t g_main = 0;
 std::atomic<float> g_damage{1.0f}, g_reach{1.0f}, g_items{1.0f}, g_affinity{1.0f};
 std::atomic<float> g_arts_fill{1.0f}, g_talent_fill{1.0f}, g_chain_fill{1.0f};
-std::atomic<bool> g_arts{false}, g_talent{false}, g_chain{false};
+std::atomic<bool> g_arts{false}, g_talent{false}, g_chain{false}, g_no_fall{false};
 
 template <class T> T rd(uint64_t a) {
     T v;
@@ -87,6 +88,12 @@ uint64_t fighter_by_id(uint32_t id) {
 uint64_t party_palette(uint64_t fighter) {
     const uint64_t actor = fighter ? rd<uint64_t>(fighter + 0x38) : 0;
     return actor && rd<uint8_t>(actor + 0xa8 + 0x3c1) == 1 ? actor + 0xa8 : 0;
+}
+
+// Someone of the party, also outside a fight, when the palette's byte is still 0: heroes and Ouroboros forms have the same class of actor.
+bool in_party(uint64_t fighter) {
+    const uint64_t actor = fighter ? rd<uint64_t>(fighter + 0x38) : 0;
+    return actor && rd<uint64_t>(actor) == g_main + kPartyActor;
 }
 
 // Item numbers with more than one to have: accessories, collectables and materials, cylinders, gems, the two Nopon Coins. Key items are left alone.
@@ -153,17 +160,18 @@ void xc3_cheats_tick(Ctx* c) {
         g_arts = flag("arts_ready");
         g_talent = flag("talent_arts_ready");
         g_chain = flag("chain_gauge_full");
+        g_no_fall = flag("no_fall_damage");
         any = g_arts || g_talent || g_chain;
         static float logged[7] = {1, 1, 1, 1, 1, 1, 1};
-        static bool lf[3] = {};
+        static bool lf[4] = {};
         const float v[7] = {g_damage, g_reach, g_items, g_affinity, g_arts_fill, g_talent_fill, g_chain_fill};
-        const bool b[3] = {g_arts, g_talent, g_chain};
-        if (!std::equal(v, v + 7, logged) || !std::equal(b, b + 3, lf)) {
+        const bool b[4] = {g_arts, g_talent, g_chain, g_no_fall};
+        if (!std::equal(v, v + 7, logged) || !std::equal(b, b + 4, lf)) {
             NXLOG_I(kTag, "cheats: damage taken x%.2f, pick-up range x%.0f, items x%.2f, Affinity Points x%.2f, Arts ready %s, Talent Arts ready %s, Chain Attack gauge full %s, "
-                    "fill rates: Arts x%.2f, Talent Arts x%.2f, Chain Attack x%.2f%s",
-                    v[0], v[1], v[2], v[3], b[0] ? "on" : "off", b[1] ? "on" : "off", b[2] ? "on" : "off", v[4], v[5], v[6], on ? "" : " (cheats off)");
+                    "fill rates: Arts x%.2f, Talent Arts x%.2f, Chain Attack x%.2f, fall damage %s%s",
+                    v[0], v[1], v[2], v[3], b[0] ? "on" : "off", b[1] ? "on" : "off", b[2] ? "on" : "off", v[4], v[5], v[6], b[3] ? "none" : "the game's own", on ? "" : " (cheats off)");
             std::copy(v, v + 7, logged);
-            std::copy(b, b + 3, lf);
+            std::copy(b, b + 4, lf);
         }
     }
     if (any) fight_tick(c);
@@ -185,6 +193,15 @@ void xc3_cheats_install(uint64_t main_base) {
         const float m = g_damage.load(std::memory_order_relaxed);
         if (m >= 1.0f || !amount || (flags & 1) || !party_palette(fighter_by_id(to))) return;
         wr<uint32_t>(e + 0x34, m <= 0.0f ? 0u : (std::max)(1u, static_cast<uint32_t>(static_cast<double>(amount) * m)));
+    });
+    // What a fall costs: x0 = who fell (+0x38 -> +0x34 the object number). Gives back the HP to lose in the low half and the fall as a share
+    // of a deadly one in the high half, both 0 when it was not far. Its two callers take the HP and pick the landing.
+    nxrt::hook_add_entry(main_base + 0xc5a480, [](Ctx* c, uint64_t, void*) -> int {
+        if (!g_no_fall.load(std::memory_order_relaxed)) return 0;
+        const uint64_t who = rd<uint64_t>(c->x[0] + 0x38);
+        if (!who || !in_party(fighter_by_id(rd<uint32_t>(who + 0x34)))) return 0;   // an enemy thrown off a cliff still gets hurt
+        c->x[0] = 0;
+        return 1;
     });
     // An Art's gauge recharges: x0 = its slot, s0 = how much, as a share of the full gauge or in the Art's own units. Less than 0 drains it. Reached by every
     // way an Art recharges, time, auto-attacks and what a class does for its Talent Art.

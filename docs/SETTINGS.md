@@ -275,6 +275,7 @@ only, not in the launcher, so that a player always meets the question in the gam
 | Gold rate | `nxrt.ini` | `[xc3] reward_gold` | `1` |
 | Meal duration | `nxrt.ini` | `[xc3] meal_duration` | `1` (the game's own); 1x to 10x |
 | Damage taken | `nxrt.ini` | `[xc3] damage_taken` | `1` (100%); 50%, 25%, 10%, 0% |
+| No fall damage | `nxrt.ini` | `[xc3] no_fall_damage` | `false` |
 | No Arts cooldown | `nxrt.ini` | `[xc3] arts_ready` | `false` |
 | Arts fill rate | `nxrt.ini` | `[xc3] arts_fill` | `1` (the game's own); 1x to 10x |
 | Talent Arts always ready | `nxrt.ini` | `[xc3] talent_arts_ready` | `false` |
@@ -289,7 +290,8 @@ The rates apply to enemies defeated in battle, from the next one on, while the g
 `cheats` is off. **Meal duration** is how long the bonus of a meal lasts; it applies from the next meal, and a meal already
 eaten keeps the time it was given, also after the cheats are switched off.
 
-The battle cheats cover your whole party, heroes and Ouroboros forms included; enemies are not changed. **Chain Attack always
+The battle cheats cover your whole party, heroes and Ouroboros forms included; enemies are not changed. **No fall damage** lets the party land from any height unhurt;
+falling out of the map still puts you back at the last landmark. **Chain Attack always
 ready** waits until the story has given you Chain Attacks. The three **fill rates** make a gauge fill faster instead of keeping it full. **Items picked up** counts for what you collect on the field (collectables,
 what enemies and chests drop, Nopon Coins) and for the Ether from an Ether Channel, not for gold, key items, or what you buy, craft or get
 from a quest; for gold there is the gold rate. What you got with a cheat on stays in your save.

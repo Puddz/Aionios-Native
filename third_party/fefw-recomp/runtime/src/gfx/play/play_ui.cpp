@@ -2310,6 +2310,9 @@ void tab_cheats(const LiveStatus& live, Page& p, float bottom_h) {
     static constexpr const char* kReach[] = {"1", "3", "5", "10", "25", "50", "100"};
     static constexpr const char* kReachNames[] = {"1x", "3x", "5x", "10x", "25x", "50x", "100x"};
     card_group("探索", "Exploration");
+    own_cheat(p, "no_fall_damage", "无坠落伤害", "No fall damage", "我方全员从任何高度落下都不会受伤，敌人不变。掉出地图时仍会回到之前的地点。立即生效。",
+              "Your party lands from any height unhurt. Enemies still get hurt, and falling out of the map still puts you back. Applies at once.",
+              "no_fall_damage", "false", kSwitch, kSwitchZh, kSwitchEn, 2);
     own_cheat(p, "item_amount", "拾取数量", "Items picked up", "拾取的每件物品（包括敌人与宝箱掉落的物品和诺彭币）以及以太通道的以太所得数量。重要物品除外。立即生效。",
               "How many of each item you get from one pick-up (collectables, drops, Nopon Coins), and how much Ether from a channel. Not key items. Applies at once.",
               "item_amount", "1", kMore, kMoreNames, kMoreNames, 7);
