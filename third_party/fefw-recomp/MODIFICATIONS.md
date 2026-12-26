@@ -955,3 +955,6 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2026-12-25: F1 menu, Dense grass distance: the text says every choice applies live (runtime/src/gfx/play/play_ui.cpp; the work is done in xc3/src). Regenerated runtime/docs/CONFIG.md.
 - 2026-12-25: a draw whose recorded pipeline still waits in the prewarm queue is linked from its finished parts at once (runtime/src/gfx/nvn/nvn_pipeline.cpp), and that pipeline goes first in the
   queue (nvn_prewarm.cpp). Before, the link always answered "not yet" for such a draw and was not asked again, so the draw was skipped until the whole queue before it was built.
+- 2026-12-26: `[nvn] quad_slopes`: Xenoblade Chronicles 3's own differences between neighbouring pixels become fine derivatives on every card but NVIDIA's, so water
+  and polished things have no lines along their triangles there (new runtime/src/gfx/nvn/nvn_spirv_quad_slope.h, called in nvn_shaders.cpp `move_pool_arrays`;
+  nvn_gpl.cpp `prepare_options` names it where it is on). New runtime/tests/gfx/test_quad_slopes.cpp and quad_slopes_spirv.inc. Regenerated runtime/docs/CONFIG.md.

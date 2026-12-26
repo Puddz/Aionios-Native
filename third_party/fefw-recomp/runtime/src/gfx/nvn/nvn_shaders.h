@@ -213,6 +213,8 @@ constexpr uint32_t kPoolHandleWord = 0x40000000;     // the translator's word fo
 constexpr uint32_t kPoolTextureCount = 65536, kPoolSamplerCount = 4096;   // the arrays the harness declares (--texture-pool / --sampler-pool)
 enum PoolBinding : uint32_t { kPoolSamplers = 0, kPoolTex2D = 1, kPoolTexCube = 2, kPoolBindingCount = 3 };
 int pool_binding_of(const DescriptorBinding& b);    // its binding in kPoolSet; -1 when the shape has none
+// [nvn] quad_slopes, `auto` settled by the card in use (false before one is chosen).
+bool quad_slopes_on();
 // Moves the pool arrays of a module to kPoolSet: rewrites their DescriptorSet / Binding decorations, found by the translator's numbers
 // (declared_set / declared_binding, so words read again can be moved with a reflection moved before), and the reflection. False with a
 // reason when an array has a shape or length the set does not have.

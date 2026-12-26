@@ -1119,6 +1119,7 @@ std::string prepare_options() {
     for (const char* k : {"dither_per_pixel", "blur_history", "smooth_menu_blur", "exact_depth", "fragcoord_pixel_centre", "gather_weights_real_size", "init_outputs", "fix_switch_fallthrough",
                           "robust_ubo", "early_fragment_tests", "early_fragment_tests_fs"})
         s += std::string(s.empty() ? "" : " ") + k + "=" + config_get_str("nvn", k, "");
+    if (quad_slopes_on()) s += " quad_slopes=true";   // named only where it is on: an NVIDIA card need not prepare again for it
     return s;
 }
 

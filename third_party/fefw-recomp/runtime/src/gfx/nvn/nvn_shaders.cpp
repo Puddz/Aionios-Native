@@ -12,6 +12,7 @@
 #include "nvn_shaders.h"
 #include "nvn_spirv_blur_history.h"
 #include "nvn_spirv_menu_blur.h"
+#include "nvn_spirv_quad_slope.h"
 #include "nvn_spirv_dither.h"
 #include "nvn_spirv_exact_depth.h"
 #include "nvn_spirv_nan.h"
@@ -31,6 +32,7 @@
 #include <nxrt/ftrace.h>
 #include <nxrt/config.h>
 #include <nxrt/gauge.h>
+#include <nxrt/gfx_tuning.h>
 #include <nxrt/log.h>
 
 #include <zstd.h>
@@ -880,6 +882,14 @@ int pool_binding_of(const DescriptorBinding& b) {
     return s.dim == 1 ? int(kPoolTex2D) : s.dim == 3 ? int(kPoolTexCube) : -1;
 }
 
+// [nvn] quad_slopes = auto (every card but NVIDIA's) | true | false
+bool quad_slopes_on() {
+    static const bool by_card = nxrt::config_get_str("nvn", "quad_slopes", "auto") == "auto";
+    static const bool on = !by_card && nxrt::config_get_bool("nvn", "quad_slopes", true);
+    const uint32_t vendor = by_card ? nxrt::gfx::render_gpu_info().vendor_id : 0;   // 0: no card chosen yet, so nothing is settled
+    return by_card ? vendor != 0 && vendor != 0x10DE : on;
+}
+
 bool move_pool_arrays(std::vector<uint32_t>& w, ShaderReflection& refl, std::string* error) {
     nxrt::nvn::fix_nan_minmax(w);
     static const bool fine_dither = nxrt::config_get_bool("nvn", "dither_per_pixel", false);
@@ -890,6 +900,12 @@ bool move_pool_arrays(std::vector<uint32_t>& w, ShaderReflection& refl, std::str
     if (history > 1.0f && refl.stage == ShaderStage::Fragment) nxrt::nvn::blur_history(w, history);
     static const bool menu_blur = nxrt::config_get_bool("nvn", "smooth_menu_blur", false);
     if (menu_blur && refl.stage == ShaderStage::Fragment) nxrt::nvn::smooth_menu_blur(w);
+    if (refl.stage == ShaderStage::Fragment) {
+        const bool slopes = quad_slopes_on();
+        static std::once_flag said;
+        std::call_once(said, [&] { NXLOG_I("nvn", "quad slopes: %s (card vendor 0x%x)", slopes ? "the driver's derivatives" : "the game's own", nxrt::gfx::render_gpu_info().vendor_id); });
+        if (slopes) nxrt::nvn::quad_slopes(w);
+    }
     // "near:far" pairs in metres, up to four, with spaces between them
     static const std::vector<nxrt::nvn::DepthPlanes> planes = [] {
         std::vector<nxrt::nvn::DepthPlanes> v;
