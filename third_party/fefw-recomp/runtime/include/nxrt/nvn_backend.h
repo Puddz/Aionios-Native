@@ -79,6 +79,7 @@ DlssLiveInfo dlss_live_info();
 struct VramLiveInfo {
     uint64_t vram_used_mb = 0;
     uint64_t vram_total_mb = 0;
+    uint64_t vram_budget_mb = 0;   // what the system lets the game have on the card now; less when other programs need some (budget_live only)
     uint64_t pool_copy_mb = 0;
     uint64_t pool_cap_mb = 0;
     bool capture_on = false;

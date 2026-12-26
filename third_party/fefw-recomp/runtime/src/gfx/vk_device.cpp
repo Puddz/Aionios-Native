@@ -908,6 +908,12 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     if (features_.external_memory_host) dev_exts.push_back(VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME);
     features_.memory_budget = has_dext(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
     if (features_.memory_budget) dev_exts.push_back(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+    // [gfx] upscaler_memory_first: FSR's own memory is the last Windows moves off the card (extras/ffx_memory.h). auto: AMD's cards, the only
+    // ones that run FSR 4; on others the driver keeps all choices of its own.
+    VkPhysicalDeviceMemoryPriorityFeaturesEXT amp = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PRIORITY_FEATURES_EXT};
+    const std::string mem_first = lower(config_get_str("gfx", "upscaler_memory_first", "auto"));
+    const bool x_mp = (mem_first == "auto" ? props_.vendorID == 0x1002 : config_get_bool("gfx", "upscaler_memory_first", false)) &&
+                      add_ext(VK_EXT_MEMORY_PRIORITY_EXTENSION_NAME, &amp);
     if (has_dext(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME)) { dev_exts.push_back(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME); features_.push_descriptor = true; }
     // robust access per pipeline, for the translated shaders' uniform buffers only (nvn_pipeline.cpp ubo_robustness); robustness2 is
     // enabled for its pipeline behaviour, not its device-wide features (left off: they cost speed)
@@ -1010,6 +1016,7 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     features_.present_id = x_pid && apid.presentId;
     features_.low_latency2 = x_ll2 && features_.present_id;
     features_.anti_lag = x_aal && aal.antiLag;
+    features_.memory_priority = x_mp && amp.memoryPriority;
     features_.device_fault = adf.deviceFault == VK_TRUE;
     features_.ubo_robustness = (x_prb && aprb.pipelineRobustness) ? (rba2 ? 2 : 1) : 0;   // robustBufferAccess itself is a required feature
     NXLOG_I(kTag, "texture compression on this GPU: BC %s, ASTC-LDR %s, ETC2 %s", features_.bc ? "yes" : "no",

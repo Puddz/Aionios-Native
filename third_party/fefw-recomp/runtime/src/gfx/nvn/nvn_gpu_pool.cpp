@@ -2943,9 +2943,10 @@ VramLiveInfo vram_live_info_impl() {
             VkPhysicalDeviceMemoryProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2};
             props.pNext = &budget;
             vkGetPhysicalDeviceMemoryProperties2(pd, &props);
-            uint64_t total = 0, used = 0;
+            uint64_t total = 0, used = 0, allowed = 0;
             for (uint32_t i = 0; i < props.memoryProperties.memoryHeapCount; ++i) {
                 if (props.memoryProperties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
+                    allowed += budget.heapBudget[i];
                     total += props.memoryProperties.memoryHeaps[i].size;
                     used += budget.heapUsage[i];
                 }
@@ -2953,6 +2954,7 @@ VramLiveInfo vram_live_info_impl() {
             if (total > 0) {
                 out.vram_total_mb = total >> 20;
                 out.vram_used_mb = used >> 20;
+                out.vram_budget_mb = allowed >> 20;
                 out.budget_live = true;
             }
         }
@@ -2963,8 +2965,30 @@ VramLiveInfo vram_live_info_impl() {
     return out;
 }
 
+// Two seconds between looks: a line when the game holds more video memory than the system allows it (part of it then lies in system memory and
+// the card reads it over PCIe, which can make every frame slow), and one when it fits again. At most 40 lines a session.
+void vram_watch_budget() {
+    static std::atomic<int64_t> next_ns{0};
+    const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    int64_t due = next_ns.load(std::memory_order_relaxed);
+    if (now_ns < due || !next_ns.compare_exchange_strong(due, now_ns + 2'000'000'000LL, std::memory_order_relaxed)) return;
+    static bool over = false;   // the one caller that won the exchange
+    static int lines = 0;
+    const VramLiveInfo vi = vram_live_info_impl();
+    if (!vi.budget_live || !vi.vram_budget_mb || (vi.vram_used_mb > vi.vram_budget_mb) == over || lines >= 40) return;
+    over = !over;
+    ++lines;
+    const auto used = static_cast<unsigned long long>(vi.vram_used_mb), allowed = static_cast<unsigned long long>(vi.vram_budget_mb);
+    if (over)
+        NXLOG_W(kTag, "vram: the game holds %llu MiB and the system allows it %llu now (other programs use the card's memory too): the rest is in system "
+                "memory, which is slow for the card", used, allowed);
+    else
+        NXLOG_I(kTag, "vram: %llu MiB held, %llu allowed: everything fits on the card again", used, allowed);
+}
+
 void vram_log_periodic() {
     if (!counters_if()) return;
+    vram_watch_budget();
     static std::atomic<int64_t> next_log_ns{0};
     const int64_t now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                                std::chrono::steady_clock::now().time_since_epoch())
@@ -2979,10 +3003,11 @@ void vram_log_periodic() {
     if (now_ns < due) return;
     if (!next_log_ns.compare_exchange_strong(due, now_ns + 60'000'000'000LL, std::memory_order_relaxed)) return;
     const VramLiveInfo vi = vram_live_info_impl();
-    NXLOG_I(kTag, "vram: %s%llu / %llu MiB (pool copies %llu / %llu MiB, capture %s)",
+    NXLOG_I(kTag, "vram: %s%llu / %llu MiB, %llu allowed (pool copies %llu / %llu MiB, capture %s)",
             vi.budget_live ? "" : "heap ",
             static_cast<unsigned long long>(vi.vram_used_mb),
             static_cast<unsigned long long>(vi.vram_total_mb),
+            static_cast<unsigned long long>(vi.vram_budget_mb),
             static_cast<unsigned long long>(vi.pool_copy_mb),
             static_cast<unsigned long long>(vi.pool_cap_mb),
             vi.capture_on ? "on" : "off");

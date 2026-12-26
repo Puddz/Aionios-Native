@@ -960,3 +960,7 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
   and polished things have no lines along their triangles there (new runtime/src/gfx/nvn/nvn_spirv_quad_slope.h, called in nvn_shaders.cpp `move_pool_arrays`;
   nvn_gpl.cpp `prepare_options` names it where it is on). New runtime/tests/gfx/test_quad_slopes.cpp and quad_slopes_spirv.inc. Regenerated runtime/docs/CONFIG.md.
 - 2026-12-26: F1 menu, Cheats: a card for no fall damage (runtime/src/gfx/play/play_ui.cpp; the work is done in xc3/src). Regenerated runtime/docs/CONFIG.md.
+- 2026-12-26: `[gfx] upscaler_memory_first`: the video memory AMD's FSR takes for itself is asked for with the highest priority (VK_EXT_memory_priority; on AMD's cards) and counted
+  (new runtime/src/gfx/extras/ffx_memory.h, used in temporal_ffx.cpp and framegen_ffx.cpp; runtime/src/gfx/vk_device.cpp, runtime/include/nxrt/gfx.h). The log says how much video memory
+  the system allows the game, and when the game holds more (runtime/src/gfx/nvn/nvn_gpu_pool.cpp, runtime/include/nxrt/nvn_backend.h). New runtime/tests/gfx/test_ffx_memory.cpp.
+  Regenerated runtime/docs/CONFIG.md.

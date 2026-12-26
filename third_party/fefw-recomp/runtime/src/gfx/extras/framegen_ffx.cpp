@@ -13,6 +13,7 @@
 #include <vector>
 #include <string>
 
+#include "extras/ffx_memory.h"
 #include "extras/framegen.h"
 #include "extras/temporal.h"   // temporal_ffx_available(): the upscaler half of the same SDK release
 #include "nxrt/config.h"
@@ -376,7 +377,10 @@ ffxReturnCode_t fg_dispatch(ffxDispatchDescFrameGeneration* params, void* ctx) {
 // FFX's backend asks for KHR aliases of core functions (vkGetBufferMemoryRequirements2KHR) and calls them unchecked; on a 1.3 device
 // without the old extensions those names give null: fall back to the core name.
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_proc(VkDevice d, const char* name) {
-    if (PFN_vkVoidFunction f = vkGetDeviceProcAddr(d, name)) return f;
+    if (PFN_vkVoidFunction f = vkGetDeviceProcAddr(d, name)) {
+        const PFN_vkVoidFunction mine = FfxMemory::get().proc(name, f);
+        return mine ? mine : f;
+    }
     const size_t n = name ? std::strlen(name) : 0;
     if (n > 3 && std::strcmp(name + n - 3, "KHR") == 0) return vkGetDeviceProcAddr(d, std::string(name, n - 3).c_str());
     return nullptr;
@@ -479,6 +483,7 @@ void ffx_fg_install(gfx::Device& dev, uint32_t extra_queues) {
     if (extra_queues < 3 || !load()) return;
     Ffx& f = g();
     f.dev = &dev;
+    FfxMemory::get().set_up(dev.physical(), dev.features().memory_priority);
     const uint32_t fam = dev.queue_family();
     f.game = {dev.queue(), fam, nullptr};   // FFX uses it only inside vkQueuePresentKHR, which the renderer calls under its queue lock
     VkQueue q[3] = {};

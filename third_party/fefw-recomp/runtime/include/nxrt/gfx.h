@@ -155,6 +155,7 @@ struct DeviceFeatures {
     bool low_latency2 = false;            // VK_NV_low_latency2 (NVIDIA Reflex)
     bool anti_lag = false;                // VK_AMD_anti_lag (AMD Anti-Lag 2)
     bool memory_budget = false;           // VK_EXT_memory_budget
+    bool memory_priority = false;         // VK_EXT_memory_priority, on for FSR's own memory only ([gfx] upscaler_memory_first)
     bool device_fault = false;            // VK_EXT_device_fault
     bool device_diagnostic_checkpoints = false;   // VK_NV_device_diagnostic_checkpoints
 };

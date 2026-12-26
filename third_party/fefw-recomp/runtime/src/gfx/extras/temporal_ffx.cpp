@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "extras/ffx_memory.h"
 #include "extras/temporal.h"
 #include "nxrt/config.h"
 #include "nxrt/extras.h"
@@ -337,6 +338,7 @@ PFN_vkVoidFunction fx_device_proc(VkDevice dev, const char* name) {
         g_destroy_image = reinterpret_cast<PfnDestroyImage>(p);
         return reinterpret_cast<PFN_vkVoidFunction>(&image_destroyed);
     }
+    if (const PFN_vkVoidFunction mine = FfxMemory::get().proc(name, p)) return mine;
     return p;
 }
 
@@ -346,6 +348,7 @@ public:
 
     bool load(gfx::Device& dev) {
         dev_ = &dev;
+        FfxMemory::get().set_up(dev.physical(), dev.features().memory_priority);
         const std::wstring path = find_dll();
         if (path.empty()) {
             NXLOG_W(kTag, "no FidelityFX DLL: put amd_fidelityfx_loader_vk.dll (39 KB) and amd_fidelityfx_upscaler_vk.dll (36 MB) from the "
@@ -615,6 +618,9 @@ private:
         NXLOG_I(kTag, "context made: %s, %ux%u -> %ux%u, depth %s, hdr %d, auto exposure %d", name(), render.width, render.height,
                 out.width, out.height, depth_inverted_ ? "reversed" : "forward", (cd.flags & FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE) ? 1 : 0,
                 (cd.flags & FFX_UPSCALE_ENABLE_AUTO_EXPOSURE) ? 1 : 0);
+        const FfxMemory::Totals mt = FfxMemory::get().totals();
+        NXLOG_I(kTag, "memory of all contexts: %.1f MiB on the card (%s), %.1f MiB in system memory", static_cast<double>(mt.card) / 1048576.0,
+                dev_->features().memory_priority ? "the last to be moved off it" : "no priority asked for", static_cast<double>(mt.system) / 1048576.0);
         if (active_slot_) {   // the context belongs to its slot from here on; ctx_ must not own (and later destroy) it
             active_slot_->ctx = ctx_;
             active_slot_->render = render;
