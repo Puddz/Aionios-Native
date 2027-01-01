@@ -309,6 +309,12 @@ void tex_ensure_current(Texture* t, Frame& f);
 void tex_poll_cpu_writes();   // start of a submission: textures of coherent pools whose pages the CPU wrote become dirty (nvn_gpu_texture.cpp)
 // Moves the whole image to `layout` (no-op if already there). Call with no render pass open.
 void tex_transition(Texture* t, Frame& f, VkImageLayout layout);
+// The texture (one level, one layer, colour) holds what is in `from`, an image of its size in GENERAL layout, but was not written: its next
+// use through tex_transition copies that in first. The owner of `from` calls tex_bring_content before it writes to that image, and
+// tex_content_lost when the image goes.
+void tex_content_later(Texture* t, VkImage from);
+bool tex_bring_content(Texture* t, Frame& f);
+void tex_content_lost(Texture* t);
 // nvn_pipeline.cpp: tex_transition moves t to `layout`. A texture leaving its sampled layout is looked at again by the next draw that
 // samples through a pool array (pool_textures_to_prepare).
 void pool_note_layout(Texture* t, VkImageLayout layout);

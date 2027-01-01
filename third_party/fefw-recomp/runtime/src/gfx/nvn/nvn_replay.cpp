@@ -7383,6 +7383,32 @@ void trace_snap_after_dispatch(const ShaderInfo& cs, const ProgLayout& pl) {
     }
 }
 
+// [nvn] late_output: Xenoblade 3's upscaler writes its picture into one texture, and the next work is a copy of all of it into the texture
+// the HUD is drawn on. The evaluation waits for that copy (state and barriers may pass) and writes the second texture itself.
+Ref<Obj> g_late_eval;
+
+bool late_output() {
+    static const bool on = [] {
+        const std::string v = config_get_str("nvn", "late_output", "auto");
+        return v == "auto" ? device().features().in_pass_barriers : v == "true" || v == "1" || v == "on";
+    }();
+    return on;
+}
+
+void late_eval_run() {
+    const Ref<Obj> e = std::exchange(g_late_eval, Ref<Obj>());
+    end_pass();
+    dlss_replay(*F, e.get());
+    g_dirty = kAllDirty;
+    gstamp("dlss");
+}
+
+// Whether op has to find the evaluation done. Dispatch decides for itself (do_dispatch).
+bool late_eval_due(Op op) {
+    return op >= Op::DrawArrays && op != Op::Dispatch && op != Op::Barrier && op != Op::CallCommands && op != Op::UpdateUniformBuffer &&
+           op != Op::PushConstants && op != Op::PushDebugGroup && op != Op::PopDebugGroup;
+}
+
 // XC2 NS2 dispatches its spatial upscale compute variants (0794aaf86ae7fd58, 6139946183e76e3d, 9d2efe26d94e3ac0;
 // cp_t_cb0_20 -> cp_i_cb0_24_) to scale 1080p/1440p colour targets up to the 3840x2160 output buffer (t1/t2).
 // When attachment scaling is active, `src` is already at the target resolution (or output size). Running the translated
@@ -7410,6 +7436,7 @@ bool try_bypass_upscaled_output_compute(const ShaderInfo& cs, const ProgLayout& 
     const bool known_hash = (cs.hash == "0794aaf86ae7fd58" || cs.hash == "6139946183e76e3d" || cs.hash == "9d2efe26d94e3ac0");
     const bool known_names = (src_b && dst_b && src_b->name == "cp_t_cb0_20" && dst_b->name == "cp_i_cb0_24_");
     if (!known_hash && !known_names) return false;
+    if (g_late_eval && dlss_output(g_late_eval.get()) != src) late_eval_run();
     if (src->b.width >= dst->b.width || dst->b.width != 3840 || dst->b.height != 2160) return false;
     // In handheld mode the game's final 1280x720 image can already be a 1920x1080
     // upscaler output. Binding the destination for compute permanently forces it back
@@ -7443,6 +7470,16 @@ bool try_bypass_upscaled_output_compute(const ShaderInfo& cs, const ProgLayout& 
     if (!tex_gpu_attachment(dst)) return false;
     const float dst_want = tex_scale_wanted(dst);
     if (tex_scale(dst) != dst_want) tex_rescale(dst, *F, dst_want, "upscaler already at output size");
+    if (g_late_eval) {
+        const Ref<Obj> e = std::exchange(g_late_eval, Ref<Obj>());
+        const bool there = dlss_replay(*F, e.get(), dst);
+        g_dirty = kAllDirty;
+        gstamp("dlss");
+        if (there) {
+            note_img_cpu_readback(dst);
+            return true;
+        }
+    }
     tex_transition(src, *F, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     tex_transition(dst, *F, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     tex_mark_gpu_written(dst);
@@ -7485,6 +7522,7 @@ void do_dispatch(uint32_t x, uint32_t y, uint32_t z, uint64_t indirect) {
     if (!pl) return;
     MemoScope memo(*pl);
     if (try_bypass_upscaled_output_compute(*cs, *pl, indirect)) return;
+    if (g_late_eval) late_eval_run();
     prepare_textures(*pl);
     end_pass();
     tsr_cache_clear();
@@ -8552,6 +8590,7 @@ void run_list(const CmdList& list, int depth, const CounterCaller* caller,
     const bool check_same = sb_on || rs_on();
     for (RecordReader r(list); r.next();) {
         const Op op = r.op();
+        if (g_late_eval && late_eval_due(op)) late_eval_run();
         if (g_light_stale && op > Op::DrawElements && op != Op::Barrier && op != Op::ReportCounter && op != Op::ResetCounter && op != Op::CallCommands &&
             op != Op::PushConstants && op != Op::PushDebugGroup && op != Op::PopDebugGroup) light_mask_settle();      // (draws: begin_draw)
         // Only state, barriers and the game's counters can separate consecutive light draws.
@@ -9349,6 +9388,10 @@ void run_list(const CmdList& list, int depth, const CounterCaller* caller,
             case Op::EvaluateDlss:                                                    // the host upscaler (api_dlss_replay.cpp) binds its own compute state
                 end_pass();
                 gstamp("before upscaler");
+                if (late_output() && !g_trace && dlss_may_wait(r.payload<P_EvaluateDlss>().eval)) {
+                    g_late_eval = Ref<Obj>::share(r.payload<P_EvaluateDlss>().eval);
+                    break;
+                }
                 dlss_replay(*F, r.payload<P_EvaluateDlss>().eval);
                 g_dirty = kAllDirty;
                 gstamp("dlss");
@@ -9632,6 +9675,7 @@ void replay_lists(Frame& f, const std::vector<Ref<CmdList>>& lists) {
     RsScope rs(kRsAll);
     for (size_t i = 0; i < lists.size(); ++i)
         if (lists[i]) run_list(*lists[i], 0, nullptr, lists, i + 1);
+    if (g_late_eval) late_eval_run();
 }
 
 void replay_request_trace() { g_trace_req.store(true); }
