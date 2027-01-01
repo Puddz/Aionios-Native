@@ -311,6 +311,7 @@ struct G {
 
     std::atomic<bool> ext_pad_active{false};
     std::atomic<uint64_t> ext_pad_buttons{0};
+    std::atomic<int> ext_pad_kind{-1};
     std::atomic<int> ext_pad_lx{0}, ext_pad_ly{0}, ext_pad_rx{0}, ext_pad_ry{0};
     std::atomic<uint64_t> ext_menu_mask{0};
 
@@ -987,7 +988,7 @@ void poll_pads(uint64_t now) {
         const int kind_for_menu = st.last_pad_kind != 0 ? st.last_pad_kind : connected_kind;
         const bool non_switch_pad = kind_for_menu != static_cast<int>(input::PadKind::Switch);
         const uint64_t menu_b = menu_buttons(pf.buttons, st.settings.pad, non_switch_pad);
-        st.overlay->set_keyboard_abxy(st.settings.pad.label_abxy);
+        st.overlay->set_keyboard_abxy(st.settings.pad.label_abxy, menu_buttons(hid::btn(hid::kBtnA), st.settings.pad, non_switch_pad) != hid::btn(hid::kBtnA));
         uint64_t held = st.overlay->set_keyboard_pad(menu_b, pf.left.x, pf.left.y);
         // the menu's pad chord and its gamepad navigation; the press that opens or closes it stays away from the game until released
         held |= st.overlay->set_menu_pad(menu_b, pf.left.x, pf.left.y);
@@ -1985,7 +1986,8 @@ LivePadConfig live_pad_config() {
     c.prompt_style = st.pad_cfg_prompt_style.load(std::memory_order_relaxed);
     c.prompt_confirm = st.pad_cfg_prompt_confirm.load(std::memory_order_relaxed);
     c.last_device = static_cast<int>(st.last_dev);
-    c.last_pad_kind = st.last_pad_kind;
+    c.external_pad = st.ext_pad_active.load(std::memory_order_acquire);
+    c.last_pad_kind = c.external_pad ? st.ext_pad_kind.load(std::memory_order_relaxed) : st.last_pad_kind;
     c.stick_deadzone = st.pad_cfg_ls_dz.load(std::memory_order_relaxed);
     c.right_deadzone = st.pad_cfg_rs_dz.load(std::memory_order_relaxed);
     c.stick_max = st.pad_cfg_stick_max.load(std::memory_order_relaxed);
@@ -2016,6 +2018,8 @@ uint64_t note_external_pad(uint64_t buttons, int lx, int ly, int rx, int ry) {
     st.ext_pad_active.store(true, std::memory_order_release);
     return st.ext_menu_mask.load(std::memory_order_relaxed);
 }
+
+void note_external_pad_kind(int kind) { g().ext_pad_kind.store(kind, std::memory_order_relaxed); }
 
 // External frame gates have no update_hook to drive the opt-in self-test.
 void external_selftest_tick() {

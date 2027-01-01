@@ -917,7 +917,8 @@ void LiveInput::live(nxrt::hid::InputSnapshot &out) {
         const int kind_now = last_present ? last_active_kind : fallback_kind;
         // The confirm-A option is for non-Nintendo controllers; a Switch pad keeps its own layout.
         const bool non_switch_pad = kind_now != static_cast<int>(nxrt::input::PadKind::Switch);
-        const bool want_swap_ab = xc3::confirm_a::swap_ab(pcfg.label_abxy, pcfg.confirm_a, xc3::confirm_a::active_context(),
+        // The F1 menu opened in a fight is a menu as well.
+        const bool want_swap_ab = xc3::confirm_a::swap_ab(pcfg.label_abxy, pcfg.confirm_a, xc3::confirm_a::active_context() || menu_blocked,
                                                              non_switch_pad);
         if (any_south) {
             if (!prev_south) south_swap_latch = want_swap_ab;
@@ -931,6 +932,7 @@ void LiveInput::live(nxrt::hid::InputSnapshot &out) {
         prev_east = any_east;
         if (!last_present) last_active_kind = -1;
         xc3::prompts::detail::active_kind.store(kind_now, std::memory_order_relaxed);
+        nxrt::play::note_external_pad_kind(kind_now);
         // What the pad reports, before anything is applied: the F1 calibration shows it and stores the rest position.
         nxrt::play::publish_raw_left_stick(static_cast<float>(px) / 32767.0f, static_cast<float>(py) / 32767.0f);
         // A worn stick rests off zero, and a radial dead zone cannot fix that: it removes the small signal but the axis
@@ -957,6 +959,8 @@ void LiveInput::live(nxrt::hid::InputSnapshot &out) {
             pry = std::clamp(static_cast<int>(std::lround(static_cast<float>(pry) * pcfg.look_sens)), -32767, 32767);
             if (pcfg.invert_y) pry = -pry;
         }
+    } else {
+        nxrt::play::note_external_pad_kind(-1);
     }
     {   // pad buttons bound in the F1 page do that instead of what they are
         const uint32_t bound = nxrt::play::pad_bindings(pads_down, menu_blocked, nxrt::FrameLimiter::now_ns());

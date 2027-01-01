@@ -119,8 +119,13 @@ bool menu_source_for_button(const PadSettings& pad, bool non_switch_pad, Btn b, 
 
 // The symbols the runtime F1 menus draw for their own actions, matching the physical button that menu_buttons() lets through:
 // Confirm, Back, Reset/Default, Restart, previous/next tab and Quit. style is the effective (never Auto) prompt style; Keyboard and
-// Switch use the Switch letters. A missing source gives PadGlyph::None.
+// Switch use the Switch letters: on a Switch pad those printed on it, on any other pad A for confirm and B for back wherever they are, as
+// the game's own pictures have them. A missing source gives PadGlyph::None.
 MenuGlyphs menu_glyphs(PromptStyle style, const PadSettings& pad, bool non_switch_pad);
+
+// The same for a game module that reads the pads itself (LivePadConfig::external_pad): no frame hook works out the effective style there,
+// so it comes from the chosen one and the kind of the pad in use (input::PadKind, -1 none), and [padmap] does not reach that module.
+MenuGlyphs external_menu_glyphs(PromptStyle chosen, PadSettings pad, int pad_kind);
 
 // Which style "auto" shows: keyboard and mouse once the last input came from them, else the kind of the pad used last.
 // Pad kinds are input::PadKind values: 0 other, 1 Xbox, 2 PlayStation, 3 Switch. connected_pad_kind is -1 without a pad. Before any

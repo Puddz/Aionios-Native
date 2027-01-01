@@ -183,3 +183,31 @@ NXTEST(confirm_a_swaps_the_physical_press_for_confirm_and_back) {
     CHECK_EQ(menu_press(PadSrc::South, off, true), nxrt::hid::btn(nxrt::hid::kBtnB));
     CHECK_EQ(menu_press(PadSrc::East, off, true), nxrt::hid::btn(nxrt::hid::kBtnA));
 }
+
+NXTEST(switch_letters_on_another_pad_mean_the_switch_button) {
+    for (const PadSettings& pad : {tuned(false, false), tuned(false, true), tuned(true, false)})
+        for (PromptStyle style : {PromptStyle::Switch, PromptStyle::Keyboard}) {
+            const MenuGlyphs g = menu_glyphs(style, pad, true);
+            CHECK(g.confirm == PadGlyph::A);
+            CHECK(g.back == PadGlyph::B);
+            CHECK(g.restart == PadGlyph::X);
+            CHECK(g.reset == PadGlyph::Y);
+            CHECK(g.quit == PadGlyph::Plus);
+        }
+}
+
+NXTEST(a_game_that_reads_the_pad_itself_gets_the_glyphs_of_that_pad) {
+    const int other = 0, xbox = 1, playstation = 2, switch_pad = 3;
+    CHECK(external_menu_glyphs(PromptStyle::Auto, tuned(false, false), xbox).confirm == PadGlyph::B);
+    CHECK(external_menu_glyphs(PromptStyle::Auto, tuned(false, false), other).confirm == PadGlyph::B);
+    CHECK(external_menu_glyphs(PromptStyle::Auto, tuned(false, true), xbox).confirm == PadGlyph::A);
+    CHECK(external_menu_glyphs(PromptStyle::Auto, tuned(true, false), xbox).confirm == PadGlyph::A);
+    CHECK(external_menu_glyphs(PromptStyle::Auto, tuned(false, false), playstation).confirm == PadGlyph::Circle);
+    CHECK(external_menu_glyphs(PromptStyle::Auto, tuned(false, true), playstation).back == PadGlyph::Circle);
+    CHECK(external_menu_glyphs(PromptStyle::Auto, tuned(false, true), switch_pad).confirm == PadGlyph::A);   // confirm_a leaves it alone
+    CHECK(external_menu_glyphs(PromptStyle::Auto, tuned(false, false), -1).confirm == PadGlyph::A);
+    CHECK(external_menu_glyphs(PromptStyle::Xbox, tuned(false, false), playstation).confirm == PadGlyph::B);  // the chosen icons
+    PadSettings mapped = tuned(false, false);
+    mapped.remap[static_cast<int>(PadSrc::North)] = nxrt::hid::btn(nxrt::hid::kBtnA);                         // such a game does not read [padmap]
+    CHECK(external_menu_glyphs(PromptStyle::Auto, mapped, xbox).confirm == PadGlyph::B);
+}

@@ -137,7 +137,9 @@ public:
     // move the caret, + answers, - cancels. Nothing here depends on the menu being visible.
     bool keyboard_open() const;
     bool blocks_game() const;                // the menu is visible or the on-screen keyboard is open: the game gets no input
-    void set_keyboard_abxy(bool by_label);   // how the face buttons are named in the keyboard's help line (play settings label_abxy)
+    // How the face buttons are named in the keyboard's help line: by their label (play settings label_abxy), else by their place, where
+    // confirm_bottom says that the bottom button types and the right one deletes (confirm_a).
+    void set_keyboard_abxy(bool by_label, bool confirm_bottom = false);
     // The merged pad of this poll (Switch buttons after the player's mapping, left stick -32767..32767, up = +), before it is held back
     // from the game. Returns the buttons the game must not see: all while the keyboard is open, then those still held from the press
     // that closed it until they are released. Call it on every pad poll.

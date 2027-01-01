@@ -478,7 +478,7 @@ struct Overlay::Impl {
     // the pad and the mouse in draw() on the presenting thread. Lock order: mu (ImGui), then kb_mu, then the swkbdui question's own lock.
     std::mutex kb_mu;
     std::atomic<bool> kb_open{false};
-    std::atomic<bool> kb_by_label{false};
+    std::atomic<bool> kb_by_label{false}, kb_confirm_bottom{false};
     uint64_t kb_id = 0;                   // the question on screen, 0 = none
     uint64_t kb_answered = 0;             // the last question this keyboard answered (ids only grow): never reopened
     services::swkbdui::Request kb_req;
@@ -1212,9 +1212,9 @@ void Overlay::Impl::draw_keyboard(double now_s) {
             ImGui::Spacing();
             // the face buttons are Switch buttons after the player's mapping: by printed label they are named so, by position they sit
             // where a Switch pad has them
-            const bool lab = kb_by_label.load(std::memory_order_relaxed);
+            const bool lab = kb_by_label.load(std::memory_order_relaxed), low = kb_confirm_bottom.load(std::memory_order_relaxed);
             ImGui::PushTextWrapPos(0.f);
-            ImGui::TextDisabled("Pad: %s type, %s delete, %s space, %s shift, L/R move, + OK, - cancel", lab ? "A" : "A (right)", lab ? "B" : "B (bottom)",
+            ImGui::TextDisabled("Pad: %s type, %s delete, %s space, %s shift, L/R move, + OK, - cancel", lab ? "A" : low ? "Bottom" : "A (right)", lab ? "B" : low ? "right" : "B (bottom)",
                                 lab ? "Y" : "Y (left)", lab ? "X" : "X (top)");
             ImGui::TextDisabled("Keyboard: type, Enter OK, Esc cancel, Ctrl+V paste");
             ImGui::PopTextWrapPos();
@@ -1226,7 +1226,10 @@ void Overlay::Impl::draw_keyboard(double now_s) {
 
 bool Overlay::keyboard_open() const { return impl_->kb_poll(); }
 bool Overlay::blocks_game() const { return impl_->visible || impl_->picker_open.load(std::memory_order_relaxed) || impl_->kb_poll(); }
-void Overlay::set_keyboard_abxy(bool by_label) { impl_->kb_by_label.store(by_label, std::memory_order_relaxed); }
+void Overlay::set_keyboard_abxy(bool by_label, bool confirm_bottom) {
+    impl_->kb_by_label.store(by_label, std::memory_order_relaxed);
+    impl_->kb_confirm_bottom.store(confirm_bottom, std::memory_order_relaxed);
+}
 
 uint64_t Overlay::set_keyboard_pad(uint64_t buttons, int lx, int ly) {
     Impl& s = *impl_;

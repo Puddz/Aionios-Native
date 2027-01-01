@@ -6,12 +6,15 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <thread>
 
 #include "gfx_test_util.h"
 #include "nxrt/config.h"
 #include "nxrt/hud_parts.h"
 #include "nxrt/input_source.h"
 #include "nxrt/overlay.h"
+#include "nxrt/services_api.h"
+#include "imgui.h"
 #include "play/play_hud_edit.h"
 NXTEST_GROUP(gfx_overlay)
 
@@ -236,6 +239,55 @@ NXTEST(menu_changes_are_applied_between_frames) {
     o.apply_pending();   // nothing pending: nothing happens
     CHECK_EQ(rig.rend->stats().swapchain_creates, creates);
     CHECK_EQ(rig.dev->validation_stats().errors, 0ull);
+}
+
+NXTEST(the_press_that_closes_the_keyboard_does_nothing_in_the_menu) {
+    // Play mode gives the keyboard and the menu the same pad, with nothing held back in between (play.cpp poll_pads).
+    namespace sk = nxrt::services::swkbdui;
+    namespace hid = nxrt::hid;
+    Rig rig;
+    REQUIRE(rig.make(false));
+    Overlay& o = *rig.overlay;
+    int confirms = 0;
+    o.set_menu([&] { confirms += ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown, false); });
+    o.set_visible(true);
+    rig.frame();
+    bool ok = false;
+    std::string text;
+    std::thread game([&] {
+        sk::Request r;
+        r.initial = "Noah";
+        ok = sk::ask(r, &text);
+    });
+    while (!sk::pending(nullptr)) std::this_thread::yield();
+    const auto poll = [&](uint64_t b) {
+        uint64_t held = o.set_keyboard_pad(b, 0, 0);
+        held |= o.set_menu_pad(b, 0, 0);
+        rig.frame();
+        rig.frame();
+        return held;
+    };
+    const uint64_t a = hid::btn(hid::kBtnA);
+    poll(0);
+    CHECK(o.keyboard_open());
+    for (hid::NpadButtonBit b : {hid::kBtnUp, hid::kBtnUp, hid::kBtnLeft}) {   // to the last key of the last row: OK
+        poll(hid::btn(b));
+        poll(0);
+    }
+    poll(a);
+    const bool closed = !o.keyboard_open();
+    if (!closed) sk::answer(sk::pending(nullptr), false, "");
+    game.join();
+    REQUIRE(closed);
+    CHECK(ok);
+    CHECK(text == "Noah");
+    for (int i = 0; i < 3; ++i) CHECK_EQ(poll(a) & a, a);   // still down: not for the game, and the menu has not seen it
+    CHECK_EQ(confirms, 0);
+    poll(0);
+    CHECK_EQ(confirms, 0);
+    poll(a);                                                // a press of its own
+    CHECK_EQ(confirms, 1);
+    poll(0);
 }
 
 NXTEST(hud_editor_with_mouse_keyboard_and_pad) {

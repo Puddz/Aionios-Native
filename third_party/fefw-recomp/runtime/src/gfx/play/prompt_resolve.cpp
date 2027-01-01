@@ -209,6 +209,15 @@ PadGlyph glyph_of(PromptStyle style, PadSrc src) {
 PadGlyph glyph_for(PromptStyle style, const PadSettings& pad, bool non_switch_pad, Btn b) {
     PadSrc src = PadSrc::South;
     if (!menu_source_for_button(pad, non_switch_pad, b, &src)) return PadGlyph::None;
+    if ((style == PromptStyle::Switch || style == PromptStyle::Keyboard) && non_switch_pad && pad.remap[static_cast<int>(src)] == kPadDefault) {
+        switch (b) {        // these letters are not on the pad: they mean the Switch button, not a place
+            case Btn::A: return PadGlyph::A;
+            case Btn::B: return PadGlyph::B;
+            case Btn::X: return PadGlyph::X;
+            case Btn::Y: return PadGlyph::Y;
+            default: break;
+        }
+    }
     return glyph_of(style, src);
 }
 
@@ -258,6 +267,12 @@ MenuGlyphs menu_glyphs(PromptStyle style, const PadSettings& pad, bool non_switc
     g.next_tab = glyph_for(style, pad, non_switch_pad, Btn::R);
     g.quit = glyph_for(style, pad, non_switch_pad, Btn::Plus);
     return g;
+}
+
+MenuGlyphs external_menu_glyphs(PromptStyle chosen, PadSettings pad, int pad_kind) {
+    for (uint64_t& r : pad.remap) r = kPadDefault;
+    if (chosen == PromptStyle::Auto) chosen = pad_kind < 0 ? PromptStyle::Switch : auto_style(LastDevice::Pad, pad_kind, pad_kind);
+    return menu_glyphs(chosen, pad, pad_kind != 3);      // 3: input::PadKind::Switch
 }
 
 bool input_for_button(const Settings& s, Ctx ctx, Btn b, InputId* out, LabelPrefer prefer) {

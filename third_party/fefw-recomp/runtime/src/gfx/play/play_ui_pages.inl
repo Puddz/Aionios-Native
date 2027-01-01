@@ -911,9 +911,9 @@ void frame(UiHost& host, gfx::Overlay* ov) {
     if (s.page == kGame) nxrt::services::amiibo::choosing();
 
     panel::View& v = s.view;
-    const PromptStyle ps = prompts_effective_style();
-    const int pad_kind = live_pad_config().last_pad_kind;
-    v.glyphs = menu_glyphs(ps, p.edit.pad, pad_kind != static_cast<int>(input::PadKind::Switch));
+    const LivePadConfig live = live_pad_config();
+    v.glyphs = live.external_pad ? external_menu_glyphs(p.edit.prompts.style, p.edit.pad, live.last_pad_kind)
+                                 : menu_glyphs(prompts_effective_style(), p.edit.pad, live.last_pad_kind != static_cast<int>(input::PadKind::Switch));
     v.typing = s.page == kSearch && panel::focused() == "query";
     g_typing = v.typing;
     if (host.capturing()) {

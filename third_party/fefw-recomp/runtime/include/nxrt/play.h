@@ -96,7 +96,8 @@ struct LivePadConfig {
     int prompt_style = 4;                   // 0=Switch, 1=Xbox, 2=PlayStation, 3=Keyboard, 4=Auto (matches PromptStyle enum)
     int prompt_confirm = 0;                 // [prompts] confirm: 0=South (Xbox A, PlayStation Cross), 1=East (Xbox B, PlayStation Circle)
     int last_device = 0;                    // the device used last, for [prompts] style auto: 0 none, 1 keyboard/mouse, 2 pad (LastDevice)
-    int last_pad_kind = -1;                 // the pad used last: input::PadKind (0 other, 1 Xbox, 2 PlayStation, 3 Switch)
+    int last_pad_kind = -1;                 // the pad used last: input::PadKind (0 other, 1 Xbox, 2 PlayStation, 3 Switch), -1 none
+    bool external_pad = false;              // the game module reads the pads itself (note_external_pad): [padmap] does not apply
     float stick_deadzone = 0.10f;
     float right_deadzone = 0.10f;
     float stick_max = 1.0f;                 // left stick outer-range scale (0.5..1.0; issue #76)
@@ -140,6 +141,8 @@ uint64_t live_prompt_key_epoch();
 // gamepad navigation (- + + chord, A/B/D-pad) and Live Switch Pad Monitor work live. Returns the Switch button mask
 // currently held back from the game by the overlay (e.g. buttons still held right after closing the menu).
 uint64_t note_external_pad(uint64_t buttons, int lx, int ly, int rx, int ry);
+// The kind (input::PadKind) of the pad the external input source read last, -1 without a pad: the F1 menu names its buttons after it.
+void note_external_pad_kind(int kind);
 // The left stick as the pad reports it (-1..1, y up), published by the external input source so the F1 calibration can
 // show it and the player can see how far the rest position has drifted (issue #76).
 void publish_raw_left_stick(float x, float y);
