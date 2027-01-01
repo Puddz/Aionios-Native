@@ -151,6 +151,7 @@ struct Pass {
     uint32_t color_general = 0; // bit i: colour attachment i is also a storage image of the draw, so it has to be GENERAL
     uint32_t color_feedback = 0; // bit i: colour attachment i is in ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT (sampled in-place, zero copy)
     uint32_t samples = 1;
+    bool lights = false, others = false;   // [nvn] light_list_pass: the pass has draws of lights; and others
     float scale = 1.0f;         // resolution scale of the attachments ([gfx] render_scale): viewports and scissors are multiplied by it
 };
 
@@ -406,6 +407,16 @@ uint64_t g_earlyz_draws = 0;        // draws emulated this session (trace summar
 //   mask = OR over the four slots of (flag == 0xff) ? 1 << (index & 31) : 0
 // which is exactly the inverse of the shader's imageStore. One compute dispatch per list draw (640x360, a few microseconds); the
 // pass is closed and reopened around it.
+// [nvn] light_list_pass: on integrated Radeon graphics closing and reopening the pass for that was 1 ms of a frame (Colony 9, 2560x1440, 27 lights).
+// There the shaders read the list itself where the game's read the mask (nvn_spirv_light_list.h), all lights stay in one pass with a barrier before each
+// draw that reads, and the mask is derived once, before the first command behind them that could look at it (light_mask_settle).
+bool g_light_reads = false;         // this draw's fragment shader reads the list: build_set binds it where the mask is bound
+bool g_sets_light = false;          // ... and the bound descriptor set was made so
+bool g_light_draw = false;          // this draw enters a light, and nothing but its targets is written
+bool g_light_mark = false;          // this draw writes neither target: a light's stencil marks
+bool g_light_stale = false;         // lights were entered since the mask was derived last
+bool g_light_unsynced = false;      // ... the last of them in the open pass, with no barrier behind it yet
+Ref<Texture> g_light_list, g_light_mask;
 Ref<Texture> g_earlyz_mask_tex;     // the storage image this draw registers in (the pass's mask)
 bool g_earlyz_mask_ready = false;   // the current draw is a list draw: rebuild after it
 uint64_t g_earlyz_mask_draws = 0;
@@ -514,6 +525,8 @@ bool g_occ_tried = false;
 uint32_t g_occ_next = 0;
 uint32_t g_occ_reset_block = UINT32_MAX;
 int32_t g_occ_active = -1, g_occ_last = -1;
+int32_t g_occ_wait = -1;              // the slot of a query that begins with the next draw, inside its pass ([nvn] light_list_pass)
+bool g_occ_inpass = false;            // the active query began inside the open pass and has to end there
 gfx::Buffer g_rep_scratch;
 
 bool occ_ready() {
@@ -1056,7 +1069,13 @@ bool end_pass(bool to_pass = false) {
         return false;
     }
     xfb_end_in_pass();
+    if (g_occ_inpass && g_occ_active >= 0) {
+        vkCmdEndQuery(F->cb, g_occ_pool, static_cast<uint32_t>(g_occ_active));
+        g_occ_last = std::exchange(g_occ_active, -1);
+    }
+    g_occ_inpass = false;
     vkCmdEndRendering(F->cb);
+    if (std::exchange(g_light_unsynced, false)) to_pass = false;      // the next light's shader reads what this pass drew
     P.open = false;
     P.targets_clean = false;
     g_vp_centered = false;
@@ -1160,6 +1179,22 @@ Target make_target(Texture* t, const TextureViewInfo& v, bool has_view) {
     if (tg.tex && int_outputs_wanted()) tg.view_format = tex_attachment_format(tg.tex, tg.view_format, true);
     return tg;
 }
+
+// [nvn] light_list_pass: the targets are two pictures such as the light list and its mask.
+bool light_images() {
+    return light_list_pass_on() && S.ncolor == 2 && S.color_tex[0] && S.color_tex[1] && tex_vk_format(S.color_tex[0].get()) == VK_FORMAT_R32G32_UINT &&
+           tex_vk_format(S.color_tex[1].get()) == VK_FORMAT_R32_UINT;
+}
+// They are drawn to with a logic op in the formats for which the pipeline gets the shader that reads the list (key_reads_light_list).
+// *whole: both are plain 2D images.
+bool light_targets(bool* whole) {
+    if (!light_list_pass_on() || S.ncolor != 2 || !S.color_tex[0] || !S.color_tex[1] || !int_outputs_wanted()) return false;
+    const Target list = make_target(S.color_tex[0].get(), S.color_view[0], S.color_has_view[0]);
+    const Target mask = make_target(S.color_tex[1].get(), S.color_view[1], S.color_has_view[1]);
+    *whole = !list.level && !list.layer && list.layers == 1 && !mask.level && !mask.layer && mask.layers == 1;
+    return list.view_format == VK_FORMAT_R32G32_UINT && mask.view_format == VK_FORMAT_R32_UINT;
+}
+bool light_pass_open() { return P.open && P.lights && !P.others; }
 
 bool targets_match() {
     if (P.ncolor != S.ncolor) return false;
@@ -4126,9 +4161,14 @@ VkDescriptorSet build_set(const ProgLayout& pl, uint32_t set, PushSet0* out_push
                     continue;
                 }
             }
+            if (g_light_reads && d.nvn_stage == kFragment) {   // [nvn] light_list_pass: the list in the mask's place (a storage view: the rebuild writes through one too)
+                ViewRequest q;
+                q.format = VK_FORMAT_R32G32_SFLOAT;
+                ii.imageView = tex_sampled_view(S.color_tex[0].get(), q);
+            }
             TexResolved tmp_img;
             const TexResolved& r = resolve_image_ref(d, tmp_img);
-            if (r.tex && tex_gpu(r.tex) && tex_has_storage(r.tex)) {
+            if (!ii.imageView && r.tex && tex_gpu(r.tex) && tex_has_storage(r.tex)) {
                 ViewRequest q = make_request(b, r);
                 q.swizzle = {};
                 if (shader_fmt != VK_FORMAT_UNDEFINED) q.format = shader_fmt;
@@ -5385,33 +5425,19 @@ void begin_mask_condition() {
     ++g_ezm.conditional;
 }
 
-// After the draw: mask = OR over the list's four slots of (flag != 0) ? 1 << (index & 31) : 0.
-void earlyz_mask_rebuild(const RecordReader& draw, VkImage last) {
-    if (!g_earlyz_mask_ready) {
-        // Between lights there can be a stencil-only draw with both colour writes disabled.
-        if (last && g_pl && !g_pl->has_storage_writes && !(S.chmask.mask[0] | S.chmask.mask[1]))
-            g_ezm.list = last;
-        return;
-    }
-    g_earlyz_mask_ready = false;
-    Texture* list = S.color_tex[0] ? S.color_tex[0].get() : nullptr;
-    Texture* mask = g_earlyz_mask_tex.get();
-    if (!list || !mask || list == mask || !tex_gpu(list) || !tex_gpu(mask) || !earlyz_mask_init()) return;
-    if (P.color_fmt[0] != VK_FORMAT_R32G32_UINT || tex_vk_format(mask) != VK_FORMAT_R32_UINT) return;   // not the light list
+// mask = OR over the list's four slots of (flag != 0) ? 1 << (index & 31) : 0, outside a pass. if_drawn: only when the active query counted something.
+bool earlyz_mask_dispatch(Texture* list, Texture* mask, bool if_drawn) {
+    if (!earlyz_mask_init()) return false;
     ViewRequest q;
     q.format = VK_FORMAT_R32G32_UINT;
     const VkImageView lv = tex_sampled_view(list, q);
     q.format = VK_FORMAT_R32_UINT;
     const VkImageView mv = tex_sampled_view(mask, q);
-    if (!lv || !mv) return;
-    const bool pair = g_ezm.predicate && P.ncolor == 2 && P.samples == 1 && P.layer_count == 1 &&
-                      P.color_fmt[1] == VK_FORMAT_R32_UINT && S.color_tex[1].get() == mask &&
-                      !P.color[0].level && !P.color[0].layer && !P.color[1].level && !P.color[1].layer;
-    end_pass();                                     // the list is a colour attachment of the open pass
+    if (!lv || !mv) return false;
     tex_transition(list, *F, VK_IMAGE_LAYOUT_GENERAL);
     tex_transition(mask, *F, VK_IMAGE_LAYOUT_GENERAL);
     const VkDescriptorSet ds = F->alloc_set(g_ezm.set_layout);
-    if (!ds) return;
+    if (!ds) return false;
     VkDescriptorImageInfo ii[2] = {};
     ii[0].imageView = lv;
     ii[0].imageLayout = VK_IMAGE_LAYOUT_GENERAL;
@@ -5434,15 +5460,56 @@ void earlyz_mask_rebuild(const RecordReader& draw, VkImage last) {
     vkCmdBindDescriptorSets(F->cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_ezm.layout, 0, 1, &ds, 0, nullptr);
     const uint32_t ext[2] = {e.width, e.height};
     vkCmdPushConstants(F->cb, g_ezm.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof ext, ext);
-    const bool check = pair && last && last == tex_image(list) && g_ezm.mask == tex_image(mask) && mask_coverage_query(draw, e);
-    if (check) begin_mask_condition();
+    if (if_drawn) begin_mask_condition();
     vkCmdDispatch(F->cb, (e.width + 7) / 8, (e.height + 7) / 8, 1);
-    if (check) vkCmdEndConditionalRenderingEXT(F->cb);
+    if (if_drawn) vkCmdEndConditionalRenderingEXT(F->cb);
+    tex_mark_gpu_written(mask);
+    return true;
+}
+
+// [nvn] light_list_pass: the lights are in and something else follows, which finds the mask derived.
+void light_mask_settle() {
+    if (!std::exchange(g_light_stale, false)) return;
+    const Ref<Texture> list = std::exchange(g_light_list, {}), mask = std::exchange(g_light_mask, {});
+    if (!list || !mask || !tex_gpu(list.get()) || !tex_gpu(mask.get())) return;
+    end_pass();
+    if (!earlyz_mask_dispatch(list.get(), mask.get(), false)) {
+        log_once("light-mask-settle", "light_list_pass: the mask could not be derived from the list");
+        return;
+    }
+    memory_barrier(F->cb);
+}
+
+// After the draw.
+void earlyz_mask_rebuild(const RecordReader& draw, VkImage last) {
+    if (g_light_draw) {                               // [nvn] light_list_pass: once, behind the last light
+        g_earlyz_mask_ready = false;
+        g_light_list = S.color_tex[0];
+        g_light_mask = S.color_tex[1];
+        g_light_stale = g_light_unsynced = true;
+        return;
+    }
+    if (!g_earlyz_mask_ready) {
+        // Between lights there can be a stencil-only draw with both colour writes disabled.
+        if (last && g_pl && !g_pl->has_storage_writes && !(S.chmask.mask[0] | S.chmask.mask[1]))
+            g_ezm.list = last;
+        return;
+    }
+    g_earlyz_mask_ready = false;
+    Texture* list = S.color_tex[0] ? S.color_tex[0].get() : nullptr;
+    Texture* mask = g_earlyz_mask_tex.get();
+    if (!list || !mask || list == mask || !tex_gpu(list) || !tex_gpu(mask) || !earlyz_mask_init()) return;
+    if (P.color_fmt[0] != VK_FORMAT_R32G32_UINT || tex_vk_format(mask) != VK_FORMAT_R32_UINT) return;   // not the light list
+    const bool pair = g_ezm.predicate && P.ncolor == 2 && P.samples == 1 && P.layer_count == 1 &&
+                      P.color_fmt[1] == VK_FORMAT_R32_UINT && S.color_tex[1].get() == mask &&
+                      !P.color[0].level && !P.color[0].layer && !P.color[1].level && !P.color[1].layer;
+    const bool check = pair && last && last == tex_image(list) && g_ezm.mask == tex_image(mask) && mask_coverage_query(draw, tex_image_extent(list, 0));
+    end_pass();                                     // the list is a colour attachment of the open pass
+    if (!earlyz_mask_dispatch(list, mask, check)) return;
     if (pair) {
         g_ezm.list = tex_image(list);
         g_ezm.mask = tex_image(mask);
     }
-    tex_mark_gpu_written(mask);
     // Narrow barrier: only make the compute shader's writes to `mask` visible to the next fragment draw's storage image reads/writes
     // (instead of an ALL_COMMANDS -> ALL_COMMANDS global GPU stall).
     {
@@ -5696,6 +5763,7 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
     const ShaderInfo* vs = S.stage[kVertex];
     if (!vs) { log_once("draw-no-vs", "draw without a vertex shader skipped"); return false; }
     if (!S.render_enable) return false;
+    if (g_light_stale && !light_images()) light_mask_settle();    // before anything of this draw is prepared: it may sample the mask
     ++g_draw_idx;
     if (S.stage[kFragment] && skip_fs_draw(S.stage[kFragment]->hash)) return false;
     // [nvn] skip_light0 (diagnostic, default 0): drop the light-list draw whose per-light block (fs bank c4) carries index 0.
@@ -5823,6 +5891,21 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
         for (uint32_t i = 0; i < S.ncolor; ++i)
             for (Texture* st : g_storage_bound)
                 if (S.color_tex[i].get() == st) g_color_general |= 1u << i;
+        g_light_reads = g_light_draw = g_light_mark = false;
+        if (bool whole = false; light_targets(&whole)) {
+            bool writes = false;                // memory other than the targets
+            for (const BindingDesc& d : pl->bindings) writes |= d.index >= 0 && d.shader->refl.bindings[static_cast<size_t>(d.index)].written;
+            whole = whole && !writes;
+            g_light_reads = fs_reads_light_list(S.stage[kFragment]);
+            g_light_draw = g_light_reads && whole && g_storage_bound.size() == 1 && g_storage_bound[0] == S.color_tex[1].get();
+            g_light_mark = !g_light_reads && whole && g_storage_bound.empty() && !((S.chmask.mask[0] | S.chmask.mask[1]) & 15);
+            if (g_light_reads && !g_light_draw && first_time_key("light list " + S.stage[kFragment]->hash))
+                NXLOG_W(kTag, "light_list_pass: fs %s enters a light in a way that does not fit in one pass (%zu storage images, writes %d)", S.stage[kFragment]->hash.c_str(),
+                        g_storage_bound.size(), writes ? 1 : 0);
+            if (g_light_draw || g_light_mark) g_color_general = 3;
+            else if (g_light_reads) g_color_general |= 1;
+        }
+        if (g_light_reads != g_sets_light) g_dirty |= kDesc;
         rs_mark(kRsPrepTex);
         // [nvn] fs_debug: a fragment output whose numeric type disagrees with the colour attachment it lands in, or
         // lands in nothing. Both are Undefined-Value warnings in Vulkan; the console stores the register bits
@@ -5895,6 +5978,7 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
     // Pipeline changes require stopping feedback. Resume only after the outside-pass
     // dependency makes the byte count from vkCmdEndTransformFeedbackEXT visible.
     if (g_xfb_began && ((g_dirty & kPipe) || vk_topology(mode) != g_pipe_topo)) end_pass();
+    if (g_light_stale && !g_light_draw && !g_light_mark) light_mask_settle();
     if (!ensure_pass(g_want_depth_ro, g_prog_writes, g_depth_general, g_color_general, g_color_feedback)) {
         // which draw, and what its targets are (the first of each vertex/fragment shader pair)
         const std::string vs = S.stage[kVertex] ? S.stage[kVertex]->hash : "-", fs = S.stage[kFragment] ? S.stage[kFragment]->hash : "-";
@@ -5913,6 +5997,22 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
         return false;
     }
     if (g_prog_writes || g_xfb_active) g_pass_unsafe = true;
+    (g_light_draw || g_light_mark ? P.lights : P.others) = true;
+    if (g_light_reads && g_light_unsynced) {
+        // The last light's entries, before this one's shader looks for a free place. RADV waits here for everything drawn so far and for its caches,
+        // so a shader that reads the texel beside its own (a scaled picture) is covered as well.
+        VkMemoryBarrier2 mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+        mb.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+        mb.srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+        mb.dstStageMask = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+        mb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+        VkDependencyInfo di = {VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+        di.dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
+        di.memoryBarrierCount = 1;
+        di.pMemoryBarriers = &mb;
+        vkCmdPipelineBarrier2(F->cb, &di);
+        g_light_unsynced = false;
+    }
     rs_mark(kRsPass);
     const VkPrimitiveTopology topo = vk_topology(mode);
     if (g_draw_uint_samplers != (g_pipe_key_valid ? g_pipe_key.uint_samplers : 0ull)) g_dirty |= kPipe;
@@ -5922,6 +6022,10 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
         GraphicsKey key;
         { RsScope rs(kRsKey); build_key(key, topo); }
         { RsScope rs(kRsLookup); g_pipe = graphics_pipeline(key, *pl); }
+        if (const bool list = key_reads_light_list(key); list != g_light_reads) {      // (only with a test_logic setting) the binding follows the pipeline
+            g_light_reads = list;
+            g_dirty |= kDesc;
+        }
         g_pipe_key = key;             // [nvn] earlyz: the depth pre-pass runs this key with the colour writes masked off
         g_pipe_key_valid = true;
         g_pipe_xfb = key.xfb != 0;
@@ -6218,6 +6322,7 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
         bind_sets(*pl, VK_PIPELINE_BIND_POINT_GRAPHICS);
         g_sets_pl = pl;
         g_sets_cb = F->cb;
+        g_sets_light = g_light_reads;
         for (uint16_t& m : g_ubo_dirty_mask) m = 0;
     }
     rs_mark(kRsSets);
@@ -6314,6 +6419,11 @@ bool begin_draw(int mode, bool indexed, int index_type, VkPrimitiveTopology* top
     // pre-pass geometry between earlyz_prepass_begin and earlyz_prepass_end (do_draw_arrays / do_draw_elements only).
     earlyz_plan(*pl);
     earlyz_mask_plan(*pl);   // [nvn] earlyz_mask: is this a draw that registers into the pass's mask?
+    if (g_occ_wait >= 0) {
+        vkCmdBeginQuery(F->cb, g_occ_pool, static_cast<uint32_t>(g_occ_wait), device().features().occlusion_query_precise ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
+        g_occ_active = std::exchange(g_occ_wait, -1);
+        g_occ_inpass = true;
+    }
     rs_mark(kRsVb);
     ++g_rs.draws;
     ++g_split_since;          // [nvn] split_draws
@@ -8419,6 +8529,8 @@ void run_list(const CmdList& list, int depth, const CounterCaller* caller,
     const bool check_same = sb_on || rs_on();
     for (RecordReader r(list); r.next();) {
         const Op op = r.op();
+        if (g_light_stale && op > Op::DrawElements && op != Op::Barrier && op != Op::ReportCounter && op != Op::ResetCounter && op != Op::CallCommands &&
+            op != Op::PushConstants && op != Op::PushDebugGroup && op != Op::PopDebugGroup) light_mask_settle();      // (draws: begin_draw)
         // Only state, barriers and the game's counters can separate consecutive light draws.
         if (g_ezm.list && (op == Op::SetRenderTargets ||
             (op > Op::DrawElements && op != Op::Barrier && op != Op::ReportCounter && op != Op::ResetCounter))) {
@@ -8955,7 +9067,13 @@ void run_list(const CmdList& list, int depth, const CounterCaller* caller,
                 const auto& p = r.payload<P_Counter>();
                 struct { uint64_t counter, timestamp; } rep = {1, timestamp_ns()};   // counters other than the ones handled below are reported as non-zero
                 if (p.type == NVN_COUNTER_TYPE_SAMPLES_PASSED && occ_ready()) {
-                    end_pass(true);
+                    if (g_occ_wait >= 0) {                     // nothing was drawn since the reset
+                        vkCmdBeginQuery(F->cb, g_occ_pool, static_cast<uint32_t>(g_occ_wait), 0);
+                        g_occ_active = std::exchange(g_occ_wait, -1);
+                    } else if (!g_occ_inpass) {
+                        end_pass(true);
+                    }
+                    g_occ_inpass = false;
                     if (g_occ_active >= 0) {
                         vkCmdEndQuery(F->cb, g_occ_pool, static_cast<uint32_t>(g_occ_active));
                         g_occ_last = g_occ_active;
@@ -9010,6 +9128,28 @@ void run_list(const CmdList& list, int depth, const CounterCaller* caller,
             case Op::ResetCounter: {
                 const auto& p = r.payload<P_Counter>();
                 if (p.type == NVN_COUNTER_TYPE_SAMPLES_PASSED && occ_ready()) {
+                    g_occ_wait = -1;
+                    if (light_images() && mirror_capture_on() && !g_docc_on) {
+                        // [nvn] light_list_pass: one draw and its report follow, so the query can begin and end around that draw inside the pass
+                        // (queries inside the pass: after oakosb's port, README "Credits"). Its slot has to be reset already.
+                        CounterScan scan{p.type, false, false};
+                        scan.remaining(r, depth, caller, lists, next_list);
+                        const uint32_t slot = g_occ_next % kOccSlots;
+                        if (scan.draws == 1 && !scan.indirect && scan.closed && slot / kOccBlock == g_occ_reset_block) {
+                            if (g_occ_active >= 0) {             // a count nobody reported: it ends where it began
+                                if (!g_occ_inpass) end_pass(true);
+                                vkCmdEndQuery(F->cb, g_occ_pool, static_cast<uint32_t>(g_occ_active));
+                                g_occ_active = -1;
+                                g_occ_inpass = false;
+                            }
+                            ++g_occ_next;
+                            flush_pending_reports_for_query(g_occ_pool, slot);
+                            g_occ_wait = static_cast<int32_t>(slot);
+                            g_ezm.fresh_query = false;
+                            g_occ_last = -1;
+                            break;
+                        }
+                    }
                     end_pass(true);
                     if (g_occ_active >= 0) vkCmdEndQuery(F->cb, g_occ_pool, static_cast<uint32_t>(g_occ_active));
                     const uint32_t slot = g_occ_next++ % kOccSlots;
@@ -9125,6 +9265,9 @@ void run_list(const CmdList& list, int depth, const CounterCaller* caller,
                     vkCmdPipelineBarrier2(F->cb, &di);
                     break;
                 }
+                // [nvn] light_list_pass: between two lights. begin_draw orders what the next one reads, and nothing else in this pass writes.
+                if (light_pass_open() && !(pb.bits & ~(NVN_BARRIER_ORDER_PRIMITIVES_BIT | NVN_BARRIER_ORDER_FRAGMENTS_BIT |
+                                                       NVN_BARRIER_ORDER_FRAGMENTS_TILED_BIT | NVN_BARRIER_INVALIDATE_TEXTURE_BIT))) break;
                 flush_pending_reports();
                 if (P.open) {
                     if (barrier_keeps_pass()) {
@@ -9278,6 +9421,9 @@ void note_frame_for_pacing() {
 void replay_begin_submit(Frame& f) {
     g_ezm.list = VK_NULL_HANDLE;
     g_ezm.fresh_query = false;
+    g_light_reads = g_sets_light = g_light_draw = g_light_mark = g_light_stale = g_light_unsynced = false;
+    g_occ_wait = -1;
+    g_occ_inpass = false;
     gpl_note_presents(counters().presents.load(std::memory_order_relaxed));   // [nvn] gpl_async defers draws only while frames are flowing
     note_frame_for_pacing();
     g_tpool_kept.trim();
@@ -9601,6 +9747,7 @@ static void flush_stamps(Frame& f) {
 
 void replay_end_submit(Frame& f) {
     F = &f;
+    light_mask_settle();
     if (out_any()) {         // every compute result is in game memory, or held and guarded, before the submission's serial signals
         end_pass();
         out_end_submit(F->cb, F->serial);
@@ -9680,6 +9827,8 @@ void replay_shutdown() {
     if (g_ezm.layout) vkDestroyPipelineLayout(vkdev(), g_ezm.layout, nullptr);
     if (g_ezm.set_layout) vkDestroyDescriptorSetLayout(vkdev(), g_ezm.set_layout, nullptr);
     g_ezm = {};
+    g_light_list = {};
+    g_light_mask = {};
     g_earlyz_mask_tex = {};
     g_earlyz_mask_ready = false;
     g_tpool_snap.clear();

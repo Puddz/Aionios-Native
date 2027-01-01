@@ -21,6 +21,7 @@ This directory is a **modified fork** of `Goldoire/fefw-recomp` (the original Gi
 
 | `file` | date | change |
 |---|---|---|
+| `runtime/src/gfx/nvn/nvn_spirv_light_list.h` (new), `runtime/tests/gfx/{test_light_list.cpp,light_list_spirv.inc}` (new), `runtime/include/nxrt/gfx.h`, `runtime/src/gfx/vk_device.cpp`, `runtime/src/gfx/nvn/{nvn_counter_scan.h,nvn_pipeline.cpp,nvn_pipeline.h,nvn_prewarm.cpp,nvn_replay.cpp}`, `runtime/tests/gfx/test_nvn_cmd_work.cpp`, `runtime/docs/CONFIG.md` | 2027-01-01 | `[nvn] light_list_pass`: on integrated RADV enter Xenoblade 3's lights into their list in one render pass. Their shaders read the list in place of the mask, which is derived once at the end, and their visibility queries stay inside the pass (after oakosb's port). |
 | `runtime/include/nxrt/write_watch.h`, `runtime/src/mem/write_watch.cpp`, `runtime/tests/test_svc_memory.cpp` | 2027-01-01 | Let a known contiguous store release its armed Linux dma-buf pages before the store. Test dirty tracking, re-arming and holes. |
 | `runtime/include/nxrt/gfx.h`, `runtime/src/gfx/vk_device.cpp`, `runtime/src/gfx/vk_cmd_thread.cpp`, `runtime/src/gfx/nvn/nvn_cmd.h`, `runtime/src/gfx/nvn/nvn_replay.cpp`, `runtime/tests/gfx/test_nvn_cmd_work.cpp` | 2027-01-01 | On integrated RADV use the light draw's own sample count to skip a redundant mask rebuild on the GPU. Test command order and count limits. |
 | `runtime/tests/gfx/nvn_app.h` | 2027-01-01 | Use private allocations for the Linux graphics tests so the driver's dma-buf path can import the test pools. |

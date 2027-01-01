@@ -37,6 +37,7 @@
 #include "nvn_enums.h"
 #include "nvn_format.h"
 #include "nvn_gpu_internal.h"
+#include "nvn_spirv_light_list.h"
 #include "nvn_spirv_patch.h"
 #include "nvn_subgroup.h"
 #include "vk_gauges.h"
@@ -633,12 +634,28 @@ static VkShaderModule hdr_fragment_module(const ShaderInfo* fs) {
 // for a logic op. Vulkan only defines logic operations on integer attachments, so the game's float outputs are bitcast to the target's
 // integer type rather than reinterpreted by the ROP (HANDOVER 35: the light-probe list t50 is OR-ed together this way).
 std::unordered_map<const ShaderInfo*, VkShaderModule> g_int_out_mod;
+std::unordered_map<const ShaderInfo*, VkShaderModule> g_light_list_mod;   // the same, reading the light list (light_mask_from_list); null: not such a shader
+
+// [nvn] light_list_pass = auto (integrated Radeon graphics with Mesa's RADV) | true | false. Needs the mask rebuild it replaces ([nvn] earlyz_mask)
+// and a driver whose barriers inside a render pass reach every pixel, so `true` does nothing elsewhere.
+bool light_list_pass_on() {
+    static const bool on = [] {
+        const std::string want = config_get_str("nvn", "light_list_pass", "auto"), mask = config_get_str("nvn", "earlyz_mask", "auto");
+        const bool rebuilt = mask == "auto" ? !early_fragment_tests_active() : config_get_bool("nvn", "earlyz_mask", true);
+        const bool v = (want == "auto" || config_get_bool("nvn", "light_list_pass", true)) && rebuilt && !config_get_bool("nvn", "earlyz", false) &&
+                       device().features().in_pass_barriers && device().features().logic_op;
+        NXLOG_I(kTag, "light_list_pass: %s (config '%s')", v ? "on, the lights are entered into the list in one render pass" : "off", want.c_str());
+        return v;
+    }();
+    return on;
+}
 
 VkShaderModule fs_int_output_module(const ShaderInfo* fs) {
     if (!fs) return VK_NULL_HANDLE;
     std::lock_guard<std::recursive_mutex> lk(g_module_mu);
     auto it = g_int_out_mod.find(fs);
     if (it != g_int_out_mod.end()) return it->second;
+    if (light_list_pass_on() && fs->refl.outputs.empty()) return g_int_out_mod[fs] = shader_module(fs);   // the lights' stencil draws: nothing to rewrite
     std::vector<uint32_t> patched;
     VkShaderModule m = spirv_outputs_to_uint(fs->spirv, patched) ? create_module(patched, fs->hash.c_str()) : VK_NULL_HANDLE;
     if (!m) NXLOG_W(kTag, "%s: no integer-output variant (%s; the integer target is written through its float alias instead)",
@@ -659,6 +676,28 @@ VkShaderModule fs_int_output_module(const ShaderInfo* fs) {
 }
 
 bool fs_int_outputs_available(const ShaderInfo* fs) { return fs_int_output_module(fs) != VK_NULL_HANDLE; }
+
+// The variant for a draw into the light list and its mask: null when this shader does not read the mask (or the setting is off).
+static VkShaderModule light_list_module(const ShaderInfo* fs) {
+    if (!fs || !light_list_pass_on()) return VK_NULL_HANDLE;
+    std::lock_guard<std::recursive_mutex> lk(g_module_mu);
+    auto it = g_light_list_mod.find(fs);
+    if (it != g_light_list_mod.end()) return it->second;
+    std::vector<uint32_t> code = fs->spirv, patched;
+    VkShaderModule m = VK_NULL_HANDLE;
+    bool two = true;                         // an output past the two targets gives the key a third colour (build_key)
+    for (const ShaderIo& o : fs->refl.outputs) two &= o.location + (o.array ? o.array : 1) <= 2;
+    if (two && light_mask_from_list(code) && spirv_outputs_to_uint(code, patched)) m = create_module(patched, fs->hash.c_str());
+    if (m) NXLOG_I(kTag, "%s: reads the light list where it read the mask (%zu words)", fs->hash.c_str(), patched.size());
+    return g_light_list_mod[fs] = m;
+}
+bool fs_reads_light_list(const ShaderInfo* fs) { return light_list_module(fs) != VK_NULL_HANDLE; }
+
+// The targets are the light list (four light numbers and four flags a pixel) and its mask, and this shader reads the one for the other.
+bool key_reads_light_list(const GraphicsKey& key) {
+    return !key.no_out && key.logic_op_enable && key.color_count == 2 && key.color_format[0] == VK_FORMAT_R32G32_UINT &&
+           key.color_format[1] == VK_FORMAT_R32_UINT && light_list_module(key.stage[1]);
+}
 
 // Any colour attachment of the key with an integer format?
 static bool key_int_colour(const GraphicsKey& key) {
@@ -1259,7 +1298,7 @@ static VkShaderModule fragment_module(const GraphicsKey& key) {
     if (!want_prune && !want_uint_smp) {
         if (key.no_out) return no_output_module(fs);
         if (key.sdr_tone_map) return shader_module(fs);
-        if (want_int_out) return fs_int_output_module(fs);
+        if (want_int_out) return key_reads_light_list(key) ? light_list_module(fs) : fs_int_output_module(fs);
         if (key.dual_src) return dual_source_module(fs);
         return hdr_fragment_module(fs);
     }
@@ -1268,7 +1307,8 @@ static VkShaderModule fragment_module(const GraphicsKey& key) {
     std::vector<uint32_t> id;
     const uint32_t flags = (key.no_out ? 1u : 0u) | (want_int_out ? 2u : 0u) | (key.dual_src ? 4u : 0u) |
                            (extras::hdr_scene_active() && !key.sdr_tone_map && fs->spirv.size() <= 65536 ? 8u : 0u);
-    if (flags) id.push_back(0x30000000u | flags);
+    const bool list = key_reads_light_list(key);
+    if (flags) id.push_back(0x30000000u | flags | (list ? 16u : 0u));
     if (want_prune) id.push_back(0x50000000u | keep_mask);
     if (want_uint_smp) {
         for (uint32_t i = 0; i < 64 && i < fs->refl.bindings.size(); ++i) {
@@ -1292,6 +1332,7 @@ static VkShaderModule fragment_module(const GraphicsKey& key) {
         if (spirv_outputs_to_private(cur, tmp, keep_mask)) { cur = std::move(tmp); changed = true; }
     }
     if (want_int_out) {
+        if (list) light_mask_from_list(cur);
         if (spirv_outputs_to_uint(cur, tmp)) { cur = std::move(tmp); changed = true; }
     } else if (key.dual_src) {
         if (spirv_dual_source_output(cur, tmp)) { cur = std::move(tmp); changed = true; }
@@ -2368,6 +2409,7 @@ static void clear_all_shader_modules_locked(VkDevice d) {
     drain(g_dual_src);
     drain(g_hdr_mod);
     drain(g_int_out_mod);
+    drain(g_light_list_mod);
     for (auto& [k, e] : g_no_out)
         if (e.first) unique.insert(e.first);
     g_no_out.clear();
@@ -2426,6 +2468,7 @@ void pipeline_hot_shader_changed(const ShaderInfo* s) {
         plain(g_modules);
         plain(g_dual_src);
         plain(g_int_out_mod);
+        plain(g_light_list_mod);
         plain(g_hdr_mod);
         if (auto it = g_no_out.find(s); it != g_no_out.end()) {                  // (module, owned by this map)
             if (it->second.second) drop(it->second.first);

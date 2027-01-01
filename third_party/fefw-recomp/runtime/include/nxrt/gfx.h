@@ -137,6 +137,7 @@ struct DeviceFeatures {
     bool attachment_feedback_loop_layout = false;
     bool image_2d_view_of_3d = false;
     bool dynamic_rendering_local_read = false;
+    bool in_pass_barriers = false;        // a memory barrier inside a dynamic render pass orders whole pictures, not only each pixel with itself (integrated RADV)
     bool primitives_generated = false;
     bool extended_dynamic_state3 = false, vertex_input_dynamic_state = false;
     bool graphics_pipeline_library = false;   // VK_EXT_graphics_pipeline_library (pipelines linked from separately compiled parts, S24)

@@ -932,7 +932,8 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     const bool has_slices = add_ext(VK_EXT_IMAGE_2D_VIEW_OF_3D_EXTENSION_NAME, &slices);
     VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR local = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR};
     const bool want_local = nxrt::config_get_bool("nvn", "dynamic_rendering_local_read", false);
-    const bool has_local = want_local && add_ext(VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME, &local);
+    // RADV waits for the whole pass at a barrier inside it. The feature is what allows such a barrier; only [nvn] light_list_pass uses it there.
+    const bool has_local = (want_local || integrated_radv()) && add_ext(VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME, &local);
     const bool x_drua = add_ext(VK_EXT_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_EXTENSION_NAME, &adrua);
     const bool x_tfb = add_ext(VK_EXT_TRANSFORM_FEEDBACK_EXTENSION_NAME, &atfb);
     // Compute shader derivatives. Some of the game's compute shaders declare SPV_KHR_compute_shader_derivatives
@@ -1093,7 +1094,8 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     features_.primitives_generated = has_generated && generated.primitivesGeneratedQuery &&
                                      generated.primitivesGeneratedQueryWithRasterizerDiscard;
     features_.image_2d_view_of_3d = has_slices && slices.image2DViewOf3D && slices.sampler2DViewOf3D;
-    features_.dynamic_rendering_local_read = has_local && local.dynamicRenderingLocalRead;
+    features_.dynamic_rendering_local_read = want_local && has_local && local.dynamicRenderingLocalRead;
+    features_.in_pass_barriers = integrated_radv() && has_local && local.dynamicRenderingLocalRead;
     NXLOG_I("gfx", "2D views of 3D images: %d, dynamic rendering local read: %d (requested %d)",
             features_.image_2d_view_of_3d, features_.dynamic_rendering_local_read, want_local);
     features_.dynamic_rendering_unused_attachments = x_drua && adrua.dynamicRenderingUnusedAttachments;
