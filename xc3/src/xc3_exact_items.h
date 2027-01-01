@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Items the game counts exactly. A few of its conditions on what the player holds have the same lower and upper end: the tutorial at the
-// first container waits for exactly one Attack Stone, two of the party's remarks for exactly one of a collectable. A pick-up multiplied by
+// first container waits for exactly one Attack Stone, two of the party's remarks for exactly one each of several collectables. A pick-up multiplied by
 // [xc3] item_amount jumped over that number, and the tutorial never went on.
 #pragma once
 #include <algorithm>
