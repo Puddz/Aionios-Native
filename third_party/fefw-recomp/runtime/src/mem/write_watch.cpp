@@ -58,6 +58,11 @@ struct Region {
     // only visits words that received writes.
     std::unique_ptr<std::atomic<uint64_t>[]> wdirty;
     uint64_t nwdirty = 0;
+    // Protected VAMM only, [memory] busy_pages (protected by ExclusiveLock): in which poll a page was last found written, or how long it stays
+    // writable, and in how many polls in a row that happened (kBusy: it stays writable).
+    std::unique_ptr<uint32_t[]> seen;
+    std::unique_ptr<uint8_t[]> row;
+    uint32_t polls = 0;
     std::atomic<uint64_t> losses{0};      // valid_losses(): raised after valid bits went, never before
     void lost() { losses.fetch_add(1, std::memory_order_acq_rel); }
 };
@@ -637,6 +642,8 @@ Region* region_create(uint64_t addr, uint64_t size) {
         r->nwdirty = (r->nwords + 63) / 64;
         r->wdirty.reset(new std::atomic<uint64_t>[r->nwdirty]);
         for (uint64_t i = 0; i < r->nwdirty; ++i) r->wdirty[i].store(0, std::memory_order_relaxed);
+        r->seen = std::make_unique<uint32_t[]>(r->npages);
+        r->row = std::make_unique<uint8_t[]>(r->npages);
     }
     {
         std::lock_guard<std::mutex> lk(g_mu);
@@ -935,6 +942,34 @@ bool try_capture_parallel(const std::vector<CapturePoll>& polls) {
     return true;
 }
 
+namespace {
+// [memory] busy_pages = N (0 = off): a page the game wrote again within N polls, kRow times in a row, stays writable and every poll reports it
+// as written, as if the game had stored the same bytes once more right after the last one. That saves the fault and the two protection changes
+// of each write and costs a copy of 4 KiB. After kStay polls or a few more it is made read-only again, to see whether the game still writes it.
+constexpr uint8_t kRow = 12, kBusy = 255;
+constexpr uint32_t kStay = 192;
+uint32_t busy_gap() {
+    static const uint32_t v = static_cast<uint32_t>(std::clamp<int64_t>(nxrt::config_get_int("memory", "busy_pages", 2), 0, 8));
+    return v;
+}
+// Holder of the region's lock: page pg was found written by poll r->polls. True: it is to stay writable.
+bool stays_writable(Region* r, uint64_t pg, uint32_t gap) {
+    uint8_t& row = r->row[pg];
+    uint32_t& seen = r->seen[pg];
+    if (row == kBusy) {
+        if (gap && static_cast<int32_t>(seen - r->polls) > 0) return true;
+        row = kRow - 3;
+    } else {
+        row = r->polls - seen <= gap ? static_cast<uint8_t>(row + 1) : uint8_t{0};
+    }
+    seen = r->polls;
+    if (!gap || row < kRow) return false;
+    row = kBusy;
+    seen += kStay + static_cast<uint32_t>(pg & 63);   // not all of them in the same poll
+    return true;
+}
+}  // namespace
+
 void capture_poll(Region* r, std::vector<uint64_t>& out) {
     if (!r || !r->vamm) return;
     if (r->protect) {
@@ -964,6 +999,10 @@ void capture_poll(Region* r, std::vector<uint64_t>& out) {
             const uint64_t addr = r->base + page * kPage;
             return all_mapped(addr, addr + kPage);
         };
+        ++r->polls;
+        const uint32_t gap = busy_gap();
+        std::vector<uint8_t> busy(dirty.size());
+        for (size_t i = 0; i < dirty.size(); ++i) busy[i] = stays_writable(r, dirty[i], gap);
         for (size_t i = 0; i < dirty.size();) {
             const uint64_t p0 = dirty[i];
             const uint64_t a0 = r->base + p0 * kPage;
@@ -972,12 +1011,23 @@ void capture_poll(Region* r, std::vector<uint64_t>& out) {
             if (!mapped(p0)) {
                 r->valid[p0 >> 6].fetch_and(~bit(p0), std::memory_order_acq_rel);
                 r->lost();
+                r->row[p0] = 0;
+                ++i;
+                continue;
+            }
+            if (busy[i]) {
+                if (test(r->valid.get(), p0)) {
+                    mark_written(r, p0);
+                    out.push_back(p0);
+                } else {
+                    r->row[p0] = 0;   // the owner gave its copy up (the GPU wrote the page itself): the next arm() starts anew, with a fresh copy
+                }
                 ++i;
                 continue;
             }
             const uint64_t lim = (reservation_end(a0) - r->base) / kPage;
             size_t j = i + 1;
-            while (j < dirty.size() && dirty[j] == dirty[j - 1] + 1 && dirty[j] < lim && mapped(dirty[j])) ++j;
+            while (j < dirty.size() && !busy[j] && dirty[j] == dirty[j - 1] + 1 && dirty[j] < lim && mapped(dirty[j])) ++j;
             const uint64_t count = dirty[j - 1] + 1 - p0;
             DWORD was = 0;
             if (VirtualProtect(reinterpret_cast<void*>(a0), static_cast<SIZE_T>(count * kPage), PAGE_READONLY, &was)) {

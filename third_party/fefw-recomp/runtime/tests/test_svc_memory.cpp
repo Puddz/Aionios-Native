@@ -877,6 +877,76 @@ NXTEST(vamm_dmabuf_write_protection_tracks_writes) {
     teardown();
 }
 
+// [memory] busy_pages: a page written again before every poll stays writable after a dozen of them. Every poll still reports it, it is watched
+// again some time after the last write, and it is left alone when its copy was given up meanwhile (the next arm starts anew).
+NXTEST(vamm_dmabuf_page_written_all_the_time_stays_writable) {
+    namespace ww = nxrt::mem::ww;
+    using Pages = std::vector<uint64_t>;
+    setup();
+    const uint64_t addr = mem::kAliasBase + 0x80000, size = 4 * kPg;
+    CHECK_EQ(svc(0x2C, addr, size).rc, 0u);
+    FILE* tf = std::tmpfile();
+    REQUIRE(tf != nullptr);
+    const int fd = fileno(tf);
+    CHECK_EQ(ftruncate(fd, static_cast<off_t>(size)), 0);
+    CHECK(mem::host_dmabuf_bind(addr, size, fd));
+    ww::set_capture_owns_vamm(true);
+    ww::Region* r = ww::region_create(addr, size);
+    REQUIRE(r != nullptr);
+    CHECK(ww::arm(r, 0, 4));
+    const auto poll = [r] {
+        Pages out;
+        ww::capture_poll(r, out);
+        return out;
+    };
+
+    uint64_t n = 0;
+    do {
+        *word_at(addr + kPg) = ++n;
+        CHECK((poll() == Pages{1}));
+    } while (n < 40 && ww::all_armed(r, 1, 1));
+    CHECK(n > 4);
+    CHECK(n < 40);
+    CHECK(ww::page_valid(r, 1));
+    const uint64_t faults = ww::faults();
+    *word_at(addr + kPg) = 1000;            // no fault, but reported
+    CHECK_EQ(ww::faults(), faults);
+    CHECK((poll() == Pages{1}));
+    *word_at(addr) = 5;                     // the page beside it is watched as before
+    CHECK_EQ(ww::faults(), faults + 1);
+    CHECK((poll() == Pages{0, 1}));
+    CHECK(ww::all_armed(r, 0, 1));
+
+    int quiet = 0;                          // no writes any more
+    for (; quiet < 400 && !ww::all_armed(r, 1, 1); ++quiet) CHECK((poll() == Pages{1}));
+    CHECK(quiet > 100);
+    CHECK(quiet < 300);
+    CHECK(poll().empty());
+    *word_at(addr + kPg) = 1001;
+    CHECK_EQ(ww::faults(), faults + 2);
+    CHECK((poll() == Pages{1}));
+
+    for (uint64_t i = 0; i < 40 && ww::all_armed(r, 1, 1); ++i) {
+        *word_at(addr + kPg) = i;
+        CHECK((poll() == Pages{1}));
+    }
+    CHECK(!ww::all_armed(r, 1, 1));
+    ww::invalidate(r, 1, 1);                // as after a GPU write to the pool itself
+    CHECK(poll().empty());
+    CHECK(!ww::page_valid(r, 1));
+    CHECK(ww::arm(r, 1, 1));
+    CHECK(poll().empty());
+    *word_at(addr + kPg) = 7;
+    CHECK((poll() == Pages{1}));
+
+    ww::region_destroy(r);
+    ww::set_capture_owns_vamm(false);
+    CHECK(mem::host_dmabuf_unbind(addr, size));
+    CHECK_EQ(svc(0x2D, addr, size).rc, 0u);
+    std::fclose(tf);
+    teardown();
+}
+
 // Binding/unbinding replaces the guest mapping while other guest threads may write to the pool. Every store must
 // survive the transition (the transition guard parks write faults until the new mapping is fully in place).
 NXTEST(dmabuf_bind_unbind_does_not_lose_concurrent_writes) {
