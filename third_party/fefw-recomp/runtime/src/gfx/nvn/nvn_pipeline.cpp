@@ -823,13 +823,15 @@ uint32_t push_descriptor_max() {
     return n;
 }
 
-// [nvn] push_uniforms (default FALSE since the measurement in HANDOVER 71: neutral cost - 11.52 ms against 11.83 at the same
-// draw count - so the behaviour change is not paid for; the code stays for the day a scene binds many more descriptors).
+// [nvn] push_uniforms (off in general since the measurement in HANDOVER 71: neutral cost - 11.52 ms against 11.83 at the same
+// draw count - so the behaviour change is not paid for). auto: on with integrated Radeon graphics and RADV, where processor and
+// graphics share power and memory: 17.12 to 16.86 ms a frame on a Radeon 780M (Xenoblade 3, Colony 9 at 1080p).
 // Its purpose: the uniform buffers of a draw are pushed (vkCmdPushDescriptorSetKHR) rather than written into a descriptor
 // set. Read once (the pipeline layouts depend on it; changing it rebuilds the pipelines once).
 bool push_uniforms_on() {
     static const bool on = [] {
-        const bool want = nxrt::config_get_bool("nvn", "push_uniforms", false);
+        const std::string v = nxrt::config_get_str("nvn", "push_uniforms", "auto");
+        const bool want = v == "auto" ? device().features().in_pass_barriers : v == "true" || v == "1" || v == "on";
         const uint32_t max = push_descriptor_max();
         const bool ok = want && max >= 8;
         NXLOG_I(kTag, "uniform buffers: %s ([nvn] push_uniforms = %s, VK_KHR_push_descriptor %s, %u push descriptors a set)",

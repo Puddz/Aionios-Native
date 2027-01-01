@@ -21,6 +21,7 @@ This directory is a **modified fork** of `Goldoire/fefw-recomp` (the original Gi
 
 | `file` | date | change |
 |---|---|---|
+| `runtime/src/gfx/nvn/{nvn_pipeline.cpp,nvn_gpl.cpp}`, `runtime/docs/CONFIG.md` | 2027-01-01 | `[nvn] push_uniforms` is `auto`: on with integrated Radeon graphics and RADV (as in oakosb's port). The shader preparation notes it, so the pipelines are built ahead once more there. |
 | `runtime/src/gfx/nvn/{nvn_replay.cpp,nvn_gpu_texture.cpp,nvn_gpu_internal.h,api_dlss.h,api_dlss_replay.cpp}`, `runtime/docs/CONFIG.md` | 2027-01-01 | `[nvn] late_output`: on integrated RADV the built-in upscaler waits for the game's copy of its picture and writes the copy's target itself. The output gets the picture from the history when something else uses it. |
 | `runtime/src/gfx/nvn/nvn_replay.cpp`, `runtime/docs/CONFIG.md` | 2027-01-01 | `[nvn] fewer_pass_breaks`: on integrated RADV a visibility query round one draw stays inside the open render pass, and a barrier that has nothing to order does not end it (after oakosb's port). |
 | `runtime/src/mem/write_watch.cpp`, `runtime/tests/test_svc_memory.cpp`, `runtime/docs/CONFIG.md` | 2027-01-01 | `[memory] busy_pages`: on Linux a pool page the game writes before every submission stays writable and is copied each time, in place of a write fault and two protection changes each time. |
