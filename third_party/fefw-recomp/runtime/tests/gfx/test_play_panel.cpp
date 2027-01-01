@@ -424,6 +424,40 @@ NXTEST_ALONE(the_old_menu_is_one_press_away) {
     CHECK_EQ(m.host.now.display.keep_aspect, !was);
 }
 
+// A click on a row only chooses it, so that its help can be read; what changes a setting with two choices is a click on the choice (#105).
+NXTEST_ALONE(a_click_on_a_row_changes_nothing) {
+    Menu m;
+    m.page(1);
+    const bool was = m.host.now.display.keep_aspect;
+    ImGuiIO& io = ImGui::GetIO();
+    const auto click = [&](float x, float y) {
+        io.AddMousePosEvent(x, y);
+        m.frames(1);
+        io.AddMouseButtonEvent(0, true);
+        m.frames(1);
+        io.AddMouseButtonEvent(0, false);
+        m.frames(1);
+    };
+    m.key(ImGuiKey_End);
+    for (int i = 0; i < 80 && panel::focused() != "keep_ar"; ++i) m.key(ImGuiKey_UpArrow);
+    m.key(ImGuiKey_UpArrow);                     // on the page, but not chosen
+    REQUIRE(panel::focused() != "keep_ar");
+    float y = 600.0f;                            // upwards: a chosen row opens its choices below its name
+    while (y > 90.0f && panel::focused() != "keep_ar") click(150.0f, y -= 8.0f);
+    REQUIRE(panel::focused() == "keep_ar");
+    m.frames(40);
+    CHECK_EQ(m.host.now.display.keep_aspect, was);
+    click(150.0f, y);                            // once more, now that it is chosen
+    m.frames(40);
+    CHECK_EQ(m.host.now.display.keep_aspect, was);
+    // the other choice: one of the two halves under the name
+    for (float d = 0.0f; d < 80.0f && m.host.now.display.keep_aspect == was; d += 8.0f) {
+        click(was ? 200.0f : 380.0f, y + d);
+        m.frames(40);
+    }
+    CHECK_EQ(m.host.now.display.keep_aspect, !was);
+}
+
 NXTEST_ALONE(a_slow_frame_is_no_key_repeat) {
     Menu m;
     m.key(ImGuiKey_DownArrow, 2);       // off the tiles, whose two rows are steps too

@@ -889,8 +889,7 @@ std::vector<Action> input(const Dialog* dlg, bool listening, bool own_busy) {
         switch (h->what) {
             case What::Item:
                 if (it->kind != Item::Kind::Row || it->row.disabled) break;
-                if (it->row.button) act(K::Click, it->id);
-                else if (it->row.stops.size() == 2) act(K::Pick, it->id, it->row.idx == 0 ? 1 : 0);
+                if (it->row.button) act(K::Click, it->id);      // any other row: the click above chose it, to read about it
                 break;
             case What::Stop: if (h->n != it->row.idx) act(K::Pick, it->id, h->n); break;
             case What::Ticks: {
