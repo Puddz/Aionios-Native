@@ -83,8 +83,7 @@ struct State {
     std::string dialog;                 // the one that was drawn
     bool dialog_yes = false;
     double opened = -1.0;
-    PadStyle style = PadStyle::Switch;
-    bool by_label = false, confirm_a = false;
+    MenuGlyphs glyphs;
     float edge = kEdge;
     int drawn_frame = -1;
     const ImGuiContext* ctx = nullptr;
@@ -336,17 +335,21 @@ bool over(float x0, float y0, float x1, float y1) {
 // ---- the pad's buttons, by what they do in the menu ----
 enum class Key : uint8_t { A, B, X, Y, Plus, L, R };
 
-// The letter on the button that sends a Switch button (xc3_prompts.h has the same table for the game's own pictures).
-char letter(Key k) {
-    char c = k == Key::A ? 'A' : k == Key::B ? 'B' : k == Key::X ? 'X' : 'Y';
-    if (g.style == PadStyle::Switch || g.by_label) return c;
-    if (c == 'X') return 'Y';
-    if (c == 'Y') return 'X';
-    if (g.confirm_a) return c;
-    return c == 'A' ? 'B' : 'A';
+PadGlyph glyph_of(Key k) {
+    switch (k) {
+        case Key::A: return g.glyphs.confirm;
+        case Key::B: return g.glyphs.back;
+        case Key::X: return g.glyphs.restart;
+        case Key::Y: return g.glyphs.reset;
+        case Key::L: return g.glyphs.prev_tab;
+        case Key::R: return g.glyphs.next_tab;
+        case Key::Plus: return g.glyphs.quit;
+    }
+    return PadGlyph::None;
 }
 
-// Draws the button with its left side at x around the line y; how wide it is.
+// Draws the button with its left side at x around the line y; how wide it is. The controller symbols are already resolved by
+// play::menu_glyphs from the pad's remap, label layout, confirm_a and the prompt style, so this only draws what it is given.
 float button(Key k, float x, float y, bool on_dark, bool paint) {
     const ImU32 bg = on_dark ? kWhite : rgb(0xffffff, 0x26), fg = on_dark ? rgb(0x141a22) : kWhite;
     const auto cap = [&](const char* s) {
@@ -369,34 +372,42 @@ float button(Key k, float x, float y, bool on_dark, bool paint) {
             case Key::R: return cap("PgDn");
         }
     }
-    if (k == Key::L) return cap(g.style == PadStyle::Xbox ? "LB" : g.style == PadStyle::PlayStation ? "L1" : "L");
-    if (k == Key::R) return cap(g.style == PadStyle::Xbox ? "RB" : g.style == PadStyle::PlayStation ? "R1" : "R");
+    const PadGlyph glyph = glyph_of(k);
+    switch (glyph) {
+        case PadGlyph::L: return cap("L");
+        case PadGlyph::R: return cap("R");
+        case PadGlyph::LB: return cap("LB");
+        case PadGlyph::RB: return cap("RB");
+        case PadGlyph::L1: return cap("L1");
+        case PadGlyph::R1: return cap("R1");
+        default: break;
+    }
     if (!paint) return 20.0f;
     const float cx = x + 10.0f;
     disc(cx, y, 10.0f, bg);
-    if (k == Key::Plus) {
-        if (g.style == PadStyle::Switch) {
-            box(cx - 5.0f, y - 1.1f, cx + 5.0f, y + 1.1f, fg);
-            box(cx - 1.1f, y - 5.0f, cx + 1.1f, y + 5.0f, fg);
-        } else {
-            for (int i = -1; i <= 1; ++i) box(cx - 4.5f, y + 3.2f * static_cast<float>(i) - 0.8f, cx + 4.5f, y + 3.2f * static_cast<float>(i) + 0.8f, fg);
-        }
-        return 20.0f;
-    }
-    const char c = letter(k);
-    if (g.style != PadStyle::PlayStation) {
-        text({13.0f, true}, cx, y + 4.4f, fg, std::string(1, c), 0.5f);
-        return 20.0f;
-    }
     const float r = 4.6f;
-    switch (c) {        // by its place on an Xbox pad: A below, B on the right, X on the left, Y above
-        case 'A':
+    switch (glyph) {
+        case PadGlyph::A: text({13.0f, true}, cx, y + 4.4f, fg, "A", 0.5f); break;
+        case PadGlyph::B: text({13.0f, true}, cx, y + 4.4f, fg, "B", 0.5f); break;
+        case PadGlyph::X: text({13.0f, true}, cx, y + 4.4f, fg, "X", 0.5f); break;
+        case PadGlyph::Y: text({13.0f, true}, cx, y + 4.4f, fg, "Y", 0.5f); break;
+        case PadGlyph::Cross:
             g.dl->AddLine(at(cx - r + 0.8f, y - r + 0.8f), at(cx + r - 0.8f, y + r - 0.8f), fg, 1.7f * g.u);
             g.dl->AddLine(at(cx - r + 0.8f, y + r - 0.8f), at(cx + r - 0.8f, y - r + 0.8f), fg, 1.7f * g.u);
             break;
-        case 'B': ring(cx, y, r, fg, 1.7f); break;
-        case 'X': frame(cx - r + 0.6f, y - r + 0.6f, cx + r - 0.6f, y + r - 0.6f, fg, 0.0f, 1.7f); break;
-        default: g.dl->AddTriangle(at(cx, y - r - 0.6f), at(cx + r + 0.4f, y + r - 1.2f), at(cx - r - 0.4f, y + r - 1.2f), fg, 1.7f * g.u); break;
+        case PadGlyph::Circle: ring(cx, y, r, fg, 1.7f); break;
+        case PadGlyph::Square: frame(cx - r + 0.6f, y - r + 0.6f, cx + r - 0.6f, y + r - 0.6f, fg, 0.0f, 1.7f); break;
+        case PadGlyph::Triangle:
+            g.dl->AddTriangle(at(cx, y - r - 0.6f), at(cx + r + 0.4f, y + r - 1.2f), at(cx - r - 0.4f, y + r - 1.2f), fg, 1.7f * g.u);
+            break;
+        case PadGlyph::Plus:
+            box(cx - 5.0f, y - 1.1f, cx + 5.0f, y + 1.1f, fg);
+            box(cx - 1.1f, y - 5.0f, cx + 1.1f, y + 5.0f, fg);
+            break;
+        case PadGlyph::Menu:
+            for (int i = -1; i <= 1; ++i) box(cx - 4.5f, y + 3.2f * static_cast<float>(i) - 0.8f, cx + 4.5f, y + 3.2f * static_cast<float>(i) + 0.8f, fg);
+            break;
+        default: text({13.0f, true}, cx, y + 4.4f, fg, "?", 0.5f); break;
     }
     return 20.0f;
 }
@@ -1003,9 +1014,7 @@ void draw(const View& v, const Dialog* dlg) {
     g.u = std::max(0.25f, std::min(io.DisplaySize.y / 720.0f, io.DisplaySize.x / 820.0f));
     g.H = io.DisplaySize.y / g.u;
     g.zh = v.zh;
-    g.style = v.style;
-    g.by_label = v.by_label;
-    g.confirm_a = v.confirm_a;
+    g.glyphs = v.glyphs;
     g.edge = v.own ? kOwnEdge : kEdge;
     g.ctx = ImGui::GetCurrentContext();
     g.drawn_frame = ImGui::GetFrameCount();

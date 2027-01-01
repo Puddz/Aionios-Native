@@ -944,9 +944,11 @@ void poll_pads(uint64_t now) {
     const bool look_ctx = cx == Ctx::Play || cx == Ctx::Alt || cx == Ctx::Inspect;      // the right stick is a look only in play
     const bool rumble_changed = lo != st.rumble_lo || hi != st.rumble_hi;
     const bool rumble_refresh = (lo || hi) && now - st.last_rumble_ns > 100 * kMs;
+    int connected_kind = -1;
     for (size_t i = 0; i < n; ++i) {
         platform::GamepadRaw raw;
         if (!platform::gamepad_poll(infos[i].id, &raw)) continue;
+        if (connected_kind < 0) connected_kind = static_cast<int>(infos[i].kind);
         hid::NpadInput tmp;
         map_pad(raw, st.settings.pad, &tmp);
         {   // a pressed button or a stick well off centre makes this the pad the prompts follow
@@ -978,14 +980,18 @@ void poll_pads(uint64_t now) {
         st.rumble_hi = hi;
         st.last_rumble_ns = now;
     }
-    // The on-screen keyboard reads the merged pad before it is held back; what it returns stays away from the game (everything while it is
-    // open, then the button that closed it until it is released).
+    // The on-screen keyboard and both F1 menus read the merged pad in menu context: [pad] confirm_a swaps A/B there just as
+    // the game's own menus do. Mask the returned buttons back to the game's positional bits.
     const uint64_t raw_buttons = pf.buttons;
     if (st.overlay) {
+        const int kind_for_menu = st.last_pad_kind != 0 ? st.last_pad_kind : connected_kind;
+        const bool non_switch_pad = kind_for_menu != static_cast<int>(input::PadKind::Switch);
+        const uint64_t menu_b = menu_buttons(pf.buttons, st.settings.pad, non_switch_pad);
         st.overlay->set_keyboard_abxy(st.settings.pad.label_abxy);
-        pf.buttons &= ~st.overlay->set_keyboard_pad(pf.buttons, pf.left.x, pf.left.y);
+        uint64_t held = st.overlay->set_keyboard_pad(menu_b, pf.left.x, pf.left.y);
         // the menu's pad chord and its gamepad navigation; the press that opens or closes it stays away from the game until released
-        pf.buttons &= ~st.overlay->set_menu_pad(pf.buttons, pf.left.x, pf.left.y);
+        held |= st.overlay->set_menu_pad(menu_b, pf.left.x, pf.left.y);
+        pf.buttons &= ~menu_buttons(held, st.settings.pad, non_switch_pad);
     }
     // The settings menu or the on-screen keyboard is open: the pad does not reach the game (the keyboard and mouse are held back the same way in
     // handle_event).
@@ -1979,6 +1985,7 @@ LivePadConfig live_pad_config() {
     c.prompt_style = st.pad_cfg_prompt_style.load(std::memory_order_relaxed);
     c.prompt_confirm = st.pad_cfg_prompt_confirm.load(std::memory_order_relaxed);
     c.last_device = static_cast<int>(st.last_dev);
+    c.last_pad_kind = st.last_pad_kind;
     c.stick_deadzone = st.pad_cfg_ls_dz.load(std::memory_order_relaxed);
     c.right_deadzone = st.pad_cfg_rs_dz.load(std::memory_order_relaxed);
     c.stick_max = st.pad_cfg_stick_max.load(std::memory_order_relaxed);

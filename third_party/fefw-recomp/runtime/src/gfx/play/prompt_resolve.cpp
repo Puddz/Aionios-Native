@@ -179,6 +179,87 @@ std::string pad_button_name(PromptStyle style, const PadSettings& pad, bool labe
     return pad_name(style, pad, label_abxy, b);
 }
 
+namespace {
+
+uint64_t swap_ab_bits(uint64_t bits, bool swap) {
+    if (!swap) return bits;
+    const uint64_t a = hid::btn(hid::kBtnA), b = hid::btn(hid::kBtnB);
+    if (!!(bits & a) == !!(bits & b)) return bits;
+    return bits ^ a ^ b;
+}
+
+bool menu_swap(const PadSettings& pad, bool non_switch_pad) {
+    return !pad.label_abxy && pad.confirm_a && non_switch_pad;
+}
+
+PadGlyph glyph_of(PromptStyle style, PadSrc src) {
+    const bool ps = style == PromptStyle::PlayStation;
+    switch (src) {
+        case PadSrc::South: return ps ? PadGlyph::Cross : style == PromptStyle::Xbox ? PadGlyph::A : PadGlyph::B;
+        case PadSrc::East: return ps ? PadGlyph::Circle : style == PromptStyle::Xbox ? PadGlyph::B : PadGlyph::A;
+        case PadSrc::West: return ps ? PadGlyph::Square : style == PromptStyle::Xbox ? PadGlyph::X : PadGlyph::Y;
+        case PadSrc::North: return ps ? PadGlyph::Triangle : style == PromptStyle::Xbox ? PadGlyph::Y : PadGlyph::X;
+        case PadSrc::LeftShoulder: return style == PromptStyle::Xbox ? PadGlyph::LB : ps ? PadGlyph::L1 : PadGlyph::L;
+        case PadSrc::RightShoulder: return style == PromptStyle::Xbox ? PadGlyph::RB : ps ? PadGlyph::R1 : PadGlyph::R;
+        case PadSrc::Start: return style == PromptStyle::Switch || style == PromptStyle::Keyboard ? PadGlyph::Plus : PadGlyph::Menu;
+        default: return PadGlyph::None;
+    }
+}
+
+PadGlyph glyph_for(PromptStyle style, const PadSettings& pad, bool non_switch_pad, Btn b) {
+    PadSrc src = PadSrc::South;
+    if (!menu_source_for_button(pad, non_switch_pad, b, &src)) return PadGlyph::None;
+    return glyph_of(style, src);
+}
+
+}  // namespace
+
+uint64_t menu_buttons(uint64_t buttons, const PadSettings& pad, bool non_switch_pad) {
+    return swap_ab_bits(buttons, menu_swap(pad, non_switch_pad));
+}
+
+bool menu_source_for_button(const PadSettings& pad, bool non_switch_pad, Btn b, PadSrc* out) {
+    const uint64_t bit = button_bit(b);
+    if (!bit) return false;
+    const bool swap = menu_swap(pad, non_switch_pad);
+    // Keep pad_button_name()'s priority: an exact remap, a remap containing the bit, then the built-in mapping.
+    for (int i = 0; i < kPadSrcCount; ++i) {
+        if (pad.remap[i] == kPadDefault) continue;
+        if (swap_ab_bits(pad.remap[i], swap) == bit) {
+            if (out) *out = static_cast<PadSrc>(i);
+            return true;
+        }
+    }
+    for (int i = 0; i < kPadSrcCount; ++i) {
+        if (pad.remap[i] == kPadDefault) continue;
+        if (swap_ab_bits(pad.remap[i], swap) & bit) {
+            if (out) *out = static_cast<PadSrc>(i);
+            return true;
+        }
+    }
+    for (int i = 0; i < kPadSrcCount; ++i) {
+        if (pad.remap[i] != kPadDefault) continue;
+        if (swap_ab_bits(pad_default_buttons(static_cast<PadSrc>(i), pad.label_abxy), swap) == bit) {
+            if (out) *out = static_cast<PadSrc>(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+MenuGlyphs menu_glyphs(PromptStyle style, const PadSettings& pad, bool non_switch_pad) {
+    MenuGlyphs g;
+    if (style == PromptStyle::Auto) style = PromptStyle::Switch;   // callers resolve Auto; the panel has no pad kind of its own
+    g.confirm = glyph_for(style, pad, non_switch_pad, Btn::A);
+    g.back = glyph_for(style, pad, non_switch_pad, Btn::B);
+    g.reset = glyph_for(style, pad, non_switch_pad, Btn::Y);
+    g.restart = glyph_for(style, pad, non_switch_pad, Btn::X);
+    g.prev_tab = glyph_for(style, pad, non_switch_pad, Btn::L);
+    g.next_tab = glyph_for(style, pad, non_switch_pad, Btn::R);
+    g.quit = glyph_for(style, pad, non_switch_pad, Btn::Plus);
+    return g;
+}
+
 bool input_for_button(const Settings& s, Ctx ctx, Btn b, InputId* out, LabelPrefer prefer) {
     const uint64_t bit = button_bit(b);
     if (!bit) return false;

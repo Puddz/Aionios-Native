@@ -102,6 +102,26 @@ std::string kbm_short_label(const InputId& id);
 // For games that draw their own prompt glyphs instead of PromptGame's textures (Fortune's Weave: font glyphs, games/fefw/fefw_prompts.cpp).
 std::string pad_button_name(PromptStyle style, const PadSettings& pad, bool label_abxy, Btn b);
 
+// ---- the runtime F1 menu's controller legend ---------------------------------------------------------------
+enum class PadGlyph : uint8_t { None, A, B, X, Y, Cross, Circle, Square, Triangle, LB, RB, L1, R1, L, R, Plus, Menu };
+struct MenuGlyphs {
+    PadGlyph confirm = PadGlyph::A, back = PadGlyph::B, reset = PadGlyph::Y, restart = PadGlyph::X;
+    PadGlyph prev_tab = PadGlyph::L, next_tab = PadGlyph::R, quit = PadGlyph::Plus;
+};
+
+// Applies the menu-context A/B swap of [pad] confirm_a to Switch button bits after map_pad(). It is only for a non-Nintendo pad
+// whose layout is positional (label_abxy off); the on-screen keyboard, the old F1 window and the side panel all read the same bits.
+uint64_t menu_buttons(uint64_t buttons, const PadSettings& pad, bool non_switch_pad);
+
+// The physical source that presses Switch button b in a runtime menu after the pad remap, label_abxy and confirm_a, with the same
+// priority as pad_button_name(). False when no source presses it (for example a button remapped to none).
+bool menu_source_for_button(const PadSettings& pad, bool non_switch_pad, Btn b, PadSrc* out);
+
+// The symbols the runtime F1 menus draw for their own actions, matching the physical button that menu_buttons() lets through:
+// Confirm, Back, Reset/Default, Restart, previous/next tab and Quit. style is the effective (never Auto) prompt style; Keyboard and
+// Switch use the Switch letters. A missing source gives PadGlyph::None.
+MenuGlyphs menu_glyphs(PromptStyle style, const PadSettings& pad, bool non_switch_pad);
+
 // Which style "auto" shows: keyboard and mouse once the last input came from them, else the kind of the pad used last.
 // Pad kinds are input::PadKind values: 0 other, 1 Xbox, 2 PlayStation, 3 Switch. connected_pad_kind is -1 without a pad. Before any
 // input: the first pad if one is connected, else the keyboard.

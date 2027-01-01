@@ -912,9 +912,8 @@ void frame(UiHost& host, gfx::Overlay* ov) {
 
     panel::View& v = s.view;
     const PromptStyle ps = prompts_effective_style();
-    v.style = ps == PromptStyle::Xbox ? panel::PadStyle::Xbox : ps == PromptStyle::PlayStation ? panel::PadStyle::PlayStation : panel::PadStyle::Switch;
-    v.by_label = p.edit.pad.label_abxy;
-    v.confirm_a = p.edit.pad.confirm_a;
+    const int pad_kind = live_pad_config().last_pad_kind;
+    v.glyphs = menu_glyphs(ps, p.edit.pad, pad_kind != static_cast<int>(input::PadKind::Switch));
     v.typing = s.page == kSearch && panel::focused() == "query";
     g_typing = v.typing;
     if (host.capturing()) {

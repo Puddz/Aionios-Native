@@ -21,6 +21,7 @@ This directory is a **modified fork** of `Goldoire/fefw-recomp` (the original Gi
 
 | `file` | date | change |
 |---|---|---|
+| `runtime/src/gfx/play/{play.cpp,play_panel.h,play_panel.cpp,play_ui_pages.inl,prompt_resolve.h,prompt_resolve.cpp}`, `runtime/include/nxrt/play.h`, `runtime/tests/test_pad_menu.cpp` (new) | 2027-01-01 | One controller mapping for the runtime F1 menus: `[pad] confirm_a` now reaches the side panel and the on-screen keyboard (the panel's bottom-line labels and the buttons it accepts were resolved separately), and the panel's symbols come from the shared prompt resolver using the pad remap, `label_abxy`, the pad family and the prompt style instead of a second hardcoded letter table. |
 | `runtime/src/gfx/play/play_panel.cpp`, `runtime/tests/gfx/test_play_panel.cpp` | 2027-01-01 | F1 menu: a click on the row of a setting with two choices chooses it and no longer changes it (#105). |
 | `runtime/src/gfx/nvn/{nvn_gpu_texture.cpp,nvn_gpu_internal.h,nvn_replay.cpp}`, `runtime/include/nxrt/gfx_tuning.h` | 2027-01-01 | `[nvn] shrink_old_shadow_maps`: after a change of the shadow settings, the large shadow maps the game keeps for the former ones are made small (3.9 GB after trying the Ultra preset). |
 | `runtime/src/gfx/nvn/nvn_gpu_pool.cpp` | 2027-01-01 | Include `<windows.h>` (on Linux the port's own header of that name): the helper threads of `[nvn] small_cpu_assist` did not compile there. |

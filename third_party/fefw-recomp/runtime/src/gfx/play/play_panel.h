@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "imgui.h"
+#include "play/prompt_resolve.h"
 
 namespace nxrt::play::panel {
 
@@ -59,12 +60,9 @@ struct Dialog {
     bool danger = false;
 };
 
-enum class PadStyle : uint8_t { Switch, Xbox, PlayStation };
-
 struct View {
     bool zh = false;
-    PadStyle style = PadStyle::Switch;
-    bool by_label = false, confirm_a = false;           // what the pad's buttons do, for the letters in the bottom line
+    MenuGlyphs glyphs;                  // controller symbols for this pad's mapping and prompt style (play::menu_glyphs)
     std::vector<Rail> rail;
     int page = 0, rail_on = 0;
     bool sub = false;                   // a page below another one: B goes back to it
