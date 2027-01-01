@@ -21,6 +21,8 @@ This directory is a **modified fork** of `Goldoire/fefw-recomp` (the original Gi
 
 | `file` | date | change |
 |---|---|---|
+| `runtime/tests/gfx/nvn_app.h` | 2027-01-01 | Use private allocations for the Linux graphics tests so the driver's dma-buf path can import the test pools. |
+| `runtime/scripts/gen_taau_shaders.py`, `runtime/src/gfx/extras/taau.h`, `runtime/src/gfx/extras/taau.cpp`, `runtime/src/gfx/extras/taau_shaders.inc`, `runtime/src/gfx/nvn/api_dlss_replay.cpp`, `runtime/tests/gfx/test_nvn_dlss.cpp` | 2027-01-01 | On integrated RADV write full RGBA8 output in the temporal pass, preserving half-float rounding. Compare against a separate blit over several jittered frames. |
 | `runtime/src/mem/write_watch.cpp`, `runtime/tests/test_svc_memory.cpp` | 2027-01-01 | Keep unmapped dma-buf pages inaccessible when polling for GPU copies. Cover holes at the start and in the middle of a dirty run. |
 | `runtime/include/nxrt/gfx.h`, `runtime/src/gfx/vk_device.cpp`, `runtime/src/gfx/nvn/nvn_gpu_pool.cpp`, `runtime/src/gfx/nvn/nvn_mirror_cap.h`, `runtime/tests/gfx/test_nvn_mirror_cap.cpp`, `runtime/docs/CONFIG.md` | 2027-01-01 | Allow a bounded pool copy for frame capture on integrated Radeon with RADV, dma-buf write tracking and at least 8 GiB free in the Vulkan budget. |
 | `runtime/src/gfx/nvn/nvn_gpu_pool.cpp` | 2027-01-01 | Include `<windows.h>` (on Linux the port's own header of that name): the helper threads of `[nvn] small_cpu_assist` did not compile there. |

@@ -421,6 +421,23 @@ void log_first(const DlssEval& e, const Region& c, const Region& o, Upscaler u) 
             static_cast<double>(e.p.jitter[0]), static_cast<double>(e.p.jitter[1]), e.p.reset, e.p.eval_index, static_cast<double>(e.p.pre_exposure), e.net->flags);
 }
 
+// A full-size, unscaled blit to RGBA8 can be done by the temporal shader itself. A separate
+// blit is still needed when the output overlaps an input, even through a different texture object.
+VkImageView direct_output(const DlssEval& e, const Region& o, VkExtent2D size) {
+    Texture* out = e.output.get();
+    if (o.x || o.y || o.level || o.layer || o.img_w != int32_t(size.width) || o.img_h != int32_t(size.height) ||
+        out->b.target != NVN_TEXTURE_TARGET_2D || out->b.samples > 1 || out->b.levels != 1 ||
+        gpu::tex_vk_format(out) != VK_FORMAT_R8G8B8A8_UNORM || !gpu::tex_has_storage(out))
+        return VK_NULL_HANDLE;
+    const VkImage image = gpu::tex_image(out);
+    for (Texture* input : {e.color.get(), e.depth.get(), e.motion.get(), e.mask.get()})
+        if (input && gpu::tex_image(input) == image) return VK_NULL_HANDLE;
+    gpu::ViewRequest q;
+    q.format = VK_FORMAT_R8G8B8A8_UNORM;
+    q.level_count = q.layer_count = 1;
+    return gpu::tex_sampled_view(out, q);
+}
+
 // The result (GENERAL layout) into the output texture's region.
 void blit_out(Frame& f, const gfx::Image& src, Texture* out, const Region& o) {
     const VkFormat fmt = gpu::tex_vk_format(out);
@@ -982,7 +999,8 @@ void dlss_replay(gpu::Frame& f, Obj* o) {
         h.valid = false;
         reset = true;
     }
-    VkDescriptorSet set = f.alloc_set(t->set_layout());
+    if (t->has_direct()) tf.direct = direct_output(*e, ro, out_img);
+    VkDescriptorSet set = f.alloc_set(t->set_layout(tf));
     if (!set) return;
     gpu::memory_barrier(f.cb);
     to_general(f, h.img[0]);
@@ -994,9 +1012,14 @@ void dlss_replay(gpu::Frame& f, Obj* o) {
     tf.out = out_img;
     tf.reset = reset;
     tf.spatial = u == Upscaler::Bilinear;
+    if (tf.direct) {
+        gpu::tex_ensure_current(out, f);
+        gpu::tex_transition(out, f, VK_IMAGE_LAYOUT_GENERAL);
+        gpu::tex_mark_gpu_written(out);
+    }
     t->record(f.cb, set, tf);
     gpu::memory_barrier(f.cb);
-    blit_out(f, dst.img, out, ro);
+    if (!tf.direct) blit_out(f, dst.img, out, ro);
     h.cur ^= 1u;
     h.valid = !tf.spatial;
     n.sdk_valid = false;
@@ -1011,8 +1034,8 @@ void dlss_replay(gpu::Frame& f, Obj* o) {
     feed_framegen(f, n, prep, in_img, tf.jitter, reset, tf.depth_inverted, false);
     gpu::hudless_note_scene_drawn();
     if (n.evals % 1800 == 0)
-        NXLOG_I(kTag, "network %u: %llu evaluations, %llu history resets, %s %ux%u -> %ux%u", net.id, static_cast<unsigned long long>(n.evals),
-                static_cast<unsigned long long>(n.resets), upscaler_name(active), in_img.width, in_img.height, out_img.width, out_img.height);
+        NXLOG_I(kTag, "network %u: %llu evaluations, %llu history resets, %s %ux%u -> %ux%u%s", net.id, static_cast<unsigned long long>(n.evals),
+                static_cast<unsigned long long>(n.resets), upscaler_name(active), in_img.width, in_img.height, out_img.width, out_img.height, tf.direct ? " (direct RGBA8)" : "");
 }
 
 bool dlss_sizes_in_use(uint32_t in[2], uint32_t out[2]) {
