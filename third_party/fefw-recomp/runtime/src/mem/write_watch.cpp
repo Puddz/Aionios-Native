@@ -960,12 +960,16 @@ void capture_poll(Region* r, std::vector<uint64_t>& out) {
                 }
             }
         }
+        const auto mapped = [r](uint64_t page) {
+            const uint64_t addr = r->base + page * kPage;
+            return all_mapped(addr, addr + kPage);
+        };
         for (size_t i = 0; i < dirty.size();) {
             const uint64_t p0 = dirty[i];
             const uint64_t a0 = r->base + p0 * kPage;
             // Only mapped pages can be armed again: a page forgotten by MapPhysicalMemory/UnmapPhysicalMemory (written
             // set, no longer mapped) shares a run with real dirty pages otherwise, and one hole fails the whole run.
-            if (!all_mapped(a0, kPage)) {
+            if (!mapped(p0)) {
                 r->valid[p0 >> 6].fetch_and(~bit(p0), std::memory_order_acq_rel);
                 r->lost();
                 ++i;
@@ -973,7 +977,7 @@ void capture_poll(Region* r, std::vector<uint64_t>& out) {
             }
             const uint64_t lim = (reservation_end(a0) - r->base) / kPage;
             size_t j = i + 1;
-            while (j < dirty.size() && dirty[j] == dirty[j - 1] + 1 && dirty[j] < lim && all_mapped(r->base + dirty[j] * kPage, kPage)) ++j;
+            while (j < dirty.size() && dirty[j] == dirty[j - 1] + 1 && dirty[j] < lim && mapped(dirty[j])) ++j;
             const uint64_t count = dirty[j - 1] + 1 - p0;
             DWORD was = 0;
             if (VirtualProtect(reinterpret_cast<void*>(a0), static_cast<SIZE_T>(count * kPage), PAGE_READONLY, &was)) {
