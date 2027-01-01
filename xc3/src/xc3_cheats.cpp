@@ -18,6 +18,7 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "nxrt/abi.h"
 #include "nxrt/cheats.h"
@@ -27,6 +28,7 @@
 #include "nxrt/log.h"
 #include "nxrt/memory.h"
 #include "xc3_cheat_overlap.h"
+#include "xc3_exact_items.h"
 #include "xc3_support_radius.h"
 
 namespace {
@@ -51,6 +53,18 @@ constexpr uint32_t kCharacter  = 0x356ca0;   // (world, character) -> its record
 constexpr uint32_t kFirstLevel = 0x341b40;   // (record, world): the level and statistics the game gives someone who turns up for the first time
 constexpr uint32_t kRedeemed   = 0xe71140;   // (world) -> bit 0: Future Redeemed
 constexpr uint32_t kLastCharacter = 44;
+
+// A condition on what the player holds: (world, &row of FLD_ConditionItem) -> bit 0. The game calls it through a table of pointers, one for each
+// kind of condition. A row: +4 the item, +6 the fewest, +7 the most.
+constexpr uint32_t kHoldsItem  = 0x361750;
+constexpr uint32_t kHowMany    = 0x32e400;   // (the player's things, item) -> how many of it
+constexpr uint32_t kThings     = 0x358010;   // (world) -> the player's things
+constexpr uint32_t kTables     = 0x356d50;   // (world) -> the game's tables
+constexpr uint32_t kTable      = 0x31cd10;   // (tables, number) -> a table
+constexpr uint32_t kFirstRow   = 0x312090, kLastRow = 0x3120a0;   // (table)
+constexpr uint32_t kRow        = 0xe1c7f0;   // (table + 0x18, number) -> the row
+constexpr uint32_t kItemConditions = 0xa2;
+constexpr uint32_t kWorldOf    = 0x47f50;    // (something on the field) -> world
 enum { kOwnRule = 0, kMetHeroes = 1, kAllHeroes = 2 };
 
 // An Art's slot: +0x25 its place on the palette, 0 to 5 the Arts and Master Arts, 15 the Talent Art; others are not on it.
@@ -139,6 +153,46 @@ uint32_t more(uint32_t n, float m, uint32_t most) {
     const int32_t own = static_cast<int32_t>(n);
     if (own <= 0 || n >= most) return n;
     return static_cast<uint32_t>((std::min)(static_cast<double>(most), std::round(static_cast<double>(n) * m)));
+}
+
+// The rows that ask for an exact number, read from the game's table once. Pick-ups and conditions come from several threads.
+const std::vector<xc3::exact_items::Exact>& exact_items(Ctx* c, uint64_t world) {
+    static std::vector<xc3::exact_items::Exact> s_all;
+    static const std::vector<xc3::exact_items::Exact> s_none;
+    static std::atomic<bool> s_read{false};
+    static std::mutex s_lock;
+    if (s_read.load(std::memory_order_acquire)) return s_all;
+    std::lock_guard<std::mutex> hold(s_lock);
+    if (s_read.load(std::memory_order_relaxed)) return s_all;
+    const uint64_t tables = world ? gcall(c, kTables, world, 0) : 0;
+    const uint64_t table = tables ? gcall(c, kTable, tables, 0, kItemConditions) : 0;
+    if (!table || !rd<uint64_t>(table + 0x18)) return s_none;
+    const uint32_t first = static_cast<uint32_t>(gcall(c, kFirstRow, table, 0)), last = static_cast<uint32_t>(gcall(c, kLastRow, table, 0));
+    for (uint32_t i = first; i <= last && i - first < 4096; ++i) {
+        const uint64_t row = gcall(c, kRow, table + 0x18, 0, i);
+        if (!row) continue;
+        const uint16_t item = rd<uint16_t>(row + 4);
+        const uint8_t least = rd<uint8_t>(row + 6), most = rd<uint8_t>(row + 7);
+        if (least && least == most && can_be_many(item)) s_all.push_back({i, item, least});
+    }
+    s_read.store(true, std::memory_order_release);
+    return s_all;
+}
+
+nxrt::GuestFn g_holds_item = nullptr;
+void holds_item(Ctx* c) {
+    const uint64_t world = c->x[0], at = c->x[1];
+    g_holds_item(c);
+    if (c->x[0] & 1) return;
+    const uint32_t row = rd<uint32_t>(at);
+    const auto& exact = exact_items(c, world);
+    // Asked for its item only where more than one could do.
+    if (!xc3::exact_items::first_container(exact, row, UINT32_MAX)) return;
+    const uint32_t held = static_cast<uint32_t>(gcall(c, kHowMany, gcall(c, kThings, world, 0), 0, xc3::exact_items::kAttackStone));
+    if (!xc3::exact_items::first_container(exact, row, held)) return;
+    static std::atomic<bool> s_told{false};
+    if (!s_told.exchange(true)) NXLOG_I(kTag, "first container: %u Attack Stones held, as good as the one the tutorial waits for", held);
+    c->x[0] = 1;
 }
 
 // Left out: Future Redeemed's own people (34 to 43) and two who only travel along in a story chapter (14 and 28). The game has no picture of
@@ -385,9 +439,22 @@ void xc3_cheats_install(uint64_t main_base) {
     // address in 0x7100bfcd80: what enemies and chests drop, collectables), not what is bought, crafted or given for a quest.
     nxrt::hook_add_entry(main_base + 0x32f850, [](Ctx* c, uint64_t, void*) -> int {
         const float m = g_items.load(std::memory_order_relaxed);
-        if (m > 1.0f && c->x[30] == g_main + 0xbfce94 && can_be_many(static_cast<uint16_t>(c->x[1]))) c->x[2] = more(static_cast<uint32_t>(c->x[2]), m, 999);
+        const uint16_t item = static_cast<uint16_t>(c->x[1]);
+        if (m <= 1.0f || c->x[30] != g_main + 0xbfce94 || !can_be_many(item)) return 0;
+        const uint32_t own = static_cast<uint32_t>(c->x[2]), many = more(own, m, 999);
+        if (many == own) return 0;
+        // Not past a number the game waits for exactly (xc3_exact_items.h). x0 = the player's things, x20 = the item on the field.
+        const auto& exact = exact_items(c, gcall(c, kWorldOf, c->x[20], 0));
+        const uint32_t held = static_cast<uint32_t>(gcall(c, kHowMany, c->x[0], 0, item));
+        const uint32_t now = xc3::exact_items::pick_up(exact, item, held, own, many);
+        if (now != many) NXLOG_I(kTag, "pick-up: item %u, %u instead of %u: the game waits for an exact number of it (%u held)", item, now, many, held);
+        c->x[2] = now;
         return 0;
     });
+    // The tutorial at the first container, for a save with more than one of its item. Works without cheats too: the save stays as it is.
+    g_holds_item = nxrt::fn_lookup(main_base + kHoldsItem);
+    if (g_holds_item) nxrt::fn_register(main_base + kHoldsItem, holds_item);
+    else NXLOG_W(kTag, "first container: no function at main+0x%x", kHoldsItem);
     // Ether for the party's cylinders: w1 = how much. The two callers in an Ether Channel's harvest; the third takes full cylinders out.
     nxrt::hook_add_entry(main_base + 0x3570b0, [](Ctx* c, uint64_t, void*) -> int {
         const float m = g_items.load(std::memory_order_relaxed);

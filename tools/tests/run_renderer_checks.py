@@ -49,6 +49,7 @@ def main() -> None:
         run(build("test_quit_menu"))
         run(build("test_mark_checked"))
         run(build("test_cheat_overlap"))
+        run(build("test_exact_items"))
         run(build("test_nav_line"))
         run(build("test_idle_copies"))
         run(build("test_dmabuf_policy"))

@@ -394,7 +394,8 @@ does not expect them, and once one has been in the party the save counts them as
 travel along in a story chapter cannot be picked, since the game has no picture or class name for them. **Chain Attack always
 ready** waits until the story has given you Chain Attacks. The three **fill rates** make a gauge fill faster instead of keeping it full. **Items picked up** counts for what you collect on the field (collectables,
 what enemies and chests drop, Nopon Coins) and for the Ether from an Ether Channel, not for gold, key items, or what you buy, craft or get
-from a quest; for gold there is the gold rate. What you got with a cheat on stays in your save.
+from a quest; for gold there is the gold rate. Where the game waits for an exact number of an item, as the tutorial at the first container
+does, one pick-up gives that number and no more. What you got with a cheat on stays in your save.
 
 Below them the tab lists the cheats of mods you installed yourself (`recompdata/mods/<name>/cheats/<build
 id>.txt`, Atmosphere format) with a switch each; a change applies at once. A cheat titled `Group = choice` is one choice

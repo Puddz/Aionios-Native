@@ -1166,3 +1166,4 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 - 2027-01-01 (`runtime/src/gfx/extras/framegen.cpp`, new `streamline_result.h`, `runtime/tests/test_streamline_result.cpp`):
   Streamline's warning that video memory is over its budget (39) no longer turns DLSS Frame Generation off until the next
   start; shown frames are counted meanwhile too.
+- 2027-01-01: Regenerated runtime/docs/CONFIG.md for `[xc3] item_amount` (the work is done in xc3/src).
