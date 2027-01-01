@@ -386,6 +386,7 @@ struct Overlay::Impl {
     std::atomic<bool> want_hide{false};   // request_hide: applied at the start of the next draw (the menu runs with mu held)
 
     // The pad for the menu (set_menu_pad, on the thread that polls the pads)
+    std::atomic<bool> by_pad{false};      // the chord opened the menu last
     uint64_t menu_chord = 0;              // [gfx] overlay_pad as npad bits; 0 = no chord
     uint64_t menu_prev = 0;               // the buttons at the last poll
     uint64_t menu_mask = 0;               // held back from the game until released (the press that opened or closed the menu)
@@ -927,6 +928,7 @@ void Overlay::set_visible(bool v) {
 }
 
 bool Overlay::visible() const { return impl_->visible; }
+bool Overlay::opened_by_pad() const { return impl_->by_pad.load(); }
 void Overlay::toggle() { set_visible(!impl_->visible); }
 int Overlay::toggle_scancode() const { return impl_->toggle_sc; }
 void Overlay::set_toggle_scancode(int sc) { impl_->toggle_sc = sc; }
@@ -1270,6 +1272,7 @@ uint64_t Overlay::set_menu_pad(uint64_t b, int lx, int ly) {
     if (s.hold_on_hide.exchange(false)) s.menu_mask |= b;   // closed (B, F1, the chord): what is still held stays away from the game
     const uint64_t fresh = b & ~s.menu_prev;
     if (s.menu_chord && (b & s.menu_chord) == s.menu_chord && (fresh & s.menu_chord)) {
+        s.by_pad.store(true);
         toggle();
         s.menu_mask |= b;
         NXLOG_I(kTag, "overlay %s by the pad chord", s.visible ? "opened" : "closed");
@@ -1340,7 +1343,10 @@ bool Overlay::handle_event(const input::Event& e) {
     Impl& s = *impl_;
     using input::EventType;
     if ((e.type == EventType::KeyDown || e.type == EventType::KeyUp) && e.u.key.scancode == s.toggle_sc) {
-        if (e.type == EventType::KeyDown && !(e.flags & input::kFlagRepeat)) toggle();
+        if (e.type == EventType::KeyDown && !(e.flags & input::kFlagRepeat)) {
+            s.by_pad.store(false);
+            toggle();
+        }
         return true;   // the toggle key never reaches the game (press, repeat and release)
     }
     const bool kb = s.kb_poll();

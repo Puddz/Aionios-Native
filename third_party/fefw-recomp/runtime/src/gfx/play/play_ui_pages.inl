@@ -870,7 +870,7 @@ void frame(UiHost& host, gfx::Overlay* ov) {
         s.defaults.clear();
         s.next_collect = 0.0;
         if (s.page == kChanged || s.page == kSearch) s.page = kHome;
-        panel::opened();
+        panel::opened(ov && ov->opened_by_pad());
     }
     s.host = &host;
     if (ov) ov->set_pad_all_buttons(true);
@@ -911,9 +911,7 @@ void frame(UiHost& host, gfx::Overlay* ov) {
     if (s.page == kGame) nxrt::services::amiibo::choosing();
 
     panel::View& v = s.view;
-    const LivePadConfig live = live_pad_config();
-    v.glyphs = live.external_pad ? external_menu_glyphs(p.edit.prompts.style, p.edit.pad, live.last_pad_kind)
-                                 : menu_glyphs(prompts_effective_style(), p.edit.pad, live.last_pad_kind != static_cast<int>(input::PadKind::Switch));
+    v.glyphs = glyphs_now(p.edit.prompts.style, p.edit.pad);
     v.typing = s.page == kSearch && panel::focused() == "query";
     g_typing = v.typing;
     if (host.capturing()) {

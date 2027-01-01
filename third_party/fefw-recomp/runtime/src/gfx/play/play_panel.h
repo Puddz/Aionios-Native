@@ -90,7 +90,7 @@ struct Action {
 
 void add_fonts(ImFontAtlas* atlas);     // after the overlay's own font
 
-void opened();                          // the menu was closed until now
+void opened(bool by_pad = false);       // the menu was closed until now; by_pad: a controller opened it, so its buttons are named
 // What the player did, measured against what was drawn last. `listening`: a press is being bound, everything else waits.
 std::vector<Action> input(const Dialog* dialog, bool listening, bool own_busy);
 void draw(const View& view, const Dialog* dialog);

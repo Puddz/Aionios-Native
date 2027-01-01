@@ -840,7 +840,8 @@ void add_fonts(ImFontAtlas* atlas) {
     add(kFontExtraBold, kFontExtraBoldSize, kNameBold);
 }
 
-void opened() {
+void opened(bool by_pad) {
+    g.pad = by_pad;
     g.hits.clear();
     g.items.clear();
     g.drag.clear();

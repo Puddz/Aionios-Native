@@ -127,6 +127,7 @@ public:
 
     void set_visible(bool v);
     bool visible() const;
+    bool opened_by_pad() const;              // the pad chord opened it last, not a key
     void toggle();
     int toggle_scancode() const;             // SDL scancode of the toggle key
     void set_toggle_scancode(int sc);

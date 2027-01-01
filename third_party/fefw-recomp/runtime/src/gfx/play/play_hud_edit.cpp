@@ -38,6 +38,7 @@ struct Editor {
     float guide_x = NAN, guide_y = NAN; // where the drag has snapped to
     std::string start;                  // the layout when the editor was opened, for "Undo changes"
     std::string error;
+    std::string pad_help;
 };
 Editor E;
 
@@ -473,8 +474,7 @@ bool panel() {
                                       "Mouse: the wheel sizes too, with Ctrl it changes the opacity. Hold Shift while dragging to stop it snapping."));
             ImGui::TextUnformatted(tr("键盘：方向键移动（Shift 更快），+ / - 大小，O / P 不透明度，Tab 下一个，H 隐藏，R 重置，F 筛选，Esc 完成。",
                                       "Keyboard: arrows move (Shift: faster), + and - size, O and P opacity, Tab next, H hide, R reset, F filter, Esc done."));
-            ImGui::TextUnformatted(tr("手柄：左摇杆或方向键移动，ZL / ZR 大小，- / + 不透明度，L / R 切换，A 隐藏，X 重置，Y 筛选，B 完成。",
-                                      "Controller: left stick or d-pad moves, ZL and ZR size, - and + opacity, L and R pick, A hide, X reset, Y filter, B done."));
+            ImGui::TextUnformatted(E.pad_help.c_str());
         }
         ImGui::PopTextWrapPos();
         ImGui::PopStyleColor();
@@ -488,6 +488,40 @@ bool panel() {
 
 bool hud_edit_available() { return hud::count() > 0; }
 bool hud_edit_active() { return E.open; }
+
+std::string hud_edit_pad_help(const MenuGlyphs& pad, bool zh) {
+    const auto name = [&](PadGlyph g) -> const char* {
+        switch (g) {
+            case PadGlyph::A: return "A";
+            case PadGlyph::B: return "B";
+            case PadGlyph::X: return "X";
+            case PadGlyph::Y: return "Y";
+            case PadGlyph::Cross: return zh ? "叉" : "Cross";
+            case PadGlyph::Circle: return zh ? "圆圈" : "Circle";
+            case PadGlyph::Square: return zh ? "方块" : "Square";
+            case PadGlyph::Triangle: return zh ? "三角" : "Triangle";
+            case PadGlyph::LB: return "LB";
+            case PadGlyph::RB: return "RB";
+            case PadGlyph::L1: return "L1";
+            case PadGlyph::R1: return "R1";
+            case PadGlyph::L: return "L";
+            case PadGlyph::R: return "R";
+            default: return "?";            // no button does it
+        }
+    };
+    // The triggers and the two middle buttons are in no legend: they are called what the face buttons' maker calls them.
+    const auto is = [&](PadGlyph a, PadGlyph b) { return pad.prev_tab == a || pad.next_tab == b; };
+    const bool xbox = is(PadGlyph::LB, PadGlyph::RB), ps = is(PadGlyph::L1, PadGlyph::R1);
+    const std::string zl = xbox ? "LT" : ps ? "L2" : "ZL", zr = xbox ? "RT" : ps ? "R2" : "ZR";
+    const std::string less = xbox ? "View" : ps ? "Create" : "-", more = xbox ? "Menu" : ps ? "Options" : "+";
+    const std::string l = name(pad.prev_tab), r = name(pad.next_tab);
+    const std::string hide = name(pad.confirm), reset = name(pad.restart), filter = name(pad.reset), done = name(pad.back);
+    if (zh)
+        return "手柄：左摇杆或方向键移动，" + zl + " / " + zr + " 大小，" + less + " / " + more + " 不透明度，" + l + " / " + r + " 切换，" + hide + " 隐藏，" +
+               reset + " 重置，" + filter + " 筛选，" + done + " 完成。";
+    return "Controller: left stick or d-pad moves, " + zl + " and " + zr + " size, " + less + " and " + more + " opacity, " + l + " and " + r + " pick, " + hide +
+           " hide, " + reset + " reset, " + filter + " filter, " + done + " done.";
+}
 
 void hud_edit_open(gfx::Overlay& ov) {
     if (E.open || !hud_edit_available()) return;
@@ -512,7 +546,8 @@ void hud_edit_close(gfx::Overlay& ov) {
     ImGui::GetIO().ConfigFlags |= kNav;
 }
 
-void hud_edit_draw(gfx::Overlay& ov, bool zh) {
+void hud_edit_draw(gfx::Overlay& ov, bool zh, const MenuGlyphs& pad) {
+    E.pad_help = hud_edit_pad_help(pad, zh);
     E.zh = zh;
     hud::edit_frame();
     keep_selection();

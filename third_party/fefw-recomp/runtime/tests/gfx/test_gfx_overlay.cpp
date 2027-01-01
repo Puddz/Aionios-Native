@@ -290,6 +290,21 @@ NXTEST(the_press_that_closes_the_keyboard_does_nothing_in_the_menu) {
     poll(0);
 }
 
+NXTEST(hud_editor_names_the_buttons_of_the_pad_in_use) {
+    using namespace nxrt::play;
+    PadSettings pad;
+    const auto help = [&](PromptStyle s, int kind) { return hud_edit_pad_help(external_menu_glyphs(s, pad, kind), false); };
+    const auto has = [](const std::string& s, const char* t) { return s.find(t) != std::string::npos; };
+    CHECK(has(help(PromptStyle::Auto, 3), "ZL and ZR size, - and + opacity, L and R pick, A hide, X reset, Y filter, B done."));
+    CHECK(has(help(PromptStyle::Auto, 1), "LT and RT size, View and Menu opacity, LB and RB pick, B hide, Y reset, X filter, A done."));
+    CHECK(has(help(PromptStyle::Auto, 2), "L2 and R2 size, Create and Options opacity, L1 and R1 pick, Circle hide, Triangle reset, Square filter, Cross done."));
+    pad.confirm_a = true;
+    CHECK(has(help(PromptStyle::Auto, 1), "A hide, Y reset, X filter, B done."));
+    pad.confirm_a = false;
+    pad.label_abxy = true;
+    CHECK(has(help(PromptStyle::Auto, 1), "A hide, X reset, Y filter, B done."));
+}
+
 NXTEST(hud_editor_with_mouse_keyboard_and_pad) {
     namespace hud = nxrt::hud;
     namespace hid = nxrt::hid;

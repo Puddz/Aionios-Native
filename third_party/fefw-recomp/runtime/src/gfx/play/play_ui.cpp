@@ -2904,6 +2904,13 @@ bool use_menu(Page& p, const char* which) {
     return false;
 }
 
+// The names and pictures on the controller in use, for the buttons the menu listens to.
+MenuGlyphs glyphs_now(PromptStyle style, const PadSettings& pad) {
+    const LivePadConfig live = live_pad_config();
+    return live.external_pad ? external_menu_glyphs(style, pad, live.last_pad_kind)
+                             : menu_glyphs(prompts_effective_style(), pad, live.last_pad_kind != static_cast<int>(input::PadKind::Switch));
+}
+
 #include "play_ui_pages.inl"
 
 }  // namespace
@@ -3035,7 +3042,8 @@ void draw_settings_menu(UiHost& host, gfx::Overlay& ov) {
     static bool edited = false;
     if (hud_edit_active()) {
         edited = true;
-        hud_edit_draw(ov, g_zh);
+        const Settings now = host.settings();
+        hud_edit_draw(ov, g_zh, glyphs_now(now.prompts.style, now.pad));
         return;
     }
     static bool was_window = false;
