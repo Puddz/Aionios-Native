@@ -831,6 +831,18 @@ bool barrier_keeps_pass() {
     return on;
 }
 
+// [nvn] fewer_pass_breaks = auto (integrated Radeon graphics with Mesa's RADV, where it was measured) | true (any card) | false: a visibility query
+// round one draw begins and ends inside the open render pass, and a barrier of the game's that has nothing to order does not end the pass
+// (barrier_orders_nothing). Both keep the same commands in the same order. Queries inside the pass and keeping it open over a barrier are
+// ideas from oakosb's port (README "Credits"); the barrier here is left out only when it is not needed.
+bool fewer_pass_breaks() {
+    static const bool on = [] {
+        const std::string want = nxrt::config_get_str("nvn", "fewer_pass_breaks", "auto");
+        return want == "auto" ? device().features().in_pass_barriers : nxrt::config_get_bool("nvn", "fewer_pass_breaks", false);
+    }();
+    return on;
+}
+
 // ---- [nvn] replay_stats = N (debug, default 0 = off): the replay's cost per draw (notes/rt.md) ---------------------------------
 // The phases of begin_draw, the draw call itself, out_before_op, dispatches and the whole replay are timed with the TSC; every N presents
 // one log line (nvn.rstats) gives the averages per frame and per draw, with the counts behind them. Render thread only.
@@ -7596,6 +7608,17 @@ struct PendingReport {
     bool needed = false;
 };
 std::vector<PendingReport> g_pending_reports;
+
+// [nvn] fewer_pass_breaks: true when a barrier of the game's has nothing to order that the replay does not order by itself. So far this pass has
+// written its plain attachments alone, and a draw that samples one of them ends the pass and waits for it (ensure_pass, g_pending). Writes from
+// before the pass have had their barrier: copies, fills and dispatches bring their own, and the ones that wait for it are named here.
+bool barrier_orders_nothing() {
+    if (!P.open || g_pass_unsafe || g_xfb_active || P.color_general || P.depth_general || P.color_feedback || g_pending_write_mem || !g_pending_reports.empty())
+        return false;
+    for (const PendingWrite& w : g_pending)
+        if (w.layout == VK_IMAGE_LAYOUT_GENERAL || w.layout == VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT) return false;
+    return true;
+}
 struct Stamp { uint64_t address, timestamp; };
 std::vector<Stamp> g_stamps;   // timestamp reports of the submission being recorded (flush_stamps)
 uint64_t g_pending_rep_lo = UINT64_MAX;
@@ -9129,8 +9152,8 @@ void run_list(const CmdList& list, int depth, const CounterCaller* caller,
                 const auto& p = r.payload<P_Counter>();
                 if (p.type == NVN_COUNTER_TYPE_SAMPLES_PASSED && occ_ready()) {
                     g_occ_wait = -1;
-                    if (light_images() && mirror_capture_on() && !g_docc_on) {
-                        // [nvn] light_list_pass: one draw and its report follow, so the query can begin and end around that draw inside the pass
+                    if ((light_images() || fewer_pass_breaks()) && mirror_capture_on() && !g_docc_on) {
+                        // [nvn] light_list_pass, fewer_pass_breaks: one draw and its report follow, so the query can begin and end around that draw inside the pass
                         // (queries inside the pass: after oakosb's port, README "Credits"). Its slot has to be reset already.
                         CounterScan scan{p.type, false, false};
                         scan.remaining(r, depth, caller, lists, next_list);
@@ -9268,6 +9291,7 @@ void run_list(const CmdList& list, int depth, const CounterCaller* caller,
                 // [nvn] light_list_pass: between two lights. begin_draw orders what the next one reads, and nothing else in this pass writes.
                 if (light_pass_open() && !(pb.bits & ~(NVN_BARRIER_ORDER_PRIMITIVES_BIT | NVN_BARRIER_ORDER_FRAGMENTS_BIT |
                                                        NVN_BARRIER_ORDER_FRAGMENTS_TILED_BIT | NVN_BARRIER_INVALIDATE_TEXTURE_BIT))) break;
+                if (fewer_pass_breaks() && barrier_orders_nothing()) break;
                 flush_pending_reports();
                 if (P.open) {
                     if (barrier_keeps_pass()) {
