@@ -133,6 +133,7 @@ struct DeviceFeatures {
     bool fragment_shader_interlock = false, depth_clip_control = false, depth_clip_enable = false, custom_border_color = false;
     bool depth_bias_control_force_unorm = false;   // VK_EXT_depth_bias_control (depthBiasControl + leastRepresentableValueForceUnormRepresentation)
     bool early_and_late_fragment_tests_amd = false;
+    bool conditional_rendering = false;   // VK_EXT_conditional_rendering, used for light-list mask updates
     bool attachment_feedback_loop_layout = false;
     bool image_2d_view_of_3d = false;
     bool dynamic_rendering_local_read = false;

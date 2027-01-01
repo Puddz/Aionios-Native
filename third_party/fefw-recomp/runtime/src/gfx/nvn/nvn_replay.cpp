@@ -21,6 +21,7 @@
 #include <map>
 #include <set>
 #include <tuple>
+#include <utility>
 #include <memory>
 #include <unordered_map>
 #include <unordered_set>
@@ -5248,6 +5249,10 @@ struct EarlyzMaskPipe {
     VkPipeline pipe = VK_NULL_HANDLE;
     VkShaderModule module = VK_NULL_HANDLE;
     bool tried = false, ok = false;
+    gfx::Buffer predicate;
+    uint64_t conditional = 0;
+    VkImage list = VK_NULL_HANDLE, mask = VK_NULL_HANDLE;
+    bool fresh_query = false;
 };
 EarlyzMaskPipe g_ezm;
 
@@ -5288,8 +5293,13 @@ bool earlyz_mask_init() {
     ci.stage.pName = "main";
     ci.layout = g_ezm.layout;
     if (create_compute_pipeline_tracked(d, pipeline_cache_handle(), &ci, &g_ezm.pipe) != VK_SUCCESS) return fail("compute pipeline");
+    // An allocation failure leaves the ordinary unconditional dispatch in place.
+    if (device().features().conditional_rendering && device().features().occlusion_query_precise &&
+        vkCmdBeginConditionalRenderingEXT && vkCmdEndConditionalRenderingEXT)
+        device().create_buffer(sizeof(uint32_t), VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_CONDITIONAL_RENDERING_BIT_EXT,
+                               gfx::MemoryUse::GpuOnly, &g_ezm.predicate, "light list coverage");
     g_ezm.ok = true;
-    NXLOG_I(kTag, "earlyz_mask: the registration mask is rebuilt from the list after every list draw (the black rectangle's cause)");
+    NXLOG_I(kTag, "earlyz_mask: the registration mask is rebuilt from the light list%s", g_ezm.predicate ? " (GPU coverage check available)" : "");
     return true;
 }
 
@@ -5336,9 +5346,53 @@ void earlyz_mask_plan(const ProgLayout& pl) {
                 img->fmt ? img->fmt->name : "?");
 }
 
-// After the draw: mask = OR over the list's four slots of (flag == 0xff) ? 1 << (index & 31) : 0.
-void earlyz_mask_rebuild() {
-    if (!g_earlyz_mask_ready) return;
+// An empty occlusion query means neither colour attachment changed. That also proves the mask is
+// current if it matched the list before this draw and the shader only *reads* storage images.
+// In particular we must never infer this for the older shaders that update the mask with atomics:
+// those writes can happen even when depth or stencil rejects the fragment.
+bool mask_coverage_query(const RecordReader& draw, VkExtent3D size) {
+    if (!g_ezm.fresh_query || g_occ_active < 0 || !g_occ_pool || g_docc_on || S.stage[kGeometry] ||
+        S.stage[kTessCtl] || S.stage[kTessEval] || g_earlyz_on || !g_pl)
+        return false;
+    for (const auto& d : g_pl->bindings)
+        if (d.type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE && d.shader->refl.bindings[d.index].written) return false;
+    return reports_draw_samples(draw, size.width, size.height);
+}
+
+void begin_mask_condition() {
+    const uint32_t query = static_cast<uint32_t>(g_occ_active);
+    vkCmdEndQuery(F->cb, g_occ_pool, query);
+    g_occ_last = g_occ_active;   // ReportCounter still copies it to the game's own destination
+    g_occ_active = -1;
+
+    VkMemoryBarrier2 mb{VK_STRUCTURE_TYPE_MEMORY_BARRIER_2};
+    VkDependencyInfo dep{VK_STRUCTURE_TYPE_DEPENDENCY_INFO};
+    dep.memoryBarrierCount = 1;
+    dep.pMemoryBarriers = &mb;
+    // The same four bytes serve every check. Finish the last predicate read before overwriting them.
+    mb.srcStageMask = VK_PIPELINE_STAGE_2_CONDITIONAL_RENDERING_BIT_EXT;
+    mb.dstStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+    vkCmdPipelineBarrier2(F->cb, &dep);
+    vkCmdCopyQueryPoolResults(F->cb, g_occ_pool, query, 1, g_ezm.predicate.buffer, 0, sizeof(uint32_t), VK_QUERY_RESULT_WAIT_BIT);
+    mb.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+    mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    mb.dstStageMask = VK_PIPELINE_STAGE_2_CONDITIONAL_RENDERING_BIT_EXT;
+    mb.dstAccessMask = VK_ACCESS_2_CONDITIONAL_RENDERING_READ_BIT_EXT;
+    vkCmdPipelineBarrier2(F->cb, &dep);
+    VkConditionalRenderingBeginInfoEXT ci{VK_STRUCTURE_TYPE_CONDITIONAL_RENDERING_BEGIN_INFO_EXT};
+    ci.buffer = g_ezm.predicate.buffer;
+    vkCmdBeginConditionalRenderingEXT(F->cb, &ci);
+    ++g_ezm.conditional;
+}
+
+// After the draw: mask = OR over the list's four slots of (flag != 0) ? 1 << (index & 31) : 0.
+void earlyz_mask_rebuild(const RecordReader& draw, VkImage last) {
+    if (!g_earlyz_mask_ready) {
+        // Between lights there can be a stencil-only draw with both colour writes disabled.
+        if (last && g_pl && !g_pl->has_storage_writes && !(S.chmask.mask[0] | S.chmask.mask[1]))
+            g_ezm.list = last;
+        return;
+    }
     g_earlyz_mask_ready = false;
     Texture* list = S.color_tex[0] ? S.color_tex[0].get() : nullptr;
     Texture* mask = g_earlyz_mask_tex.get();
@@ -5350,6 +5404,9 @@ void earlyz_mask_rebuild() {
     q.format = VK_FORMAT_R32_UINT;
     const VkImageView mv = tex_sampled_view(mask, q);
     if (!lv || !mv) return;
+    const bool pair = g_ezm.predicate && P.ncolor == 2 && P.samples == 1 && P.layer_count == 1 &&
+                      P.color_fmt[1] == VK_FORMAT_R32_UINT && S.color_tex[1].get() == mask &&
+                      !P.color[0].level && !P.color[0].layer && !P.color[1].level && !P.color[1].layer;
     end_pass();                                     // the list is a colour attachment of the open pass
     tex_transition(list, *F, VK_IMAGE_LAYOUT_GENERAL);
     tex_transition(mask, *F, VK_IMAGE_LAYOUT_GENERAL);
@@ -5377,7 +5434,14 @@ void earlyz_mask_rebuild() {
     vkCmdBindDescriptorSets(F->cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_ezm.layout, 0, 1, &ds, 0, nullptr);
     const uint32_t ext[2] = {e.width, e.height};
     vkCmdPushConstants(F->cb, g_ezm.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof ext, ext);
+    const bool check = pair && last && last == tex_image(list) && g_ezm.mask == tex_image(mask) && mask_coverage_query(draw, e);
+    if (check) begin_mask_condition();
     vkCmdDispatch(F->cb, (e.width + 7) / 8, (e.height + 7) / 8, 1);
+    if (check) vkCmdEndConditionalRenderingEXT(F->cb);
+    if (pair) {
+        g_ezm.list = tex_image(list);
+        g_ezm.mask = tex_image(mask);
+    }
     tex_mark_gpu_written(mask);
     // Narrow barrier: only make the compute shader's writes to `mask` visible to the next fragment draw's storage image reads/writes
     // (instead of an ALL_COMMANDS -> ALL_COMMANDS global GPU stall).
@@ -5396,7 +5460,8 @@ void earlyz_mask_rebuild() {
     static uint64_t logged = 0;
     if (g_earlyz_mask_draws - logged >= 2000) {
         logged = g_earlyz_mask_draws;
-        NXLOG_I(kTag, "earlyz_mask: %llu list draws had their registration mask rebuilt (%.1f per presented frame)", static_cast<unsigned long long>(g_earlyz_mask_draws),
+        NXLOG_I(kTag, "earlyz_mask: %llu list draws, %llu conditional mask updates (%.1f draws per presented frame)",
+                static_cast<unsigned long long>(g_earlyz_mask_draws), static_cast<unsigned long long>(g_ezm.conditional),
                 static_cast<double>(g_earlyz_mask_draws) / std::max<double>(1.0, static_cast<double>(counters().presents.load())));
     }
 }
@@ -6722,7 +6787,9 @@ void snapshot_instances(uint32_t first_instance, uint32_t instances) {
     }
 }
 
-void do_draw_arrays(const P_DrawArrays& p) {
+void do_draw_arrays(const P_DrawArrays& p, const RecordReader& draw) {
+    // A skipped draw, split draw or failed rebuild leaves the next mask update unconditional.
+    const VkImage last_list = std::exchange(g_ezm.list, VK_NULL_HANDLE);
     g_cur_draw = {p.mode, p.first, p.count, false};
     count_primitives(p.mode, p.count, p.instance_count);
     VkPrimitiveTopology topo;
@@ -6741,7 +6808,7 @@ void do_draw_arrays(const P_DrawArrays& p) {
             DrawOccScope docc_scope;   // [nvn] draw_occ: samples this draw passes (reported after the frame)
             geo();
         }
-        earlyz_mask_rebuild();   // [nvn] earlyz_mask: the registration mask, derived from what the list just got
+        earlyz_mask_rebuild(draw, last_list);   // [nvn] earlyz_mask: the registration mask, derived from what the list just got
     } else {
         // QUADS / QUAD_STRIP / POLYGON / LINE_LOOP: generate an index buffer
         std::vector<uint32_t> in(p.count);
@@ -6758,7 +6825,7 @@ void do_draw_arrays(const P_DrawArrays& p) {
             DrawOccScope docc_scope;   // [nvn] draw_occ: samples this draw passes (reported after the frame)
             geo();
         }
-        earlyz_mask_rebuild();   // [nvn] earlyz_mask: the registration mask, derived from what the list just got
+        earlyz_mask_rebuild(draw, last_list);   // [nvn] earlyz_mask: the registration mask, derived from what the list just got
     }
     rs_mark(kRsCall);
     ++g_sub_draws;
@@ -6880,7 +6947,8 @@ static int trace_attr_components(const uint8_t* p, int fmt, double out[4], const
     }
 }
 
-void do_draw_elements(const P_DrawElements& p) {
+void do_draw_elements(const P_DrawElements& p, const RecordReader& draw) {
+    const VkImage last_list = std::exchange(g_ezm.list, VK_NULL_HANDLE);
     g_cur_draw = {p.mode, static_cast<uint32_t>(std::max<int32_t>(0, p.base_vertex)), p.count, true, p.index_address, static_cast<uint32_t>(p.type), p.base_vertex};
     count_primitives(p.mode, p.count, p.instance_count);
     VkPrimitiveTopology topo;
@@ -6986,7 +7054,7 @@ void do_draw_elements(const P_DrawElements& p) {
             DrawOccScope docc_scope;   // [nvn] draw_occ: samples this draw passes (reported after the frame)
             geo();
         }
-        earlyz_mask_rebuild();   // [nvn] earlyz_mask: the registration mask, derived from what the list just got
+        earlyz_mask_rebuild(draw, last_list);   // [nvn] earlyz_mask: the registration mask, derived from what the list just got
     } else {
         BufRef br = resolve_read(p.index_address, static_cast<uint64_t>(p.count) * isz, kReadIndex);
         bind_index_buffer_cached(br.buffer, br.offset, vk_index_type(static_cast<int>(p.type)));
@@ -6997,7 +7065,7 @@ void do_draw_elements(const P_DrawElements& p) {
             DrawOccScope docc_scope;   // [nvn] draw_occ: samples this draw passes (reported after the frame)
             geo();
         }
-        earlyz_mask_rebuild();   // [nvn] earlyz_mask: the registration mask, derived from what the list just got
+        earlyz_mask_rebuild(draw, last_list);   // [nvn] earlyz_mask: the registration mask, derived from what the list just got
     }
     rs_mark(kRsCall);
     ++g_sub_draws;
@@ -8351,6 +8419,12 @@ void run_list(const CmdList& list, int depth, const CounterCaller* caller,
     const bool check_same = sb_on || rs_on();
     for (RecordReader r(list); r.next();) {
         const Op op = r.op();
+        // Only state, barriers and the game's counters can separate consecutive light draws.
+        if (g_ezm.list && (op == Op::SetRenderTargets ||
+            (op > Op::DrawElements && op != Op::Barrier && op != Op::ReportCounter && op != Op::ResetCounter))) {
+            g_ezm.list = VK_NULL_HANDLE;
+            g_ezm.fresh_query = false;
+        }
         if (op >= Op::DrawArrays) {
             if (!g_pending_reports.empty()) pending_reports_before_op(r);
             if (out_any()) {
@@ -8750,8 +8824,8 @@ void run_list(const CmdList& list, int depth, const CounterCaller* caller,
                 S.depth_has_view = p.depth.has_view != 0;
                 break;
             }
-            case Op::DrawArrays: do_draw_arrays(r.payload<P_DrawArrays>()); break;
-            case Op::DrawElements: do_draw_elements(r.payload<P_DrawElements>()); break;
+            case Op::DrawArrays: do_draw_arrays(r.payload<P_DrawArrays>(), r); g_ezm.fresh_query = false; break;
+            case Op::DrawElements: do_draw_elements(r.payload<P_DrawElements>(), r); g_ezm.fresh_query = false; break;
             case Op::DrawIndirect: do_draw_indirect(r.payload<P_DrawIndirect>()); break;
             case Op::DrawXfb: do_draw_xfb(r.payload<P_DrawXfb>()); break;
             case Op::PushDebugGroup: {
@@ -8956,6 +9030,7 @@ void run_list(const CmdList& list, int depth, const CounterCaller* caller,
                     }
                     vkCmdBeginQuery(F->cb, g_occ_pool, slot, device().features().occlusion_query_precise ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
                     g_occ_active = static_cast<int32_t>(slot);
+                    g_ezm.fresh_query = true;
                     g_occ_last = -1;
                 } else if (p.type == NVN_COUNTER_TYPE_PRIMITIVES_GENERATED || p.type == NVN_COUNTER_TYPE_TRANSFORM_FEEDBACK_PRIMITIVES_WRITTEN) {
                     const bool gen = p.type == NVN_COUNTER_TYPE_PRIMITIVES_GENERATED;
@@ -9201,6 +9276,8 @@ void note_frame_for_pacing() {
 }
 
 void replay_begin_submit(Frame& f) {
+    g_ezm.list = VK_NULL_HANDLE;
+    g_ezm.fresh_query = false;
     gpl_note_presents(counters().presents.load(std::memory_order_relaxed));   // [nvn] gpl_async defers draws only while frames are flowing
     note_frame_for_pacing();
     g_tpool_kept.trim();
@@ -9597,6 +9674,14 @@ void replay_abort_submit() {
 }
 
 void replay_shutdown() {
+    if (g_ezm.predicate) device().destroy_buffer(g_ezm.predicate);
+    if (g_ezm.pipe) vkDestroyPipeline(vkdev(), g_ezm.pipe, nullptr);
+    if (g_ezm.module) vkDestroyShaderModule(vkdev(), g_ezm.module, nullptr);
+    if (g_ezm.layout) vkDestroyPipelineLayout(vkdev(), g_ezm.layout, nullptr);
+    if (g_ezm.set_layout) vkDestroyDescriptorSetLayout(vkdev(), g_ezm.set_layout, nullptr);
+    g_ezm = {};
+    g_earlyz_mask_tex = {};
+    g_earlyz_mask_ready = false;
     g_tpool_snap.clear();
     g_spool_snap.clear();
     g_tpool_kept.clear();

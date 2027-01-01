@@ -967,6 +967,8 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     VkPhysicalDeviceShaderEarlyAndLateFragmentTestsFeaturesAMD aeal = {
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_EARLY_AND_LATE_FRAGMENT_TESTS_FEATURES_AMD};
     const bool x_eal = add_ext(VK_AMD_SHADER_EARLY_AND_LATE_FRAGMENT_TESTS_EXTENSION_NAME, &aeal);
+    VkPhysicalDeviceConditionalRenderingFeaturesEXT cond = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CONDITIONAL_RENDERING_FEATURES_EXT};
+    const bool x_cond = integrated_radv() && add_ext(VK_EXT_CONDITIONAL_RENDERING_EXTENSION_NAME, &cond);
     VkPhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT afbl = {
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_FEATURES_EXT};
     const bool x_fbl = add_ext(VK_EXT_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_EXTENSION_NAME, &afbl);
@@ -1077,6 +1079,7 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     features_.descriptor_indexing = a12.descriptorIndexing && a12.shaderSampledImageArrayNonUniformIndexing;
     features_.host_query_reset = a12.hostQueryReset;
     features_.fragment_shader_interlock = x_fsi && afsi.fragmentShaderPixelInterlock;
+    features_.conditional_rendering = x_cond && cond.conditionalRendering;
     features_.early_and_late_fragment_tests_amd = x_eal && aeal.shaderEarlyAndLateFragmentTests;
     features_.attachment_feedback_loop_layout = x_fbl && afbl.attachmentFeedbackLoopLayout;
     features_.depth_clip_control = x_dcc && adcc.depthClipControl;

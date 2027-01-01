@@ -21,6 +21,7 @@ This directory is a **modified fork** of `Goldoire/fefw-recomp` (the original Gi
 
 | `file` | date | change |
 |---|---|---|
+| `runtime/include/nxrt/gfx.h`, `runtime/src/gfx/vk_device.cpp`, `runtime/src/gfx/vk_cmd_thread.cpp`, `runtime/src/gfx/nvn/nvn_cmd.h`, `runtime/src/gfx/nvn/nvn_replay.cpp`, `runtime/tests/gfx/test_nvn_cmd_work.cpp` | 2027-01-01 | On integrated RADV use the light draw's own sample count to skip a redundant mask rebuild on the GPU. Test command order and count limits. |
 | `runtime/tests/gfx/nvn_app.h` | 2027-01-01 | Use private allocations for the Linux graphics tests so the driver's dma-buf path can import the test pools. |
 | `runtime/scripts/gen_taau_shaders.py`, `runtime/src/gfx/extras/taau.h`, `runtime/src/gfx/extras/taau.cpp`, `runtime/src/gfx/extras/taau_shaders.inc`, `runtime/src/gfx/nvn/api_dlss_replay.cpp`, `runtime/tests/gfx/test_nvn_dlss.cpp` | 2027-01-01 | On integrated RADV write full RGBA8 output in the temporal pass, preserving half-float rounding. Compare against a separate blit over several jittered frames. |
 | `runtime/src/mem/write_watch.cpp`, `runtime/tests/test_svc_memory.cpp` | 2027-01-01 | Keep unmapped dma-buf pages inaccessible when polling for GPU copies. Cover holes at the start and in the middle of a dirty run. |

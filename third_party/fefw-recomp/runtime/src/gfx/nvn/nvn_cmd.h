@@ -273,6 +273,21 @@ private:
     const uint8_t* cur_ = nullptr;
 };
 
+// Can replay finish an active samples query here and use its low 32 bits as a predicate?
+// The caller checks for a fresh precise query, one sample and no geometry amplification.
+// Allow the game's intervening barrier, but never consume it or split a multi-draw query.
+inline bool reports_draw_samples(RecordReader r, uint32_t width, uint32_t height) {
+    if (!width || !height || (r.op() != Op::DrawArrays && r.op() != Op::DrawElements)) return false;
+    const bool indexed = r.op() == Op::DrawElements;
+    const uint32_t vertices = indexed ? r.payload<P_DrawElements>().count : r.payload<P_DrawArrays>().count;
+    const uint32_t instances = indexed ? r.payload<P_DrawElements>().instance_count : r.payload<P_DrawArrays>().instance_count;
+    // One screen of samples per input vertex is a conservative upper bound. Avoid overflow in the bound itself.
+    if (uint64_t(vertices) * (instances ? instances : 1u) > UINT32_MAX / width / height) return false;
+    if (!r.next()) return false;
+    if (r.op() == Op::Barrier && !r.next()) return false;
+    return r.op() == Op::ReportCounter && r.payload<P_Counter>().type == NVN_COUNTER_TYPE_SAMPLES_PASSED;
+}
+
 // ---- command buffers and handles ------------------------------------------------------------------------------------
 struct CommandBuffer : Obj {
     static constexpr Kind kKind = Kind::CommandBuffer;
