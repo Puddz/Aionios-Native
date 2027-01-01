@@ -119,6 +119,12 @@ The player's own `.nup` stays local; no game data enters the repository, the App
   the still-unmoved source suffix is unmapped, never the holes freed by already-moved runs. Background texture
   preparation and storage hashing now use the Linux fault guard (`nxrt_fault_catch`) like the Windows SEH path, so a
   texture page the game unmaps or decommits while a background job reads it skips that job instead of crashing.
+- On **integrated Radeon with RADV**, Faster GPU memory can keep a separate copy of the buffers used by a
+  frame. That lets the CPU prepare the next frame while the GPU is still working on this one. Automatic capture
+  requires dma-buf write tracking and at least 8 GiB free in the Vulkan device-local budget at startup. Copies
+  grow on demand up to a quarter of the heap or 3 GiB, whichever is smaller. They use shared system RAM.
+  Turn off Faster GPU memory and restart to save that space. An explicit `[nvn] pool_mirror_mb` still takes
+  precedence over the automatic budget.
 - VAMM pool mirrors on Linux use **page-protection write tracking on dma-buf-backed pages**. The guest CPU mapping is
   now separate from the GPU's BO, so making written pages read-only with `mprotect` is safe and the GPU is unaffected;
   `write_watch.cpp` tracks CPU writes through the existing SIGSEGV handler, keeps a sparse written-word bitmap, and

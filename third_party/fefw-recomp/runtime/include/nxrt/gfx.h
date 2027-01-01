@@ -194,6 +194,7 @@ public:
     VkSurfaceKHR surface() const { return surface_; }              // null when headless
     bool headless() const { return surface_ == VK_NULL_HANDLE; }
     const VkPhysicalDeviceProperties& properties() const { return props_; }
+    bool integrated_radv() const { return integrated_radv_; }   // Linux, integrated Radeon with Mesa's RADV driver
     const DeviceFeatures& features() const { return features_; }
     const DeviceLimitsExt& limits_ext() const { return limits_; }
     const std::vector<GpuInfo>& gpus() const { return gpus_; }
@@ -273,6 +274,7 @@ private:
     std::vector<GpuInfo> gpus_;
     size_t gpu_index_ = 0;
     bool gpu_override_matched_ = true;
+    bool integrated_radv_ = false;
     bool validation_ = false;
     bool debug_utils_ = false;
     bool owns_platform_surface_ = false;

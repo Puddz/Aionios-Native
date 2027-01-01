@@ -867,7 +867,11 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     // Also on the console, which gets warnings and errors only: a player's report often is a copy of that.
     std::fprintf(stderr, "graphics card: %s (%.1f GiB), driver %s %s\n", gpus_[pick].name.c_str(),
                  static_cast<double>(gpus_[pick].vram_bytes) / (1024.0 * 1024.0 * 1024.0), drv.driverName, drv.driverInfo);
-    vkGetPhysicalDeviceProperties(physical_, &props_);
+    props_ = drv2.properties;
+#ifdef __linux__
+    integrated_radv_ = props_.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU &&
+                       props_.vendorID == 0x1002 && drv.driverID == VK_DRIVER_ID_MESA_RADV;
+#endif
     note_render_gpu_info(static_cast<int>(pick), gpus_[pick].vendor_id, gpus_[pick].name.c_str(), gpus_[pick].driver_version);
 
     extras::streamline_check_framegen(physical_);   // before device/swapchain hooks can allocate FG resources

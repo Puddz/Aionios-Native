@@ -21,6 +21,7 @@ This directory is a **modified fork** of `Goldoire/fefw-recomp` (the original Gi
 
 | `file` | date | change |
 |---|---|---|
+| `runtime/include/nxrt/gfx.h`, `runtime/src/gfx/vk_device.cpp`, `runtime/src/gfx/nvn/nvn_gpu_pool.cpp`, `runtime/src/gfx/nvn/nvn_mirror_cap.h`, `runtime/tests/gfx/test_nvn_mirror_cap.cpp`, `runtime/docs/CONFIG.md` | 2027-01-01 | Allow a bounded pool copy for frame capture on integrated Radeon with RADV, dma-buf write tracking and at least 8 GiB free in the Vulkan budget. |
 | `runtime/src/gfx/nvn/nvn_gpu_pool.cpp` | 2027-01-01 | Include `<windows.h>` (on Linux the port's own header of that name): the helper threads of `[nvn] small_cpu_assist` did not compile there. |
 | `runtime/src/gfx/nvn/nvn_copy_crew.h` (new), `runtime/tests/gfx/test_copy_crew.cpp` (new), `runtime/src/gfx/nvn/nvn_gpu_pool.cpp`, `runtime/src/mem/write_watch.cpp`, `runtime/src/gfx/play/{play.cpp,play_types.h,play_ui.cpp,play_ui_pages.inl,play_ui_text.inl}`, `runtime/docs/CONFIG.md` | 2027-01-01 | `[nvn] small_cpu_assist`, experimental and off by default: share the submit capture's large copies out to helper threads, and on Linux make the rest of a 64 KiB block writable once a thread has faulted on four pages in a row. Both ideas are [Cobesz's](https://github.com/Cobesz) (#92); the code was written for this runtime. |
 | `runtime/src/gfx/play/{play_ui.cpp,play_ui_pages.inl}`, `runtime/docs/CONFIG.md` | 2027-01-01 | Movement speed in the F1 menu's cheats (#43). |
