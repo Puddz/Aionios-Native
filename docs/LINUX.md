@@ -340,7 +340,7 @@ unavailable on that platform, the same way it already does on unsupported hardwa
 | HW telemetry overlay | DXGI/PDH/NVML queries | sysfs/DRM (`amdgpu`) and `libnvidia-ml.so`; same F1 display |
 | F1 menu, HUD editor, F8 bug report | ImGui overlay, PNG capture, log bundle | Same UI; screenshot via SDL3/portal; bundle uses Linux paths |
 | Crash diagnostics | SEH/dbghelp stack walk with `xc3_rt.map` | Signal handler (`SIGSEGV`/`SIGBUS`/`SIGILL`) + backtrace/`libunwind` + map file |
-| PGO / LTO | Windows `xc3_rt.profdata`, ThinLTO | ThinLTO with LLD; Linux PGO profile collected later if worth it |
+| PGO / LTO | Windows `xc3_rt.profdata`, ThinLTO | ThinLTO with LLD and a profile of its own, `xc3_rt.linux.profdata` (Clang 23 or newer; the release build with Clang 18 uses neither) |
 
 ## 5. Platform layer design
 
@@ -458,7 +458,7 @@ usr/share/applications/aionios.desktop, usr/share/icons/...
 | NVIDIA DLSS/SL-ngx availability on Linux and DLSS Frame Generation validation | DLSS/DLAA/DLSS-G need the player-built NGX provider and an RTX card; DLSS-G needs a second graphics queue and SDR output | Build `sl-ngx` on the player's PC from NVIDIA's SDK, hide DLSS on non-NVIDIA devices, keep FSR frame generation offered (FSR 4 automatically on Radeon RX 9000 with a player-built provider, FSR 3 elsewhere); validate DLSS/DLAA and the sl-ngx presenter on an RTX card |
 | HDR on X11 / Wayland / Gamescope differs | HDR broken on some sessions | SDR fallback; test Plasma Wayland and Gamescope separately |
 | WebKitGTK bundling in AppImage | Launcher fails on minimal hosts | Prove in Phase 0/3; bundle or document the single host dependency |
-| Steam Deck performance and 16 GB RAM | Frame rate below target | Measure after parity; LTO and later Linux PGO |
+| Steam Deck performance and 16 GB RAM | Frame rate below target | Measure after parity; LTO and the Linux profile once the release build has Clang 23 |
 | Case-sensitive filesystem breaks mod lookups | Mods fail on Linux only | Normalize lookup matching in the Python overlay tools; add tests |
 | Single-instance / 25 s release timing differs on Linux | Relaunch fails | Verify maps/files release with the existing shutdown path |
 
