@@ -15,6 +15,33 @@ class QueryBuildTests(unittest.TestCase):
         self.check_unit("c_014d", "xc3_vector.h", [])
         self.check_unit("c_0150", "xc3_occlusion.h", [])
         self.check_unit("c_0158", "xc3_grass_cells.h", [])
+        if sys.platform == "linux":
+            self.check_unit("c_014f", "xc3_buffer_write.h", [])
+
+    def test_buffer_write_hints_are_linux_only_and_all_or_nothing(self):
+        functions = [f"void f_7100fb{suffix}(Ctx *__restrict c) {{\n  store();\n}}".encode()
+                     for suffix in ("6390", "6410", "6480", "6510", "6580", "67a0")]
+        unit = "main/c_014f"
+        body = b"\n".join(functions)
+        self.assertEqual(setup.unit_code("sdk/c_014f", body), body)
+        for other in (body + functions[0], body.replace(functions[-1], b"")):
+            self.assertEqual(setup.unit_code(unit, other), other)
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / "lift.cpp", Path(tmp) / "private.cpp"
+            src.write_bytes(body)
+            actual = setup.unit_source(unit, src, dst)
+            self.assertEqual(src.read_bytes(), body)
+            if sys.platform != "linux":
+                self.assertEqual(actual, src)
+                self.assertEqual(setup.unit_code(unit, body), body)
+                return
+            self.assertEqual(actual, dst)
+            patched = dst.read_bytes()
+            self.assertEqual(patched.count(b"store();"), len(functions))
+            self.assertEqual(patched.count(b"xc3_buffer_write_hint("), 5)
+            self.assertEqual(patched.count(b"xc3_buffer_word_hint("), 1)
+            for f, size in zip(functions, (68, 48, 64, 48, 64)):
+                self.assertIn(f.splitlines()[0] + f"\n  xc3_buffer_write_hint(c->x[0], {size});".encode(), patched)
 
     def test_grass_prefetch_only_in_matching_walk(self):
         entry = b"void f_7101025820(Ctx *__restrict c) {"

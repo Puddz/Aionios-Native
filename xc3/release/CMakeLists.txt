@@ -224,7 +224,7 @@ else()
     # does not, so each exported entry point is named as an undefined root here.
     set(_xc3_exports
         xc3_rt_main xc3_rt_build_stamp xc3_rt_set_modules call_indirect host_import guest_trap guest_unimpl guest_svc guest_mrs guest_msr
-        nx_site_inline nx_site_midhook nx_hook_entry stx_diag nx_catch_call)
+        nx_site_inline nx_site_midhook nx_hook_entry stx_diag nx_catch_call xc3_rt_buffer_write_hint)
     set(_xc3_export_flags "")
     foreach(_sym IN LISTS _xc3_exports)
         list(APPEND _xc3_export_flags "-Wl,--undefined=${_sym}")

@@ -817,6 +817,38 @@ NXTEST(vamm_dmabuf_write_protection_tracks_writes) {
     CHECK_EQ(out.size(), 1u);
     if (!out.empty()) CHECK_EQ(out[0], 0u);
 
+    // A small buffer update can straddle a page boundary. Only the two pages
+    // that receive stores should be released. The old frame stays valid.
+    const uint64_t before_hint = ww::faults();
+    ww::hint_vamm_store(addr + kPg - 4, 8);
+    CHECK(!ww::all_armed(r, 0, 1));
+    CHECK(!ww::all_armed(r, 1, 1));
+    CHECK(ww::all_armed(r, 2, 2));
+    CHECK(ww::all_valid(r, 0, 4));
+    *word_at(addr + kPg - 4) = 0x42;
+    *word_at(addr + kPg) = 0;
+    CHECK_EQ(ww::faults(), before_hint);
+    out.clear();
+    ww::capture_poll(r, out);
+    CHECK((out == std::vector<uint64_t>{0, 1}));
+    CHECK(ww::all_armed(r, 0, 4));
+
+    // A submit between the hint and the store must still see the later write.
+    ww::hint_vamm_store(addr, 4);
+    out.clear();
+    ww::capture_poll(r, out);
+    CHECK((out == std::vector<uint64_t>{0}));
+    *word_at(addr) = 0x1234u;
+    CHECK_EQ(ww::faults(), before_hint + 1);
+    out.clear();
+    ww::capture_poll(r, out);
+    CHECK((out == std::vector<uint64_t>{0}));
+
+    ww::hint_vamm_store(addr, 0);
+    ww::hint_vamm_store(addr, UINT64_MAX);
+    ww::hint_vamm_store(addr, 65537);
+    CHECK(ww::all_armed(r, 0, 4));
+
     // Unmapping marks the old contents dirty. Neither a hole at the start nor one in the middle
     // may be re-armed or returned to the GPU copy, even while the dma-buf retains the reservation.
     *word_at(addr + kPg) = 1;
@@ -830,6 +862,8 @@ NXTEST(vamm_dmabuf_write_protection_tracks_writes) {
     CHECK(!ww::page_valid(r, 2));
     CHECK(ww::all_armed(r, 1, 1));
     CHECK(ww::all_armed(r, 3, 1));
+    ww::hint_vamm_store(addr, 4);
+    ww::hint_vamm_store(addr + 2 * kPg, 4);
     CHECK_EQ(touch(addr, false), 0);
     CHECK_EQ(touch(addr + 2 * kPg, false), 0);
     CHECK_EQ(svc(0x2C, addr, kPg).rc, 0u);

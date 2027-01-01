@@ -4,6 +4,7 @@
   global:
     xc3_rt_main;
     xc3_rt_build_stamp;
+    xc3_rt_buffer_write_hint;
     xc3_rt_set_modules;
     call_indirect;
     host_import;

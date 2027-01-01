@@ -1156,6 +1156,21 @@ void for_regions_exclusive(uint64_t addr, uint64_t size, Fn&& fn) {
 }
 
 #ifndef _WIN32
+void hint_vamm_store(uint64_t addr, uint64_t size) {
+    if (!size || size > kGranuleBytes || addr > UINT64_MAX - size || !capture_owns_vamm()) return;
+    // Small buffer updates often write just a few words at a time. Avoid entering the
+    // signal handler on the first store. Use its normal release path under the same lock,
+    // so a submit can re-arm the page at any time and the real store will still be seen.
+    for_regions(addr, size, [](Region* r, uint64_t first, uint64_t count) {
+        if (!r->vamm || !r->protect) return;
+        for (uint64_t p = first; p < first + count; ++p) {
+            if (!test(r->prot.get(), p) || test(r->guard.get(), p) || test(r->ban.get(), p)) continue;
+            const uint64_t a = r->base + p * kPage;
+            if (all_mapped(a, a + kPage)) release_page(r, p);
+        }
+    });
+}
+
 void prepare_vamm_write(uint64_t addr, uint64_t size) {
     if (size < kPage || addr > UINT64_MAX - size || !capture_owns_vamm()) return;
     const uint64_t lo = (addr + kPage - 1) & ~(kPage - 1);
