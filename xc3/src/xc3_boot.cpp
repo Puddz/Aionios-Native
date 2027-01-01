@@ -2241,6 +2241,19 @@ int main(int argc, char **argv) {
                     }
                     applied = q;
                 }
+                // the sizes in use now: the back end releases the maps of other sizes, which the game keeps
+                auto& sm = nxrt::gfx::tuning().shadow_maps;
+                static float told_mul = 0.0f, told_q = 0.0f;
+                if (mul != told_mul || q != told_q) {
+                    told_mul = mul;
+                    told_q = q;
+                    for (int i = 0; i < 6; ++i)
+                        sm.width[i].store(static_cast<int>(reinterpret_cast<const float*>(g_main_base + 0x14edda0)[i]), std::memory_order_relaxed);
+                    sm.width[6].store(static_cast<int>(1024.0f * (std::max)(mul, 1.0f)), std::memory_order_relaxed);
+                    sm.frames.store(0, std::memory_order_relaxed);
+                    sm.changes.fetch_add(1, std::memory_order_release);
+                }
+                sm.frames.fetch_add(1, std::memory_order_relaxed);
             }
             const uint64_t renderer = *reinterpret_cast<const uint64_t*>(g_main_base + 0x1b408c0);
             if (!renderer) return 0;

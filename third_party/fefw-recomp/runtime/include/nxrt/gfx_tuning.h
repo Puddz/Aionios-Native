@@ -32,6 +32,13 @@ struct Tuning {
     // projection of its own follows that aspect and comes out narrowed (wide displays) or widened (tall ones) about the centre; its draws
     // are widened back by this factor, and are not narrowed again by ui_squeeze, so they line up with the rest of the UI in both modes.
     std::atomic<float> ui_view_aspect{1.0f};
+    // The widths of the square shadow maps the game draws at its current settings (0: none), a count of the changes to them, and the pictures
+    // set up since the last one. Larger maps the game made for other settings and keeps are then released (nvn_gpu_texture.cpp,
+    // [nvn] shrink_old_shadow_maps). A game module that leaves this alone has nothing released.
+    struct ShadowMaps {
+        std::atomic<int> width[8]{};
+        std::atomic<uint32_t> changes{0}, frames{0};
+    } shadow_maps;
     // With ui_squeeze > 1 (the UI centred at 16:9): the pieces of that perspective layer that are turned about the vertical axis move out by
     // the width of the empty side, right or left by their turn, so they keep the distance to the screen's edge they have at 16:9.
     std::atomic<bool> ui_tilted_to_edge{false};

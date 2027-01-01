@@ -84,6 +84,7 @@ struct TexGpu {
     gpu::ViewRequest last_req = {};                     // tex_sampled_view's last request (render thread MRU fast path)
     VkImageView last_req_view = VK_NULL_HANDLE;
     bool last_req_valid = false;
+    uint64_t used_at = 0;                              // large_shadow_map: presents when it was last rendered to or bound for sampling
     int refs = 1;                                      // texture objects over the same storage share one image (render thread)
     struct SparseState* sparse = nullptr;               // a sparse-residency image (a big texture of a virtual pool), else null
     // CPU-streamed textures (tex_ensure_current): uploads for CPU writes that came at most kStreamGap presents apart, in a row
@@ -719,6 +720,21 @@ TexGpu* create_texture_gpu(Texture* t, float want_scale) {
     return g;
 }
 
+// ---- shadow maps of a size no longer used ([nvn] shrink_old_shadow_maps) -------------------------------------------------------
+// XC3 keeps its thirty sun shadow maps (the three the sun uses now and nine stored tiles of the scenery's shadow for each) for every size it
+// was ever asked for and finalizes none. At 8192 x 8192 (shadow quality and distance at their highest) that is 3.9 GB, which stayed taken
+// after the setting was lowered. The game module says which sizes the settings ask for (gfx::tuning().shadow_maps): once those changed and a
+// size is not among them, all maps of it are made small; attach_targets gives one its full size back when it is a render target again.
+// Never maps of a size in use, however long they lie idle (the map screen covers the field, a cave has no sun): the game draws a stored tile
+// once and reads it whenever the camera gets there. Render thread only.
+static std::vector<Ref<Texture>> g_large_shadow_maps;   // those with an image, one per image
+
+static bool large_shadow_map(const Texture& t) {
+    static const bool on = nxrt::config_get_bool("nvn", "shrink_old_shadow_maps", true);
+    return on && t.b.width >= 2048 && t.b.width == t.b.height && t.levels == 1 && t.layers == 1 && t.b.samples <= 1 && t.fmt &&
+           (t.fmt->aspect & kAspectDepth) && !t.is_display && !t.vpool;
+}
+
 // The texture's image, created on first use. Null when the texture has no usable image (the failure is counted and logged once).
 TexGpu* tex_or_null(Texture* t, float want_scale = 1.0f) {
     if (!t || !active()) return nullptr;
@@ -738,6 +754,10 @@ TexGpu* tex_or_null(Texture* t, float want_scale = 1.0f) {
     }
     NXFT_MIN("tex.create", 30000);
     TexGpu* g = create_texture_gpu(t, want_scale);
+    if (!g->failed && large_shadow_map(*t)) {
+        g->used_at = counters().presents.load(std::memory_order_relaxed);
+        g_large_shadow_maps.push_back(Ref<Texture>::share(t));
+    }
     return g->failed ? nullptr : g;
 }
 
@@ -1684,6 +1704,53 @@ bool tex_rescale(Texture* t, Frame& f, float to, const char* why) {
     return true;
 }
 
+void tex_note_sampled(Texture* t) {
+    if (t->gpu) t->gpu->used_at = counters().presents.load(std::memory_order_relaxed);
+}
+
+void tex_shrink_old_shadow_maps(Frame& f) {
+    if (g_large_shadow_maps.empty()) return;
+    constexpr uint64_t kWait = 300, kLate = 10;        // presents: to wait after a change; pictures still on their way when it came
+    constexpr uint32_t kFrames = 60;                   // pictures the game has set its shadows up for since
+    constexpr int kSmall = 256;
+    const auto& sm = gfx::tuning().shadow_maps;
+    const uint64_t now = counters().presents.load(std::memory_order_relaxed);
+    static uint32_t seen = 0;
+    static uint64_t changed_at = 0;
+    static bool done = true;
+    if (const uint32_t c = sm.changes.load(std::memory_order_acquire); c != seen) {
+        seen = c;
+        changed_at = now;
+        done = false;
+    }
+    if (done || now - changed_at < kWait || sm.frames.load(std::memory_order_relaxed) < kFrames) return;
+    done = true;
+    std::map<int, std::pair<uint64_t, uint64_t>> old;   // width: when one of them was last used, bytes given back
+    for (size_t i = 0; i < g_large_shadow_maps.size();) {
+        Texture* t = g_large_shadow_maps[i].get();
+        if (!t->gpu || t->destroyed.load(std::memory_order_relaxed)) {
+            std::swap(g_large_shadow_maps[i], g_large_shadow_maps.back());
+            g_large_shadow_maps.pop_back();
+            continue;
+        }
+        ++i;
+        bool wanted = false;
+        for (const auto& w : sm.width) wanted |= w.load(std::memory_order_relaxed) == t->b.width;
+        if (wanted) continue;
+        uint64_t& used = old[t->b.width].first;
+        used = std::max(used, t->gpu->used_at);
+    }
+    for (const Ref<Texture>& r : g_large_shadow_maps) {
+        const auto it = old.find(r->b.width);
+        TexGpu* g = r->gpu;
+        if (it == old.end() || it->second.first > changed_at + kLate || g->base.width <= static_cast<uint32_t>(kSmall)) continue;
+        g->scale_blocked = false;                       // set when it grew back to its own size; here it may go both ways again
+        if (tex_rescale(r.get(), f, static_cast<float>(kSmall) / static_cast<float>(r->b.width), "its size is no longer used")) it->second.second += r->storage_size;
+    }
+    for (const auto& [width, o] : old)
+        if (o.second) NXLOG_I(kTag, "shadow maps: those of %d x %d are no longer used, %llu MiB given back", width, width, static_cast<unsigned long long>(o.second >> 20));
+}
+
 bool tex_promote_float(Texture* t, Frame& f, const char* why) {
     TexGpu* g = tex_or_null(t);
     if (!g || g->promoted || g->float_tried || g->format != VK_FORMAT_R8G8B8A8_UNORM || g->type != VK_IMAGE_TYPE_2D || g->levels != 1 || g->layers != 1 || g->sparse) return false;
@@ -2123,6 +2190,7 @@ void tex_mark_gpu_written(Texture* t) {
     if (!g) return;
     ++g->h_gpu_writes;
     g->gpu_written = true;
+    g->used_at = counters().presents.load(std::memory_order_relaxed);
     t->cpu_dirty.store(false);                   // the GPU data is the newer one until the CPU writes again
 }
 

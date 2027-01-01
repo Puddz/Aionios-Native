@@ -2938,6 +2938,7 @@ void prepare_textures(const ProgLayout& pl) {
                         r.tex->dbg_file[0] ? " from " : "", r.tex->dbg_file);
         }
         if (!tex_gpu(r.tex)) continue;
+        tex_note_sampled(r.tex);
         const bool depth_owned = shares_image(r.tex, S.depth_tex.get());
         const bool fb_owned = d.nvn_stage != kCompute && is_color_feedback(r.tex);
         if (uint_tex_patch && d.nvn_stage == kFragment && d.index >= 0 && d.index < 64 &&
@@ -9209,6 +9210,7 @@ void replay_begin_submit(Frame& f) {
     F = &f;
     tsr_cache_clear();
     tex_poll_cpu_writes();
+    tex_shrink_old_shadow_maps(f);
     if (extras::LowLatency* ll = extras::lowlat()) ll->submit_begin();     // RENDERSUBMIT_START of the frame (S14)
     if (g_trace_frame == -2) {
         // [nvn] trace_frame = "6050" or "6050,9300": every listed presented frame is traced (the first one is the main one)
