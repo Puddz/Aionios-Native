@@ -447,4 +447,19 @@ bool parse_input(const std::string& name_in, InputId* out) {
     return true;
 }
 
+std::vector<Act> unbind_others(std::vector<Binding>* bindings, std::size_t row) {
+    std::vector<Act> gone;
+    if (row >= bindings->size()) return gone;
+    const Binding own = (*bindings)[row];
+    const auto shown = [](Ctx c) { return c == Ctx::All || c == Ctx::Menu; };
+    for (std::size_t i = bindings->size(); i-- > 0;) {
+        const Binding& o = (*bindings)[i];
+        if (i == row || !(o.in == own.in) || !(o.ctx == own.ctx || (shown(o.ctx) && shown(own.ctx)))) continue;
+        gone.push_back(o.act);
+        bindings->erase(bindings->begin() + static_cast<std::ptrdiff_t>(i));
+        if (i < row) --row;
+    }
+    return gone;
+}
+
 }  // namespace nxrt::play

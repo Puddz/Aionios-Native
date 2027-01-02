@@ -580,3 +580,33 @@ NXTEST(a_bound_speed_up_lasts_as_long_as_it_is_held) {
     e.pad_button(16, false, ms(9300));
     CHECK(!e.act_active(Act::SpeedUp, ms(9310)));
 }
+
+// A binding made on the key bindings page goes to [bindings.all]; a default of [bindings.menu] on the same input would win over it.
+NXTEST(a_new_binding_takes_its_input_from_the_menu_layer_too) {
+    Settings s = settings_from("[bindings.all]\nA = move_left\nF6 = speed_up\n[bindings.menu]\nMouse3 = btn_b\nA = dpad_left\n[bindings.play]\nMouse3 = btn_x\n");
+    std::size_t row = s.bindings.size();
+    for (std::size_t i = 0; i < s.bindings.size(); ++i)
+        if (s.bindings[i].act == Act::SpeedUp) row = i;
+    REQUIRE(row < s.bindings.size());
+    const auto move_to = [&](const char* ini) {
+        for (const nxrt::play::Binding& b : settings_from(ini).bindings)
+            if (b.act == Act::SpeedUp) s.bindings[row].in = b.in;
+    };
+    move_to("[bindings.all]\nMouse3 = speed_up\n");
+    std::vector<Act> gone = unbind_others(&s.bindings, row);
+    REQUIRE(gone.size() == 1);
+    CHECK(gone[0] == Act::BtnB);                    // and not the row of a layer the page does not show
+    {
+        Engine e(s);
+        e.set_context(Ctx::Menu, ms(1000));
+        e.mouse_button(3, true, ms(1100));
+        CHECK(e.act_active(Act::SpeedUp, ms(1110)));
+        CHECK(idle(e.output(ms(1120))));
+    }
+    for (std::size_t i = 0; i < s.bindings.size(); ++i)
+        if (s.bindings[i].act == Act::SpeedUp) row = i;
+    move_to("[bindings.all]\nA = speed_up\n");
+    gone = unbind_others(&s.bindings, row);
+    CHECK_EQ(gone.size(), std::size_t{2});           // the row of its own layer and the menu's
+    CHECK(unbind_others(&s.bindings, 9999).empty());
+}

@@ -1298,6 +1298,10 @@ void keyboard_service() {
         if (!got) break;
         for (size_t i = 0; i < got; ++i) handle_event(buf[i], now);
     }
+    // The menu keeps the releases that come while it is open: what was held when it opened is let go now, as update_hook does.
+    const bool overlay_up = swkbd || (st.overlay && st.overlay->blocks_game());
+    if (overlay_up && !st.overlay_was_visible && st.engine) st.engine->release_all(now);
+    st.overlay_was_visible = overlay_up;
     if (st.window && !platform::relative_mouse()) {
         const bool overlay_blocks = swkbd || (st.overlay && st.overlay->blocks_game());
         platform::set_cursor_visible(!should_autohide_fullscreen_cursor(now, overlay_blocks));

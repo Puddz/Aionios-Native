@@ -368,18 +368,15 @@ void poll_capture(UiHost& host, Page& p) {
                 return;
             }
             const std::size_t row = static_cast<std::size_t>(p.rebind);
-            const Ctx ctx = p.edit.bindings[row].ctx;
+            const Act own = p.edit.bindings[row].act;
             p.edit.bindings[row].in = id;
             mark(p);
             // One input drives one action: whatever else was on this input is unbound rather than left to fight it.
             std::string unbound;
-            for (int i = static_cast<int>(p.edit.bindings.size()) - 1; i >= 0; --i) {
-                if (i == p.rebind) continue;
-                const Binding& o = p.edit.bindings[static_cast<std::size_t>(i)];
-                if (!(o.in == id) || o.ctx != ctx) continue;
+            for (const Act other : unbind_others(&p.edit.bindings, row)) {
+                if (other == own) continue;
                 if (!unbound.empty()) unbound += " / ";
-                unbound += act_label(o.act);
-                p.edit.bindings.erase(p.edit.bindings.begin() + i);
+                unbound += act_label(other);
             }
             if (unbound.empty()) {
                 set_notice(p, std::string(tr("已绑定 ", "Bound ")) + name, false);
@@ -2381,7 +2378,7 @@ void tab_gameplay(const LiveStatus& live, Page& p, float bottom_h) {
         static constexpr const char* kChainZh[] = {"正常", "按住时 2 倍速", "按住时 4 倍速", "始终以最快速度"};
         static constexpr const char* kChainEn[] = {"Normal", "2x (hold)", "4x (hold)", "Always as fast as possible"};
         card_ini_choice(p, "chain_attack_speed", "连锁攻击与英雄宝库动画", "Chain Attack and Vault animations",
-                        "按住“加速按键”（下一项设置）时，连锁攻击的战技和终结技以及英雄宝库中的战技会以 2 倍或 4 倍速播放。选择最快速度时会自动加速，最高为 8 倍速。不会跳过任何内容。菜单和普通攻击保持正常速度。超过 2 倍速需要电脑能达到 60 FPS 以上。实时生效。",
+                        "按住“动画加速按键”（下一项设置）时，连锁攻击的战技和终结技以及英雄宝库中的战技会以 2 倍或 4 倍速播放。选择最快速度时会自动加速，最高为 8 倍速。不会跳过任何内容。菜单和普通攻击保持正常速度。超过 2 倍速需要电脑能达到 60 FPS 以上。实时生效。",
                         "At 2x or 4x, hold the speed-up button (the next setting) to speed up Chain Attack Arts, finishers and Heroes' Vault Arts. The fastest option works automatically, up to 8x. Nothing is cut. Menus and regular attacks stay at normal speed. Speeds above 2x require more than 60 FPS. Applies live.",
                         "xc3", "chain_attack_speed", "off", kChain, kChainZh, kChainEn, 4, false);
         speed_button_card(p);

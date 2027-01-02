@@ -446,6 +446,9 @@ const char* key_alt_sens();
 // parse_settings starts from default_settings() and applies the text on top. If the text has any [bindings.*] section, the default
 // bindings are dropped first (the file is then the whole truth); a file without bindings sections keeps the default bindings.
 bool parse_settings(const std::string& text, Settings* out, std::string* err, std::vector<std::string>* warnings = nullptr);
+// Takes the input of bindings[row] away from every other row that would fight it, and gives back what those rows did. [bindings.menu] wins over
+// [bindings.all] for the same input, and the key bindings page shows both as one list, so a row of one also clears the other's.
+std::vector<Act> unbind_others(std::vector<Binding>* bindings, std::size_t row);
 std::string format_settings(const Settings& s);        // canonical text, parse_settings(format_settings(s)) reproduces s
 bool load_settings(const std::string& path, Settings* out, std::string* err);   // false + defaults in *out when the file is missing (err empty) or invalid (err set)
 bool save_settings(const std::string& path, const Settings& s, std::string* err);   // writes atomically (temp file + rename)
