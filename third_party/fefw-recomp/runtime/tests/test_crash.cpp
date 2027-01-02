@@ -7,15 +7,19 @@
 #include "nxrt/abi.h"
 #include "nxrt/diag.h"
 #include "nxrt/dispatch.h"
+#include "nxrt/log.h"
 #include "nxrt/symbols.h"
 
 #include <windows.h>
+#include <intrin.h>
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
 
@@ -357,4 +361,96 @@ NXTEST(child_stack_overflow_terminates_with_report) {
     CHECK_MSG(has(text, "host call stack"), "host call stack missing");
     remove_temp(report);
     remove_temp(log);
+}
+
+// ---- ends that pass no exception handler (exit code 0xC0000409 without these) ------------------------------------------
+
+__declspec(noinline) void crash_test_thrower() { throw std::runtime_error("no room for the picture"); }
+DWORD WINAPI crash_test_plain_thread(LPVOID) { crash_test_thrower(); return 0; }
+
+static void child_install(int argc, char** argv) {
+    nxrt::CrashOptions o;
+    child_options(argc, argv, o);
+    ensure_symbols();
+    nxrt::crash_install(o);
+    nxrt::logf(nxrt::LogLevel::Info, "test", "started");
+}
+
+NXTEST_CHILD(crash_throw) {     // std::thread: std::terminate, then abort()
+    child_install(argc, argv);
+    std::thread([] { nxrt::log_set_thread_name("worker"); crash_test_thrower(); }).join();
+    return 3;
+}
+NXTEST_CHILD(crash_throw_plain) {   // a thread of the system's: the exception filter
+    child_install(argc, argv);
+    WaitForSingleObject(CreateThread(nullptr, 0, crash_test_plain_thread, nullptr, 0, nullptr), INFINITE);
+    return 3;
+}
+NXTEST_CHILD(crash_abort) {
+    child_install(argc, argv);
+    std::abort();
+}
+NXTEST_CHILD(crash_shared_abort) {  // the C library the upscalers' DLLs use
+    LoadLibraryA("ucrtbase.dll");
+    child_install(argc, argv);
+    reinterpret_cast<void (*)()>(GetProcAddress(GetModuleHandleA("ucrtbase.dll"), "abort"))();
+    return 3;
+}
+NXTEST_CHILD(crash_invalid_argument) {
+    child_install(argc, argv);
+    char small[4];
+    strcpy_s(small, sizeof small, std::string(20, 'x').c_str());
+    return 3;
+}
+NXTEST_CHILD(crash_fastfail) {      // what a driver does: no handler runs, but the log has every line
+    child_install(argc, argv);
+    nxrt::logf(nxrt::LogLevel::Info, "test", "the last line before the end");
+    __fastfail(FAST_FAIL_FATAL_APP_EXIT);
+}
+
+static std::string run_end(const char* mode, DWORD expected, std::string& log_text) {
+    const std::string report = temp_file("nxr");
+    const std::string log = temp_file("nxl");
+    DWORD code = 0;
+    CHECK_MSG(run_child(mode, report, log, code), "child did not finish within 30 s");
+    CHECK_EQ(code, expected);
+    const std::string text = read_file(report);
+    log_text = read_file(log);
+    remove_temp(report);
+    remove_temp(log);
+    return text;
+}
+
+NXTEST(child_uncaught_exception_is_named) {
+    std::string log;
+    for (const char* mode : {"crash_throw", "crash_throw_plain"}) {
+        const std::string text = run_end(mode, kChildExitCode, log);
+        CHECK_MSG(has(text, "C++ exception: std::runtime_error"), std::string(mode) + ": type missing");
+        CHECK_MSG(has(text, "its text: no room for the picture"), std::string(mode) + ": text missing");
+        CHECK_MSG(has(text, "crash_test_thrower"), std::string(mode) + ": the throwing function is not in the call stack");
+        CHECK_MSG(has(text, "memory: footprint"), std::string(mode) + ": memory missing");
+        CHECK_MSG(has(log, "its text: no room for the picture"), std::string(mode) + ": not in the log");
+        if (mode == std::string("crash_throw")) {
+            CHECK_MSG(has(text, "HOST EXCEPTION 0xC0000409 (UNCAUGHT C++ EXCEPTION)"), "title missing");
+            CHECK_MSG(has(log, "the game ends itself: UNCAUGHT C++ EXCEPTION on thread worker"), "first line missing");
+        }
+    }
+}
+
+NXTEST(child_aborts_are_named) {
+    std::string log;
+    std::string text = run_end("crash_abort", kChildExitCode, log);
+    CHECK_MSG(has(text, "(PROGRAM ABORT)") && has(text, "abort"), "abort() not named");
+    CHECK_MSG(!has(text, "C++ exception:"), "no exception was thrown");
+    text = run_end("crash_shared_abort", kChildExitCode, log);
+    CHECK_MSG(has(text, "(PROGRAM ABORT)") && has(text, "ucrtbase.dll"), "abort() of the shared C library not named");
+    text = run_end("crash_invalid_argument", kChildExitCode, log);
+    CHECK_MSG(has(text, "(INVALID ARGUMENT TO A C LIBRARY FUNCTION)") && has(text, "strcpy_s"), "invalid argument not named");
+}
+
+NXTEST(child_fastfail_leaves_the_whole_log) {
+    std::string log;
+    const std::string text = run_end("crash_fastfail", 0xC0000409u, log);
+    CHECK_MSG(text.empty(), "a __fastfail cannot be reported from inside");
+    CHECK_MSG(has(log, "the last line before the end"), "the last line is missing from the log");
 }

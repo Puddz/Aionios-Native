@@ -43,6 +43,7 @@ bool g_stop = false;          // guarded by g_mu
 std::thread g_thread;         // guarded by g_ctl
 std::atomic<uint64_t> g_peak{0};
 std::atomic<bool> g_tripped{false};
+std::atomic<uint64_t> g_last{0};   // the guard's last reading: a crash report must not ask the graphics side
 std::atomic<uint64_t (*)()> g_discount{nullptr};
 
 constexpr double kBytesPerGb = 1073741824.0;
@@ -51,6 +52,15 @@ uint64_t gb_to_bytes(double gb) {
     const double b = gb * kBytesPerGb;
     if (b >= static_cast<double>(std::numeric_limits<uint64_t>::max())) return std::numeric_limits<uint64_t>::max();
     return static_cast<uint64_t>(b);
+}
+
+// What programs can still ask for: on Windows memory and page file together (beyond it every request fails), on Linux memory.
+uint64_t commit_free(const MEMORYSTATUSEX& ms) {
+#ifdef _WIN32
+    return ms.ullAvailPageFile;
+#else
+    return ms.ullAvailPhys;
+#endif
 }
 
 void raise_peak(uint64_t f) {
@@ -136,8 +146,9 @@ void write_limit_report(uint64_t footprint, uint64_t limit) {
 
 void guard_loop(Settings s) {
     const double limit_gb = static_cast<double>(s.limit) / kBytesPerGb;
-    auto next_log = Clock::now() + std::chrono::seconds(30);
-    bool warned = false;
+    auto next_log = Clock::now() + std::chrono::seconds(10);
+    bool warned = false, low = false;
+    double said_gb = 0, said_free = 0;
     std::unique_lock<std::mutex> lk(g_mu);
     for (;;) {
         // Returns true as soon as g_stop is set (memguard_stop notifies), so stop is prompt.
@@ -146,12 +157,25 @@ void guard_loop(Settings s) {
 
         const uint64_t f = memguard_footprint_host();
         raise_peak(f);
+        g_last.store(f);
         const double gb = static_cast<double>(f) / kBytesPerGb;
 
-        if (Clock::now() >= next_log) {
-            next_log = Clock::now() + std::chrono::seconds(30);
-            NXLOG_I("memory", "footprint %.2f GB (peak %.2f GB, limit %.1f GB)", gb,
-                    static_cast<double>(g_peak.load()) / kBytesPerGb, limit_gb);
+        MEMORYSTATUSEX ms{};
+        ms.dwLength = sizeof ms;
+        GlobalMemoryStatusEx(&ms);
+        const double free_gb = static_cast<double>(commit_free(ms)) / kBytesPerGb;
+        // The last of these lines is what is known when the process is ended from outside or by a driver.
+        if (Clock::now() >= next_log || std::fabs(gb - said_gb) >= 1.0 || std::fabs(free_gb - said_free) >= 1.0) {
+            next_log = Clock::now() + std::chrono::seconds(10);
+            said_gb = gb;
+            said_free = free_gb;
+            NXLOG_I("memory", "%s; the game stops at a footprint of %.1f GB", memguard_summary().c_str(), limit_gb);
+        }
+        if (!low && free_gb < 1.5) {
+            low = true;
+            NXLOG_W("memory", "the system has only %.2f GB of memory left for all programs: the game or a driver may fail", free_gb);
+        } else if (low && free_gb > 3.0) {
+            low = false;
         }
 
         if (!warned && f > s.limit / 4 * 3) {
@@ -232,6 +256,26 @@ void memguard_stop() {
 bool memguard_running() {
     std::lock_guard<std::mutex> ctl(g_ctl);
     return g_thread.joinable();
+}
+
+std::string memguard_summary() {
+    PROCESS_MEMORY_COUNTERS_EX pmc{};
+    pmc.cb = sizeof pmc;
+    GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc), sizeof pmc);
+    MEMORYSTATUSEX ms{};
+    ms.dwLength = sizeof ms;
+    GlobalMemoryStatusEx(&ms);
+    const auto gb = [](uint64_t v) { return static_cast<double>(v) / kBytesPerGb; };
+    char b[320];
+    int n = std::snprintf(b, sizeof b, "footprint %.2f GB (peak %.2f GB), working set %.2f GB, with video memory %.2f GB; system: %.1f of %.1f GB RAM free",
+                          gb(g_last.load()), gb(g_peak.load()), gb(pmc.WorkingSetSize), gb(pmc.PrivateUsage), gb(ms.ullAvailPhys), gb(ms.ullTotalPhys));
+#ifdef _WIN32
+    if (n > 0 && static_cast<size_t>(n) < sizeof b)
+        std::snprintf(b + n, sizeof b - static_cast<size_t>(n), ", %.1f of %.1f GB with the page file", gb(ms.ullAvailPageFile), gb(ms.ullTotalPageFile));
+#else
+    (void)n;
+#endif
+    return b;
 }
 
 uint64_t memguard_peak() { return g_peak.load(); }

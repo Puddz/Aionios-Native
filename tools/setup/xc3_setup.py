@@ -3027,6 +3027,80 @@ def keep_device_loss(L, log, since):
     return to
 
 
+# A driver or a DLL can end the game with an instruction no handler in the game gets to see (exit code 0xc0000409 and its like).
+# Windows notes in its event log which file did it: read that note, so the log and a bug report name it.
+STOP_REASONS = {2: "a damaged stack (buffer overrun)", 3: "a damaged list", 5: "an invalid argument", 7: "its own abort()",
+                10: "a guarded call check", 13: "a damaged list of exception handlers"}
+
+
+def windows_version(text):
+    """"32.0.32029.2010" as "32.0 build 32029.2010": a bug report drops a line that holds four short numbers with dots."""
+    parts = text.split(".")
+    return "%s.%s build %s.%s" % tuple(parts) if len(parts) == 4 and all(p.isdigit() for p in parts) else "?"
+
+
+def read_windows_note(text, pid):
+    """What Windows' event log says about process `pid`, from wevtutil's XML: (line, its report's id), or None.
+    File names, versions and numbers only: the folders in it say who the player is."""
+    import xml.etree.ElementTree as ET
+    ns = "{http://schemas.microsoft.com/win/2004/08/events/event}"
+    for event in ET.fromstring("<e>" + text + "</e>").iter(ns + "Event"):
+        v = [(d.text or "").strip() for d in event.iter(ns + "Data")]       # Windows 10 gives no names: the order is the same
+        if len(v) < 13 or not re.fullmatch(r"(0x)?[0-9a-fA-F]+", v[8]) or int(v[8], 16) != pid:
+            continue
+        module = re.sub(r"[^\w.+-]", "_", re.split(r"[\\/]", v[3])[-1])[:80]
+        if re.fullmatch(r"[0-9a-fA-F]{1,16}", v[6]) and re.fullmatch(r"[0-9a-fA-F]{1,16}", v[7]):
+            return "Windows names the file that failed: %s (version %s), exception 0x%08x at offset 0x%x" % (
+                module, windows_version(v[4]), int(v[6], 16), int(v[7], 16)), v[12]
+    return None
+
+
+def read_windows_reason(text, report):
+    """Why the file stopped the process (the number given to the instruction), from the second note, or None."""
+    import xml.etree.ElementTree as ET
+    ns = "{http://schemas.microsoft.com/win/2004/08/events/event}"
+    for event in ET.fromstring("<e>" + text + "</e>").iter(ns + "Event"):
+        v = [(d.text or "").strip() for d in event.iter(ns + "Data")]       # 5 to 14: P1 to P10 of the report, 19: its id
+        if len(v) > 19 and report and v[19] == report and v[12].lower() == "c0000409" and re.fullmatch(r"[0-9a-fA-F]{1,16}", v[13]):
+            code = int(v[13], 16)
+            return "the reason it gave: %d, %s" % (code, STOP_REASONS.get(code, "not one we have a name for"))
+    return None
+
+
+def windows_notes(rc, pid, wait=8.0):
+    """Lines about an end that passed the game's own crash report, from Windows' event log (local, nothing is sent). Windows writes
+    its first note as the process goes and the second a few seconds later."""
+    if not IS_WIN or rc < 0xC0000000 or rc == 0xC000013A or linux_wine():       # 0xC000013A: its console was closed
+        return []
+
+    def query(provider, number):
+        q = "*[System[Provider[@Name='%s'] and EventID=%d and TimeCreated[timediff(@SystemTime) <= 60000]]]" % (provider, number)
+        p = subprocess.run(["wevtutil", "qe", "Application", "/q:" + q, "/f:xml", "/rd:true", "/c:10"], capture_output=True, timeout=10,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return p.stdout.decode("utf-8", "replace")
+
+    lines, until = [], time.monotonic() + wait
+    try:
+        while True:
+            if not lines:
+                note = read_windows_note(query("Application Error", 1000), pid)
+                if note:
+                    lines.append(note[0])
+                    if rc != 0xC0000409:
+                        break
+            if lines:
+                reason = read_windows_reason(query("Windows Error Reporting", 1001), note[1])
+                if reason:
+                    lines.append(reason)
+                    break
+            if time.monotonic() >= until:
+                break
+            time.sleep(0.4)
+    except (OSError, ValueError, SyntaxError, subprocess.SubprocessError) as e:      # SyntaxError: XML that cannot be read
+        lines.append("Windows' event log could not be read (%s)" % e.__class__.__name__)
+    return lines or ["Windows' event log has no note about it"]
+
+
 def play_once(a, seconds):
     """One start of the game: its exit code (or the setup's, when it could not start) and when it began."""
     L = Layout(a)
@@ -3121,6 +3195,10 @@ def play_once(a, seconds):
             reason = "signal %d" % -rc if rc < 0 and os.name == "posix" else "exit code %d (0x%08x)" % (rc, rc & 0xffffffff)
             with log.open("ab") as stream:
                 stream.write(("\nlauncher: game process ended with " + reason + "\n").encode())
+                stream.flush()
+                for line in windows_notes(rc, p.pid):
+                    stream.write(("launcher: " + line + "\n").encode("utf-8", "replace"))
+                    print(line, flush=True)
         except OSError:
             pass
     keep_device_loss(L, log, wall)

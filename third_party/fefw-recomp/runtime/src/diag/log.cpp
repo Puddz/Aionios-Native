@@ -17,7 +17,7 @@ namespace {
 
 constexpr size_t kMaxMessage = 2000;     // longer messages are cut to this many bytes and get "..."
 constexpr size_t kFormatBuffer = 4096;   // vsnprintf target; anything longer is cut anyway
-constexpr unsigned kFlushEvery = 100;    // lines between flushes for Info and below
+constexpr unsigned kFlushEvery = 100;    // lines between flushes for Debug and Trace; the others go to the system at once
 constexpr char kLevelLetters[] = "EWIDT";
 constexpr int kLevelCount = 5;
 
@@ -206,6 +206,18 @@ void log_flush() {
     if (g_file) std::fflush(g_file);
 }
 
+void log_last_words(const char* text) {
+    // Another thread may have been stopped while it held the lock: then the line goes out without it.
+    bool held = false;
+    for (int i = 0; i < 50 && !(held = g_mu.try_lock()); ++i) Sleep(2);
+    if (g_file) {
+        std::fprintf(g_file, "[%10.6f E t%lu %s] %s\n", seconds_since_init_locked(), static_cast<unsigned long>(GetCurrentThreadId()),
+                     t_name[0] ? t_name : "-", text);
+        std::fflush(g_file);
+    }
+    if (held) g_mu.unlock();
+}
+
 void log_set_level(LogLevel l) { g_level.store(static_cast<int>(l), std::memory_order_relaxed); }
 
 LogLevel log_level() { return static_cast<LogLevel>(g_level.load(std::memory_order_relaxed)); }
@@ -305,7 +317,9 @@ void logv(LogLevel l, const char* tag, const char* fmt, va_list ap) {
         g_report.bytes += line.size() + 2;  // include CRLF on Windows
         const bool recap = g_report.bytes >= kReportInterval && log_enabled(LogLevel::Info);
         if (recap) write_report_locked();
-        if (recap || li <= static_cast<int>(LogLevel::Warn) || ++g_since_flush >= kFlushEvery) {
+        // A process that a driver or the C library ends gets no chance to write what is still in this buffer, and those are
+        // the lines that count. The system keeps what it was given. Measured: about 2 microseconds a line.
+        if (recap || li <= static_cast<int>(LogLevel::Info) || ++g_since_flush >= kFlushEvery) {
             std::fflush(g_file);
             g_since_flush = 0;
         }

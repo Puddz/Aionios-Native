@@ -39,6 +39,21 @@ Two switches turn the log into a real diagnostic:
 [gfx] log_fps = 1        ; one line per second: frame times, plus the GPU time of the present pass
 ```
 
+## The game closes by itself
+
+Read the last lines of its play log, and `xc3_boot_crash.txt` beside the program if there is one.
+
+- **`HOST EXCEPTION ...`**: the game's own report. `PROGRAM ABORT`, `UNCAUGHT C++ EXCEPTION`, `PURE VIRTUAL CALL` and
+  `INVALID ARGUMENT TO A C LIBRARY FUNCTION` are ends a program gives itself; the lines under it name the exception, its
+  text and the call stack (the function that threw it stands below `_CxxThrowException`).
+- **`launcher: Windows names the file that failed: ...`**: no code of the game was asked, which is what a graphics driver
+  does when it ends the process (exit code `0xc0000409`). The line comes from Windows' own event log and has the file, its
+  version and the place in it; `the reason it gave` is the number the file left, 7 being its own `abort()`. A file other than
+  `xc3_rt.dll` or `xc3_boot.exe` is not ours.
+- **`memory:`** lines come every 10 s and at every change of 1 GB. A system with next to nothing free, with the page
+  file counted, makes any program or driver fail. `memory sample` lines have the same for the graphics card.
+- **`MEMORY LIMIT EXCEEDED`**, exit code 3: the game stopped itself at its own memory limit.
+
 ## Nothing renders: the window is black
 
 Work through these in order; each one eliminates a layer.

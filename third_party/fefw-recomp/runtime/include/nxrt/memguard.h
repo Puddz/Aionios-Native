@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Memory guard: a background thread polls the process's private commit (PrivateUsage); past the limit it calls the
-// on_exceed callback (default: write the report file, flush, TerminateProcess(3)). The footprint is logged every 30 s; one warning at 75% of the limit.
+// on_exceed callback (default: write the report file, flush, TerminateProcess(3)). The memory is logged every 10 s and when it changed by 1 GB; one warning at 75% of the limit,
+// one when Windows is about to run out of memory for all programs (its commit limit).
 // The report goes to crash_report_path() (the crash report's file name): reason "memory limit", the footprint, every gauge, the last 30 s of frame times.
 // Config: [memory] limit_gb (default 8) / env NXRT_MEMORY_LIMIT_GB; [memory] poll_ms (250).
 #pragma once
 #include <cstdint>
+#include <string>
 
 namespace nxrt {
 
@@ -27,6 +29,7 @@ void memguard_start(const MemGuardOptions& opt = {});
 void memguard_stop();                // joins the guard thread
 bool memguard_running();
 uint64_t memguard_peak();            // highest footprint seen by the guard
+std::string memguard_summary();      // one line: this process, and what the system has left
 bool memguard_tripped();             // on_exceed has fired
 
 }  // namespace nxrt

@@ -24,6 +24,7 @@ struct LogOptions {
 void log_init(const LogOptions& opt = {});
 void log_shutdown();                   // flush and close the file
 void log_flush();
+void log_last_words(const char* text);  // for a process about to end: takes no memory, waits at most 0.1 s, writes to the file at once
 void log_set_level(LogLevel l);
 LogLevel log_level();
 bool log_enabled(LogLevel l);          // l <= current level

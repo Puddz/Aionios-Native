@@ -2,25 +2,39 @@
 // Crash handler (declared in nxrt/diag.h): an unhandled-exception filter that writes the "HOST EXCEPTION" report, plus a
 // vectored handler that catches stack overflow on a fresh helper thread. Guest traps (0xE0000001 / 0xE0000002) arrive at
 // the unhandled filter like any other exception. The layout of the report follows crash_build_report() in diag.h.
+// A program can also end without any exception reaching a handler: abort() (std::terminate after an exception nobody caught,
+// a pure virtual call) and an invalid argument to the C library stop the process with 0xC0000409. Handlers for those write
+// the same report. A __fastfail instruction in a driver passes no handler at all: the launcher asks Windows for its entry.
 // Idea from smo-recomp runtime/core/hostrt.c crash_filter; written here from scratch.
 #include "nxrt/diag.h"
 
 #include <windows.h>
 
 #include <atomic>
+#include <csignal>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdlib>
 #include <cstdio>
+#include <cstring>
+#include <exception>
 #include <mutex>
 #include <string>
 #include <vector>
+
+#ifdef _WIN32
+#include <eh.h>
+#include <werapi.h>
+#else
+#include <typeinfo>
+#endif
 
 #include "nxrt/abi.h"
 #include "nxrt/config.h"
 #include "nxrt/dispatch.h"
 #include "nxrt/gauge.h"
 #include "nxrt/log.h"
+#include "nxrt/memguard.h"
 #include "nxrt/symbols.h"
 #include "stackwalk.h"
 
@@ -33,6 +47,10 @@ constexpr DWORD kGuestBreakCode = 0xE0000003u;   // svcBreak / svcReturnFromExce
 constexpr size_t kMaxHostFrames = 32;
 constexpr int kMaxGuestFrames = 24;
 constexpr DWORD kOverflowWaitMs = 30000;
+constexpr DWORD kAbortCode = 0xC0000409u;        // what Windows reports for a program that ended itself
+#ifdef _WIN32
+constexpr DWORD kCppExceptionCode = 0xE06D7363u;  // a C++ exception of the Microsoft compilers
+#endif
 
 std::mutex g_install_mu;
 bool g_installed = false;
@@ -119,8 +137,73 @@ bool write_file(const std::string& path, const std::string& text) {
     return ok && done == text.size();
 }
 
-// Builds the whole report text for an exception raised on thread `tid`.
-std::string build_report(const EXCEPTION_RECORD* rec, const CONTEXT* cx, DWORD tid) {
+#ifdef _WIN32
+// "bad_alloc@std" -> "std::bad_alloc"; names with template arguments stay as they are.
+std::string plain_type_name(const char* mangled) {
+    std::string n = mangled;
+    if (n.rfind(".?A", 0) == 0) n.erase(0, 4);
+    if (n.size() > 2 && n.compare(n.size() - 2, 2, "@@") == 0) n.resize(n.size() - 2);
+    if (n.find('?') != std::string::npos || n.find('$') != std::string::npos) return n;
+    std::string out;
+    while (!n.empty()) {
+        const size_t at = n.rfind('@');
+        if (!out.empty()) out += "::";
+        out += n.substr(at == std::string::npos ? 0 : at + 1);
+        n.resize(at == std::string::npos ? 0 : at);
+    }
+    return out;
+}
+
+// What a thrown C++ object is, read from the exception record: its type, and the text of a std::exception. The text gets a
+// line of its own because a report drops a line that holds a path.
+std::string describe_cpp(const EXCEPTION_RECORD* rec) {
+    std::string out;
+    if (!rec || rec->ExceptionCode != kCppExceptionCode || rec->NumberParameters < 4) return out;
+    const uint64_t obj = rec->ExceptionInformation[1], info = rec->ExceptionInformation[2], base = rec->ExceptionInformation[3];
+    // ThrowInfo: attributes, destructor, forward, array of catchable types. CatchableType: properties, type, displacement (3), ...
+    // All references are 32-bit offsets from the module the exception was thrown in.
+    if (!info || !readable(info, 16)) return out;
+    const auto at = [](uint64_t a) { return *reinterpret_cast<const uint32_t*>(static_cast<uintptr_t>(a)); };
+    const uint64_t types = base + at(info + 12);
+    if (!readable(types, 4)) return out;
+    const uint32_t count = at(types);
+    for (uint32_t i = 0; i < count && i < 16 && readable(types + 4 + i * 4ull, 4); ++i) {
+        const uint64_t ct = base + at(types + 4 + i * 4ull);
+        if (!readable(ct, 20)) break;
+        const uint64_t name = base + at(ct + 4) + 16;      // TypeDescriptor: vtable, spare, name
+        if (!readable(name, 64)) break;
+        const char* n = reinterpret_cast<const char*>(static_cast<uintptr_t>(name));
+        if (i == 0) appendf(out, "  C++ exception: %s\n", plain_type_name(n).c_str());
+        const uint64_t e = obj + static_cast<int64_t>(static_cast<int32_t>(at(ct + 8)));
+        if (std::strcmp(n, ".?AVexception@std@@") == 0 && readable(e, sizeof(std::exception))) {
+            const char* text = reinterpret_cast<const std::exception*>(static_cast<uintptr_t>(e))->what();
+            if (text && readable(reinterpret_cast<uint64_t>(text), 1)) appendf(out, "  its text: %.400s\n", text);
+            break;
+        }
+    }
+    return out;
+}
+
+// The exception a C runtime is ending the program for. Each runtime keeps its own: ours is linked in, the DLLs of AMD's FSR
+// and NVIDIA's Streamline share Microsoft's.
+extern "C" void** __cdecl __current_exception();
+const EXCEPTION_RECORD* current_cpp_record(bool shared_runtime) {
+    void** p = nullptr;
+    if (shared_runtime) {
+        const HMODULE m = GetModuleHandleA("vcruntime140.dll");
+        const auto fn = m ? reinterpret_cast<void** (__cdecl*)()>(GetProcAddress(m, "__current_exception")) : nullptr;
+        p = fn ? fn() : nullptr;
+    } else {
+        p = __current_exception();
+    }
+    const auto* rec = p ? static_cast<const EXCEPTION_RECORD*>(*p) : nullptr;
+    return rec && readable(reinterpret_cast<uint64_t>(rec), sizeof *rec) ? rec : nullptr;
+}
+#endif
+
+// Builds the whole report text for an exception raised on thread `tid`. `title` names a code of our own, `why` adds lines.
+std::string build_report(const EXCEPTION_RECORD* rec, const CONTEXT* cx, DWORD tid, const char* title = nullptr,
+                         const std::string& why = {}) {
     g_reports.fetch_add(1, std::memory_order_relaxed);
     std::string out;
     const uint64_t rip = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(rec->ExceptionAddress));
@@ -139,11 +222,14 @@ std::string build_report(const EXCEPTION_RECORD* rec, const CONTEXT* cx, DWORD t
         }
         if (!gctx && t.ctx) gctx = t.ctx;
     }
-    if (tid == GetCurrentThreadId()) gctx = diag_thread_ctx();
+    if (tid == GetCurrentThreadId()) {
+        gctx = diag_thread_ctx();
+        if (!named && log_thread_name()[0]) tname = log_thread_name();
+    }
     if (gctx && !readable(reinterpret_cast<uint64_t>(gctx), sizeof(::Ctx))) gctx = nullptr;
 
     // Header.
-    const char* code_name = nullptr;
+    const char* code_name = title;
     if (rec->ExceptionCode == kTrapCode) code_name = "GUEST TRAP";
     else if (rec->ExceptionCode == kUntranslatedCode) code_name = "UNTRANSLATED INSTRUCTION";
     else if (rec->ExceptionCode == kGuestBreakCode) code_name = "GUEST BREAK (svcBreak)";
@@ -157,14 +243,20 @@ std::string build_report(const EXCEPTION_RECORD* rec, const CONTEXT* cx, DWORD t
                 static_cast<unsigned long>(tid));
     }
     appendf(out, "  in %s\n", symbols_describe(rip).c_str());
+    out += why;
+#ifdef _WIN32
+    out += describe_cpp(rec);
+#endif
     if (rec->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && rec->NumberParameters >= 2) {
         const ULONG_PTR kind = rec->ExceptionInformation[0];
         const char* what = kind == 0 ? "reading" : kind == 1 ? "writing" : kind == 8 ? "executing" : "accessing";
         appendf(out, "  %s address 0x%llx\n", what, static_cast<unsigned long long>(rec->ExceptionInformation[1]));
     }
 
+    appendf(out, "  memory: %s\n", memguard_summary().c_str());
+
     // Last guest function: the lifted function whose host code contains the faulting instruction.
-    if (const uint64_t g = guest_function_of(rip))
+    if (const uint64_t g = title ? 0 : guest_function_of(rip))       // with a title the address is our own handler's
         appendf(out, "last guest function entered: f_%llx\n", static_cast<unsigned long long>(g));
     else
         out += "last guest function entered: (unknown: fault address is not inside lifted code)\n";
@@ -331,6 +423,126 @@ DWORD WINAPI overflow_thread(LPVOID) {
     return 0;
 }
 
+// ---- ends that pass no exception handler -----------------------------------------------------------------------------
+
+std::atomic<DWORD> g_abort_tid{0};
+
+// Writes the report for a program that is ending itself, then ends it. Returns only in tests (terminate = false).
+void report_abort(const char* title, const std::string& why) {
+    const DWORD tid = GetCurrentThreadId();
+    if (g_in_handler.exchange(true)) {
+        if (g_abort_tid.load() == tid) second_exception();      // the report itself failed
+        Sleep(10000);                                           // another thread is writing its report: that one counts
+        TerminateProcess(GetCurrentProcess(), g_exit_code);
+    }
+    g_abort_tid = tid;
+    // First a line that needs no memory: running out of it is a common reason to be here.
+    char line[160];
+    std::snprintf(line, sizeof line, "crash: the game ends itself: %s on thread %s (tid %lu)", title,
+                  log_thread_name()[0] ? log_thread_name() : "-", static_cast<unsigned long>(tid));
+    log_last_words(line);
+    try {
+        CONTEXT cx{};
+        RtlCaptureContext(&cx);
+        EXCEPTION_RECORD rec{};
+        rec.ExceptionCode = kAbortCode;
+#ifdef __linux__
+        rec.ExceptionAddress = reinterpret_cast<void*>(cx.Rip);
+#else
+        rec.ExceptionAddress = reinterpret_cast<void*>(static_cast<uintptr_t>(cx.Rip));
+#endif
+        emit(build_report(&rec, &cx, tid, title, why));
+    } catch (...) {
+        log_last_words("crash: no memory was left for the full report");
+    }
+    if (g_terminate) TerminateProcess(GetCurrentProcess(), g_exit_code);
+    g_in_handler = false;
+}
+
+void report_signal(bool shared_runtime) {
+    std::string why;
+#ifdef _WIN32
+    if (const EXCEPTION_RECORD* rec = current_cpp_record(shared_runtime)) {
+        try {
+            why = describe_cpp(rec);
+        } catch (...) {
+        }
+    }
+#else
+    (void)shared_runtime;
+    if (const std::exception_ptr e = std::current_exception()) {
+        why = std::string("  C++ exception: ");
+        try {
+            std::rethrow_exception(e);
+        } catch (const std::exception& x) {
+            why += std::string(typeid(x).name()) + "\n  its text: " + x.what() + "\n";
+        } catch (...) {
+            why += "(not a std::exception)\n";
+        }
+    }
+#endif
+    report_abort(why.empty() ? "PROGRAM ABORT" : "UNCAUGHT C++ EXCEPTION", why);
+}
+
+// The runtime puts the default action back before it calls the handler, and a second thread may be ending too.
+void __cdecl on_abort(int) {
+    std::signal(SIGABRT, on_abort);
+    report_signal(false);
+}
+
+#ifdef _WIN32
+using SignalFn = void(__cdecl*)(int);
+using SetSignalFn = SignalFn(__cdecl*)(int, SignalFn);
+using InvalidFn = void(__cdecl*)(const wchar_t*, const wchar_t*, const wchar_t*, unsigned, uintptr_t);
+using SetInvalidFn = InvalidFn(__cdecl*)(InvalidFn);
+SetSignalFn g_shared_signal = nullptr;
+SetInvalidFn g_shared_invalid = nullptr;
+
+void __cdecl on_shared_abort(int) {
+    if (g_shared_signal) g_shared_signal(SIGABRT, on_shared_abort);
+    report_signal(true);
+}
+
+// Release builds pass no function name or text: the call stack says which call it was.
+void __cdecl on_invalid_parameter(const wchar_t*, const wchar_t*, const wchar_t*, unsigned, uintptr_t) {
+    report_abort("INVALID ARGUMENT TO A C LIBRARY FUNCTION", {});
+}
+void __cdecl on_pure_call() { report_abort("PURE VIRTUAL CALL", {}); }
+#endif
+
+void catch_aborts() {
+    std::signal(SIGABRT, on_abort);
+#ifdef _WIN32
+    _set_invalid_parameter_handler(on_invalid_parameter);
+    _set_purecall_handler(on_pure_call);
+    // The C library of Windows itself, used by xc3_boot.exe and by the upscalers' DLLs. A handler that is there already stays:
+    // the start code of the exe's compiler lets a call with an invalid argument fail and go on.
+    if (const HMODULE m = GetModuleHandleA("ucrtbase.dll")) {
+        g_shared_signal = reinterpret_cast<SetSignalFn>(GetProcAddress(m, "signal"));
+        if (g_shared_signal) g_shared_signal(SIGABRT, on_shared_abort);
+        const auto set = reinterpret_cast<SetInvalidFn>(GetProcAddress(m, "_set_invalid_parameter_handler"));
+        const InvalidFn old = set ? set(on_invalid_parameter) : nullptr;
+        if (old && old != on_invalid_parameter) set(old);
+        else g_shared_invalid = set;
+    }
+    // Some launchers switch off Windows' note of a crash for themselves and for all they start. That note is the only thing that
+    // names the file when a driver ends the process. No copy of the game's memory goes into it.
+    SetErrorMode(GetErrorMode() & ~static_cast<UINT>(SEM_NOGPFAULTERRORBOX));
+    if (const HMODULE k = GetModuleHandleA("kernel32.dll"))
+        if (const auto flags = reinterpret_cast<HRESULT(WINAPI*)(DWORD)>(GetProcAddress(k, "WerSetFlags"))) flags(WER_FAULT_REPORTING_FLAG_NOHEAP);
+#endif
+}
+
+void leave_aborts() {
+    std::signal(SIGABRT, SIG_DFL);
+#ifdef _WIN32
+    _set_invalid_parameter_handler(nullptr);
+    _set_purecall_handler(nullptr);
+    if (g_shared_signal) g_shared_signal(SIGABRT, SIG_DFL);
+    if (g_shared_invalid) g_shared_invalid(nullptr);
+#endif
+}
+
 LONG WINAPI crash_vectored(EXCEPTION_POINTERS* ep) {
     if (!ep || !ep->ExceptionRecord || !ep->ContextRecord) return EXCEPTION_CONTINUE_SEARCH;
     if (ep->ExceptionRecord->ExceptionCode != EXCEPTION_STACK_OVERFLOW) return EXCEPTION_CONTINUE_SEARCH;
@@ -363,12 +575,14 @@ void crash_install(const CrashOptions& opt) {
     ULONG guarantee = 64 * 1024;  // stack reserved for the handlers if the thread overflows
     SetThreadStackGuarantee(&guarantee);
     g_veh = AddVectoredExceptionHandler(0, crash_vectored);
+    catch_aborts();
     g_installed = true;
 }
 
 void crash_uninstall() {
     std::lock_guard<std::mutex> lk(g_install_mu);
     if (!g_installed) return;
+    leave_aborts();
     SetUnhandledExceptionFilter(g_prev_filter);
     if (g_veh) RemoveVectoredExceptionHandler(g_veh);
     g_veh = nullptr;

@@ -346,6 +346,23 @@ NXTEST(log_file_output_is_written) {
     remove_log_files(p);
 }
 
+NXTEST(log_lines_are_in_the_file_at_once) {
+    std::string p = temp_path("atonce");
+    REQUIRE(!p.empty());
+    clear_env();
+    config_clear();
+    LogOptions o;
+    o.path = p.c_str();
+    o.to_stderr = false;
+    log_init(o);
+    logf(LogLevel::Info, "io", "before the end");
+    CHECK(contains(read_file(p), "io: before the end"));
+    log_last_words("crash: last words");
+    CHECK(contains(read_file(p), "crash: last words"));
+    log_shutdown();
+    remove_log_files(p);
+}
+
 NXTEST(log_prev_rotation_on_second_init) {
     std::string p = temp_path("rotate");
     REQUIRE(!p.empty());
