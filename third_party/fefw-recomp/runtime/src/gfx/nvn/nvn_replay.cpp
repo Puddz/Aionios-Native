@@ -45,6 +45,7 @@
 #include "nvn_tess_gen.h"
 #include "nvn_texture_layout.h"
 #include "nvn_ui_quad.h"
+#include "nvn_upscale_standin.h"
 #include "nvn_view_range.h"
 #include "vk_progress.h"
 #include "nvn_viewport_fit.h"
@@ -547,6 +548,7 @@ bool g_depth_general = false;         // ... and the draw writes that attachment
 uint32_t g_color_general = 0;         // bit i: colour attachment i is also a storage image of this draw (image load/store to a render target)
 uint32_t g_color_feedback = 0;        // bit i: colour attachment i is sampled in-place via VK_EXT_attachment_feedback_loop_layout
 std::vector<Texture*> g_storage_bound;   // the storage images prepare_textures moved to GENERAL for this draw
+Texture* g_storage_keep_scale = nullptr;    // the one written image that keeps its scale: the upscaler's stand-in writes the image's own pixels
 std::vector<Texture*> g_storage_unscale; // of those, the ones that must be unscaled ([gfx] render_scale: written, or bound to compute)
 
 // The layout the depth-stencil attachment has for a pass. A pass that only samples it can leave it read-only; one that
@@ -2966,7 +2968,7 @@ void prepare_textures(const ProgLayout& pl) {
             // hands it the scale. Fragment shaders whose 2D storage-image atomics were patched to raw ivec2(gl_FragCoord.xy)
             // (spirv_scale_frag_image_atomic, issue #94) also keep their scale when matched 1:1 with the pass's render target.
             // Other written images and compute bindings still go back to 1.
-            bool keep = d.nvn_stage == kFragment && !d.shader->refl.bindings[d.index].written;
+            bool keep = (d.nvn_stage == kFragment && !d.shader->refl.bindings[d.index].written) || r.tex == g_storage_keep_scale;
             if (!keep && d.nvn_stage == kFragment && render_scale() != 1.0f) {
                 static std::unordered_map<const ShaderInfo*, bool> s_atomic_scaled;
                 auto it = s_atomic_scaled.find(d.shader);
@@ -7430,6 +7432,60 @@ bool late_eval_due(Op op) {
            op != Op::PushConstants && op != Op::PushDebugGroup && op != Op::PopDebugGroup;
 }
 
+// [nvn] upscale_standin
+bool upscale_standin_on() {
+    static const bool on = config_get_bool("nvn", "upscale_standin", true);
+    return on;
+}
+
+// One of the SDK's upscaler shaders is about to run (nvn_upscale_standin.h). Gives the pipeline of the stand-in and its numbers, or null: the
+// game's own shader is there and right. With source and target at the game's size it is built beside the game, and the stand-in is drawn until
+// then. When one of them is drawn larger (or smaller), the stand-in is the better picture for good: the game's shader reads single pixels at
+// the places its own sizes give and would skip most of a larger source, and it can write a target at the game's size only.
+VkPipeline upscale_standin_plan(const ShaderInfo& cs, const ProgLayout& pl, UpscaleStandin* out) {
+    if (cs.control.c0_push_words < kUpscalerPushWords || !cs.control.nvn2) return VK_NULL_HANDLE;
+    Texture* src = nullptr;
+    Texture* dst = nullptr;
+    for (const BindingDesc& d : pl.bindings) {
+        if (d.type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) src = resolve_texture(d).tex;
+        else if (d.type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) dst = resolve_image(d).tex;
+    }
+    if (!src || !dst) return VK_NULL_HANDLE;
+    const VkPipeline standin = upscale_standin_pipeline(pl);
+    if (!standin) return VK_NULL_HANDLE;
+    if (g_late_eval) late_eval_run();                 // it may make the source, at a new size
+    if (!tex_gpu(src) || !tex_gpu_attachment(dst)) return VK_NULL_HANDLE;
+    const float want = tex_scale_wanted(dst);
+    // The wanted scale of the source too: its first picture can come before it is made larger, and the build would be for nothing.
+    const bool scaled = tex_scale(src) != 1.0f || tex_scale_wanted(src) != 1.0f || tex_scale(dst) != 1.0f || want != 1.0f;
+    const bool ready = !scaled && compute_pipeline_later(&cs, pl) && compute_pipeline(&cs, pl) != VK_NULL_HANDLE;
+    UpscalerPush push;
+    std::memcpy(&push, S.push_cmp, sizeof push);
+    static uint8_t told[std::size(kUpscalers)] = {};
+    const uint8_t how = scaled ? 1 : ready ? 2 : 4;
+    if (!(told[cs.upscaler] & how)) {
+        told[cs.upscaler] |= how;
+        const VkExtent3D se = tex_image_extent(src, 0), de = tex_image_extent(dst, 0);
+        NXLOG_I(kTag, "upscaler %s: t%u %dx%d %s (drawn at %ux%u) -> t%u %dx%d %s (drawn at %ux%u, wanted scale %.3f), target from %d,%d to %d,%d, source part %.4f %.4f from %.6f %.6f: %s",
+                cs.hash.c_str(), src->id, src->b.width, src->b.height, src->fmt ? src->fmt->name : "?", se.width, se.height, dst->id, dst->b.width, dst->b.height,
+                dst->fmt ? dst->fmt->name : "?", de.width, de.height, want, push.dst[0], push.dst[1], push.dst[0] + push.dst[2], push.dst[1] + push.dst[3], push.uv[0], push.uv[1],
+                push.uv[2], push.uv[3], scaled ? "the stand-in, for good" : ready ? "the game's own shader" : "the stand-in until the game's own shader is built");
+    }
+    if (ready) return VK_NULL_HANDLE;
+    if (tex_scale(dst) != want) {
+        end_pass(true);
+        tex_rescale(dst, *F, want, "written by the upscaler's stand-in");
+    }
+    const VkExtent3D e = tex_image_extent(dst, 0);
+    if (!upscale_standin_numbers(kUpscalers[cs.upscaler], push, static_cast<float>(e.width) / static_cast<float>(dst->b.width),
+                                 static_cast<float>(e.height) / static_cast<float>(dst->b.height), e.width, e.height, out)) {
+        log_once("upscale-standin-numbers", "the numbers pushed for an upscaler shader make no sense: the game's own shader is used");
+        return VK_NULL_HANDLE;
+    }
+    g_storage_keep_scale = dst;
+    return standin;
+}
+
 // XC2 NS2 dispatches its spatial upscale compute variants (0794aaf86ae7fd58, 6139946183e76e3d, 9d2efe26d94e3ac0;
 // cp_t_cb0_20 -> cp_i_cb0_24_) to scale 1080p/1440p colour targets up to the 3840x2160 output buffer (t1/t2).
 // When attachment scaling is active, `src` is already at the target resolution (or output size). Running the translated
@@ -7457,6 +7513,8 @@ bool try_bypass_upscaled_output_compute(const ShaderInfo& cs, const ProgLayout& 
     const bool known_hash = (cs.hash == "0794aaf86ae7fd58" || cs.hash == "6139946183e76e3d" || cs.hash == "9d2efe26d94e3ac0");
     const bool known_names = (src_b && dst_b && src_b->name == "cp_t_cb0_20" && dst_b->name == "cp_i_cb0_24_");
     if (!known_hash && !known_names) return false;
+    // A copy leaves out the conversion to linear light that half of these shaders end with. The stand-in makes it (upscale_standin_plan).
+    if (cs.upscaler >= 0 && kUpscalers[cs.upscaler].linear && upscale_standin_on()) return false;
     if (g_late_eval && dlss_output(g_late_eval.get()) != src) late_eval_run();
     if (src->b.width >= dst->b.width || dst->b.width != 3840 || dst->b.height != 2160) return false;
     // In handheld mode the game's final 1280x720 image can already be a 1920x1080
@@ -7551,8 +7609,11 @@ void do_dispatch(uint32_t x, uint32_t y, uint32_t z, uint64_t indirect) {
     if (!pl) return;
     MemoScope memo(*pl);
     if (try_bypass_upscaled_output_compute(*cs, *pl, indirect)) return;
+    UpscaleStandin standin_numbers;
+    const VkPipeline standin = cs->upscaler >= 0 && upscale_standin_on() ? upscale_standin_plan(*cs, *pl, &standin_numbers) : VK_NULL_HANDLE;
     if (g_late_eval) late_eval_run();
     prepare_textures(*pl);
+    g_storage_keep_scale = nullptr;
     end_pass();
     tsr_cache_clear();
     if (g_trace) {   // the compute bindings: buffers (source, slot, address), texel buffers and textures, and the first words of each uniform block
@@ -7582,7 +7643,7 @@ void do_dispatch(uint32_t x, uint32_t y, uint32_t z, uint64_t indirect) {
             }
         }
     }
-    VkPipeline pipe = compute_pipeline(cs, *pl);
+    VkPipeline pipe = standin ? standin : compute_pipeline(cs, *pl);
     if (!pipe) return;
     vkCmdBindPipeline(F->cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe);
     g_bound_pipeline = VK_NULL_HANDLE;
@@ -7604,6 +7665,7 @@ void do_dispatch(uint32_t x, uint32_t y, uint32_t z, uint64_t indirect) {
             const uint32_t groups[3] = {x, y, z};
             std::memcpy(g_cs_c0.ptr + 4, groups, sizeof groups);
             std::memcpy(g_cs_c0.ptr + 0x10, S.push_cmp, std::min<size_t>(4u * cs->control.c0_push_words, sizeof S.push_cmp));
+            if (standin) std::memcpy(g_cs_c0.ptr + kUpscaleStandinAt, &standin_numbers, sizeof standin_numbers);
             if (indirect) log_once("cs-c0-indirect", "indirect dispatch of an NVN2 compute shader that reads c[0]: its work-group counts there read 0");
         }
     }
@@ -7614,11 +7676,14 @@ void do_dispatch(uint32_t x, uint32_t y, uint32_t z, uint64_t indirect) {
     }
     {
         char cp[96];
-        std::snprintf(cp, sizeof cp, "cs %s %ux%ux%u%s", cs->hash.substr(0, 8).c_str(), x, y, z, indirect ? " ind" : "");
+        std::snprintf(cp, sizeof cp, "cs %s %ux%ux%u%s%s", cs->hash.substr(0, 8).c_str(), x, y, z, indirect ? " ind" : "", standin ? " stand-in" : "");
         device().cmd_checkpoint(F->cb, cp);
         mark_begin(cp);
     }
-    if (indirect) {
+    if (standin) {
+        if (g_cs_c0) vkCmdDispatch(F->cb, (standin_numbers.area[2] + kUpscaleStandinGroup - 1) / kUpscaleStandinGroup,
+                                   (standin_numbers.area[3] + kUpscaleStandinGroup - 1) / kUpscaleStandinGroup, 1);
+    } else if (indirect) {
         vkCmdDispatchIndirect(F->cb, ind.buffer, ind.offset);
     } else {
         vkCmdDispatch(F->cb, x, y, z);

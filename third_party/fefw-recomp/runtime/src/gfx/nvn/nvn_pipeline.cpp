@@ -1717,16 +1717,18 @@ VkPipeline graphics_pipeline(const GraphicsKey& key, const ProgLayout& layout) {
     return pipe;
 }
 
-// One compute pipeline built on a worker (compute_pipeline_later). Render thread, but for `result` and `pipe`, which are the worker's until `done`.
+// One compute pipeline built on a worker (compute_pipeline_later), `result` and `pipe` are the worker's until `done`. The driver cannot be
+// stopped in the middle of one, and it may need 45 s. So nothing waits for the worker at the end of the game: the thread is detached, it holds
+// this object itself, and what the driver still reads (module, layout, device) is left alone (pipeline_shutdown, ~Device).
 struct LaterCompute {
-    const ShaderInfo* cs = nullptr;      // set: one is under way or not taken yet
+    const ShaderInfo* cs = nullptr;
     VkPipelineLayout layout = VK_NULL_HANDLE;
-    std::thread thread;
+    VkShaderModule module = VK_NULL_HANDLE;
     std::atomic<bool> done{false};
     VkResult result = VK_SUCCESS;
     VkPipeline pipe = VK_NULL_HANDLE;
 };
-static LaterCompute g_later;
+static std::shared_ptr<LaterCompute> g_later;      // render thread. Set: one is under way or not taken yet
 
 struct ComputeInfo {
     VkPipelineShaderStageRequiredSubgroupSizeCreateInfo subgroup{};
@@ -1759,11 +1761,13 @@ static void put_compute(const ShaderInfo* cs, VkPipelineLayout layout, VkResult 
 
 // Puts the worker's pipeline with the others once it is built; wait: also when that means waiting for it.
 static void take_later(bool wait) {
-    if (!g_later.cs || (!wait && !g_later.done.load(std::memory_order_acquire))) return;
-    g_later.thread.join();
-    put_compute(g_later.cs, g_later.layout, g_later.result, g_later.pipe);
-    g_later.cs = nullptr;
-    g_later.pipe = VK_NULL_HANDLE;
+    if (!g_later) return;
+    while (!g_later->done.load(std::memory_order_acquire)) {
+        if (!wait) return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    put_compute(g_later->cs, g_later->layout, g_later->result, g_later->pipe);
+    g_later.reset();
 }
 
 VkPipeline compute_pipeline(const ShaderInfo* cs, const ProgLayout& layout) {
@@ -1771,7 +1775,7 @@ VkPipeline compute_pipeline(const ShaderInfo* cs, const ProgLayout& layout) {
     const auto k = std::make_pair(cs, layout.layout);
     auto it = g_compute.find(k);
     if (it != g_compute.end()) return it->second;
-    if (g_later.cs == cs && g_later.layout == layout.layout) {      // being built on the worker: wait for that one
+    if (g_later && g_later->cs == cs && g_later->layout == layout.layout) {      // being built on the worker: wait for that one
         take_later(true);
         it = g_compute.find(k);
         if (it != g_compute.end()) return it->second;
@@ -1791,29 +1795,72 @@ VkPipeline compute_pipeline(const ShaderInfo* cs, const ProgLayout& layout) {
 }
 
 bool compute_pipeline_later(const ShaderInfo* cs, const ProgLayout& layout) {
-    if (g_compute.count(std::make_pair(cs, layout.layout))) return true;
-    if (g_later.cs) {
+    const auto k = std::make_pair(cs, layout.layout);
+    if (g_compute.count(k)) return true;
+    if (g_later) {
         take_later(false);
-        return g_compute.count(std::make_pair(cs, layout.layout)) != 0;
+        if (g_compute.count(k)) return true;
+        if (g_later) return false;                                  // that one or another is still being built: asked for again at the next dispatch
     }
+    if (device().device_lost()) return false;
     VkShaderModule m = shader_module(cs);
     if (!m) return true;                                            // compute_pipeline says what is wrong
-    g_later.cs = cs;
-    g_later.layout = layout.layout;
-    g_later.done.store(false, std::memory_order_relaxed);
-    g_later.thread = std::thread([m, l = layout.layout, hash = cs->hash, dev = vkdev()] {
-#ifdef _WIN32
-        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-#endif
+    g_later = std::make_shared<LaterCompute>();
+    g_later->cs = cs;
+    g_later->layout = layout.layout;
+    g_later->module = m;
+    gfx::long_driver_calls().fetch_add(1, std::memory_order_acq_rel);
+    std::thread([job = g_later, hash = cs->hash, dev = vkdev()] {
+        log_set_thread_name("nvn-later");
+        set_compile_thread_priority();
         const auto t0 = std::chrono::steady_clock::now();
-        ComputeInfo ci(m, l);
+        ComputeInfo ci(job->module, job->layout);
         // Not through the cache file's object: its lock would be held for as long as the driver takes. The driver keeps the result by itself.
-        g_later.result = vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &ci.info, nullptr, &g_later.pipe);
+        job->result = vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &ci.info, nullptr, &job->pipe);
         NXLOG_I(kTag, "compute pipeline %s: built beside the game in %.0f ms", hash.c_str(),
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
-        g_later.done.store(true, std::memory_order_release);
-    });
+        job->done.store(true, std::memory_order_release);
+        gfx::long_driver_calls().fetch_sub(1, std::memory_order_acq_rel);
+    }).detach();
     return false;
+}
+
+#include "upscale_standin_shaders.inc"   // kUpscaleStandinComp, generated by scripts/gen_upscale_standin_shaders.py
+
+// One for each pipeline layout: it is bound with the descriptor sets of the shader it stands in for. Render thread.
+static VkShaderModule g_standin_module = VK_NULL_HANDLE;
+static std::map<VkPipelineLayout, VkPipeline> g_standins;
+
+VkPipeline upscale_standin_pipeline(const ProgLayout& layout) {
+    auto [it, fresh] = g_standins.try_emplace(layout.layout, VkPipeline(VK_NULL_HANDLE));
+    if (!fresh) return it->second;
+    int found = 0;                                                  // the three things it uses, where the translated shaders have them
+    for (const BindingDesc& b : layout.bindings)
+        found += (b.type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER && b.set == 0 && b.binding == 1) ||
+                 (b.type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER && b.set == 2 && b.binding == 0) ||
+                 (b.type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE && b.set == 3 && b.binding == 0);
+    if (found != 3) {
+        NXLOG_W(kTag, "upscaler stand-in: this layout has its bindings elsewhere: the game's own shader is used");
+        return VK_NULL_HANDLE;
+    }
+    ensure_cache();
+    if (!g_standin_module) {
+        VkShaderModuleCreateInfo mi = {VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+        mi.codeSize = sizeof kUpscaleStandinComp;
+        mi.pCode = kUpscaleStandinComp;
+        if (vkCreateShaderModule(vkdev(), &mi, nullptr, &g_standin_module) != VK_SUCCESS) return VK_NULL_HANDLE;
+    }
+    VkComputePipelineCreateInfo ci = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+    ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO};
+    ci.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    ci.stage.module = g_standin_module;
+    ci.stage.pName = "main";
+    ci.layout = layout.layout;
+    if (const VkResult r = create_compute_pipeline_tracked(vkdev(), g_cache, &ci, &it->second); r != VK_SUCCESS) {
+        NXLOG_W(kTag, "upscaler stand-in: pipeline failed (%d)", static_cast<int>(r));
+        it->second = VK_NULL_HANDLE;
+    }
+    return it->second;
 }
 
 VkBuffer constant_data_buffer(const ShaderInfo* s, VkDeviceSize* range) {
@@ -2512,7 +2559,7 @@ void pipeline_hot_shader_changed(const ShaderInfo* s) {
         if (bucket.empty()) it = g_gfx.erase(it);
         else ++it;
     }
-    if (g_later.cs) take_later(true);          // its module was just dropped
+    take_later(true);                          // its module was just dropped
     for (auto it = g_compute.begin(); it != g_compute.end();) {
         if (it->first.first != s) {
             ++it;
@@ -2551,13 +2598,25 @@ void pipeline_shutdown() {
     g_gfx.clear();
     g_gfx_keys.sub(g_gfx_keys.get());
     gpl_shutdown();                              // the parts the pipelines were linked from
-    if (g_later.cs) take_later(true);
+    take_later(false);
+    const std::shared_ptr<LaterCompute> busy = std::exchange(g_later, nullptr);      // still in the driver: what it reads is left behind
+    if (busy) {
+        NXLOG_I(kTag, "compute pipeline %s is still being built: not waited for", busy->cs->hash.c_str());
+        std::lock_guard<std::recursive_mutex> lk(g_module_mu);
+        g_modules.erase(busy->cs);
+    }
+    for (auto& [l, p] : g_standins)
+        if (p) vkDestroyPipeline(d, p, nullptr);
+    g_standins.clear();
+    if (g_standin_module) vkDestroyShaderModule(d, g_standin_module, nullptr);
+    g_standin_module = VK_NULL_HANDLE;
     for (auto& [k, p] : g_compute)
         if (p) vkDestroyPipeline(d, p, nullptr);
     g_compute.clear();
     g_compute_keys.sub(g_compute_keys.get());
     g_layouts.clear();
     for (auto& [k, l] : g_shared_layouts) {          // the handles in g_layouts were copies of these
+        if (busy && l.layout == busy->layout) continue;
         if (l.layout) vkDestroyPipelineLayout(d, l.layout, nullptr);
         for (int set = 0; set < 4; ++set) {          // kPoolSet's is pool_sets_shutdown's
             if (l.templates[set] && vkDestroyDescriptorUpdateTemplate) vkDestroyDescriptorUpdateTemplate(d, l.templates[set], nullptr);

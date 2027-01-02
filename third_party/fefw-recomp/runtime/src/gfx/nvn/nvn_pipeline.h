@@ -214,8 +214,10 @@ struct PrewarmStats {
 PrewarmStats prewarm_stats();
 VkPipeline compute_pipeline(const ShaderInfo* cs, const ProgLayout& layout);
 // For a shader the driver needs very long for: true when compute_pipeline has it at hand; else a worker builds it and the caller does without
-// meanwhile. One at a time. Render thread.
+// meanwhile. One at a time: another one asked for waits until it is asked for again after that. Render thread.
 bool compute_pipeline_later(const ShaderInfo* cs, const ProgLayout& layout);
+// What is drawn in place of one of the SDK's upscaler shaders (nvn_upscale_standin.h). Null: this layout cannot be used for it. Render thread.
+VkPipeline upscale_standin_pipeline(const ProgLayout& layout);
 VkShaderModule shader_module(const ShaderInfo* s);
 // [nvn] spv_hot (ShaderCache::hot_poll): the shader's SPIR-V words were replaced in place. Drops the modules made from the old words and every
 // pipeline that used it, so the next draw builds them from the new ones; the program layouts stay (the interface did not change). Waits for the

@@ -10,6 +10,7 @@
 #pragma once
 #include <volk.h>
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -177,6 +178,13 @@ struct DeviceLimitsExt {
     VkShaderStageFlags required_subgroup_size_stages = 0;
     uint32_t max_memory_allocation_count = 0;
 };
+
+// Driver calls on threads that nothing waits for, because one can take the better part of a minute (nvn_pipeline.cpp, compute_pipeline_later).
+// While there is one, ~Device leaves the device and the instance to the end of the process.
+inline std::atomic<int>& long_driver_calls() {
+    static std::atomic<int> n{0};
+    return n;
+}
 
 class Device {
 public:

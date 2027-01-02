@@ -273,6 +273,7 @@ struct ShaderInfo {
     // A generated stage that reads push constants (the pass-through tessellation control shader: its levels), bytes from offset 0; the
     // program's pipeline layout then has that range for this stage. 0 = none (every translated shader).
     uint32_t push_bytes = 0;
+    int upscaler = -1;                   // compute: which of the SDK's very large upscaler shaders this is (kUpscalers, nvn_upscale_standin.h)
     // [nvn] spv_hot (ShaderCache::hot_poll): the .spv file's write time that `spirv` was last read from, and how many times the words were
     // replaced while the game ran. 0 = these words did not come from a hot_poll read (the preload pack, or the file as load() found it), so a
     // watched shader is read from its file once before the mtime means anything — which is what makes an edit win over the pack.

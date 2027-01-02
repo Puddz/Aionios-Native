@@ -17,6 +17,7 @@
 #include "nvn_spirv_dither.h"
 #include "nvn_spirv_exact_depth.h"
 #include "nvn_spirv_nan.h"
+#include "nvn_upscale_standin.h"
 
 #include <windows.h>
 
@@ -1015,8 +1016,10 @@ bool make_shader_info(const uint8_t* code, const uint8_t* control, std::vector<u
         if (uint64_t(c.const_offset) + c.const_size > c.code_size) return fail("constant data outside the code block");
         out.constants.assign(code + c.const_offset, code + c.const_offset + c.const_size);
     }
-    if (out.stage == ShaderStage::Compute)
+    if (out.stage == ShaderStage::Compute) {
         for (int i = 0; i < 3; i++) out.local_size[i] = std::max<uint32_t>(1, c.local_size[i]);
+        out.upscaler = upscaler_index(out.hash);
+    }
     if (resources && !pre_refl) {
         std::vector<HarnessResource> list;
         if (!parse_harness_resources(*resources, list)) return fail("unreadable resources record");
