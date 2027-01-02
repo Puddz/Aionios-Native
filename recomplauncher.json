@@ -2223,6 +2223,40 @@
       "group": "Game"
     },
     {
+      "id": "f1_menu_size",
+      "label": "Side panel size",
+      "help": "The size of the settings panel that F1 opens in the game. Smaller shows more settings at once, which suits a large display. Applies live in the F1 menu.",
+      "in": "main",
+      "slider": {
+        "key": "xc3/f1_menu_size",
+        "min": 0.5,
+        "max": 1.3,
+        "step": 0.05,
+        "format": "%g"
+      },
+      "defaults": {
+        "xc3/f1_menu_size": "1"
+      },
+      "group": "Game"
+    },
+    {
+      "id": "f1_menu_background",
+      "label": "Side panel background",
+      "help": "How solid the background of that panel is. Lower lets you see the game behind it while you change settings; the text stays readable. Applies live in the F1 menu.",
+      "in": "main",
+      "slider": {
+        "key": "xc3/f1_menu_background",
+        "min": 0.1,
+        "max": 1,
+        "step": 0.05,
+        "format": "%g"
+      },
+      "defaults": {
+        "xc3/f1_menu_background": "0.95"
+      },
+      "group": "Game"
+    },
+    {
       "id": "menu_lang",
       "label": "Menu language",
       "help": "The language of the in-game settings menu (F1).",

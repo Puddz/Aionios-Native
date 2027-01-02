@@ -3,6 +3,7 @@
 // of its own. Its state lives as long as the process, so every case has one to itself.
 #include "test_framework.h"
 
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -55,21 +56,18 @@ struct Menu {
     Host host;
     std::filesystem::path ini = std::filesystem::temp_directory_path() / "nxrt_panel_test.ini";
 
-    explicit Menu(const char* text = "", const char* lang = "en") {
+    explicit Menu(const char* text = "", const char* lang = "en", ImVec2 display = ImVec2(1280, 720)) {
         host.now.fps.menu_lang = lang;
         std::ofstream(ini, std::ios::binary) << text;
         nxrt::config_load_file(ini.string().c_str());
         ImGui::CreateContext();
         ImGuiIO& io = ImGui::GetIO();
-        io.DisplaySize = ImVec2(1280, 720);
+        io.DisplaySize = display;
         io.DeltaTime = 1.0f / 60.0f;
         io.IniFilename = io.LogFilename = nullptr;
-        io.BackendFlags |= ImGuiBackendFlags_HasGamepad;      // as the overlay does
+        io.BackendFlags |= ImGuiBackendFlags_HasGamepad | ImGuiBackendFlags_RendererHasTextures;      // as the overlay does
         io.Fonts->AddFontDefault();
         panel::add_fonts(io.Fonts);
-        unsigned char* px = nullptr;
-        int w = 0, h = 0;
-        io.Fonts->GetTexDataAsRGBA32(&px, &w, &h);
         frames(2);
     }
     ~Menu() {
@@ -82,6 +80,15 @@ struct Menu {
             ImGui::NewFrame();
             play::draw_settings_panel(host, nullptr);
             ImGui::Render();
+            for (ImTextureData* t : ImGui::GetPlatformIO().Textures) {      // the renderer's part: letters are made in the size they are drawn in
+                if (t->Status == ImTextureStatus_WantDestroy) {
+                    t->SetTexID(ImTextureID_Invalid);
+                    t->SetStatus(ImTextureStatus_Destroyed);
+                } else if (t->Status != ImTextureStatus_OK && t->Status != ImTextureStatus_Destroyed) {
+                    t->SetTexID(1);
+                    t->SetStatus(ImTextureStatus_OK);
+                }
+            }
         }
     }
     void key(ImGuiKey k, int times = 1) {
@@ -103,7 +110,7 @@ struct Menu {
     }
     bool to(const std::string& id) {        // the arrow keys, as a player would
         key(ImGuiKey_Home);
-        for (int i = 0; i < 80 && panel::focused() != id; ++i) key(ImGuiKey_DownArrow);
+        for (int i = 0; i < 160 && panel::focused() != id; ++i) key(ImGuiKey_DownArrow);
         return panel::focused() == id;
     }
     bool enter(const std::string& id) {
@@ -111,6 +118,15 @@ struct Menu {
         key(ImGuiKey_Enter);
         return true;
     }
+    void mouse(float x, float y) {
+        ImGui::GetIO().AddMousePosEvent(x, y);
+        frames(1);
+    }
+    void button(bool down) {
+        ImGui::GetIO().AddMouseButtonEvent(0, down);
+        frames(1);
+    }
+    double ini_value(const char* key, double def) const { return nxrt::config_get_double("xc3", key, def); }
     void page(int n) { key(ImGuiKey_PageDown, n); }     // from the first page
 };
 
@@ -476,4 +492,162 @@ NXTEST_ALONE(a_slow_frame_is_no_key_repeat) {
     CHECK(panel::focused() != next);
     io.AddKeyEvent(ImGuiKey_DownArrow, false);
     m.frames(2);
+}
+
+// ---- the panel's size and how see-through it is (#43) ----
+
+NXTEST_ALONE(the_size_keeps_the_text_readable_and_the_panel_on_the_screen) {
+    const auto near = [](float a, float b) { return std::fabs(a - b) < 1e-3f; };
+    CHECK(near(panel::unit_for(ImVec2(1280, 720), 1.0f), 1.0f));
+    CHECK(near(panel::unit_for(ImVec2(3840, 2160), 1.0f), 3.0f));
+    CHECK(near(panel::unit_for(ImVec2(3840, 2160), 0.5f), 1.5f));
+    CHECK(near(panel::unit_for(ImVec2(1920, 1080), 0.5f), 0.75f));
+    CHECK(near(panel::unit_for(ImVec2(1280, 720), 0.5f), 0.75f));       // smaller could not be read
+    CHECK(near(panel::unit_for(ImVec2(640, 360), 0.5f), 0.5f));         // and a small window is as it was before
+    CHECK(near(panel::unit_for(ImVec2(1280, 720), 1.3f), 1.3f));
+    CHECK(near(panel::unit_for(ImVec2(820, 720), 1.3f), 1.0f));         // the widest page needs all of it
+    CHECK(near(panel::unit_for(ImVec2(1280, 720), 50.0f), 1.3f));
+}
+
+// Every page and two of the questions, on screens of all shapes: what can be clicked is on the screen, and a draw list holds it all.
+NXTEST_ALONE(every_page_fits_at_every_size) {
+    const ImVec2 screens[] = {{1280, 720}, {1280, 800}, {1920, 1080}, {3440, 1440}, {3840, 2160}, {5120, 1440}, {1024, 768}, {1080, 1920}};
+    Menu m;
+    std::string err;
+    int most = 0;
+    const auto look = [&](const char* what) {
+        m.frames(2);
+        const ImDrawData* d = ImGui::GetDrawData();
+        for (const ImDrawList* l : d->CmdLists) {
+            most = std::max(most, l->VtxBuffer.Size);
+            CHECK(l->VtxBuffer.Size < 65536);
+        }
+        if (!panel::inside()) std::printf("    off the screen: %s at %.0f x %.0f, size %g\n", what, static_cast<double>(d->DisplaySize.x), static_cast<double>(d->DisplaySize.y), m.ini_value("f1_menu_size", 1.0));
+        CHECK(panel::inside());
+    };
+    for (const ImVec2 s : screens) {
+        ImGui::GetIO().DisplaySize = s;
+        for (const char* size : {"0.5", "1", "1.3"}) {
+            REQUIRE(nxrt::config_write("xc3", "f1_menu_size", size, &err));
+            REQUIRE(nxrt::config_write("xc3", "f1_menu_background", "0.1", &err));
+            for (int p = 0; p < 12; ++p) {
+                look("a page");
+                if (p == 0) {
+                    m.key(ImGuiKey_Q);
+                    look("the quit question");
+                    m.key(ImGuiKey_Escape);
+                    REQUIRE(m.enter("go:search"));          // the longest page there is
+                    look("all settings");
+                    m.key(ImGuiKey_Escape);
+                }
+                if (p == 10) {
+                    REQUIRE(m.enter("cheats_ask"));
+                    look("the cheats question");
+                    m.key(ImGuiKey_Escape);
+                }
+                m.page(1);
+            }
+        }
+    }
+    std::printf("    points in the fullest list: %d\n", most);
+}
+
+NXTEST_ALONE(a_smaller_panel_holds_more) {
+    Menu m;
+    const float all = panel::body().w / panel::unit(), wide = panel::covered();
+    std::string err;
+    REQUIRE(nxrt::config_write("xc3", "f1_menu_size", "0.75", &err));
+    m.frames(2);
+    CHECK(panel::body().w / panel::unit() > all * 1.4f);
+    CHECK(panel::covered() < wide * 0.76f);
+    REQUIRE(nxrt::config_write("xc3", "f1_menu_size", "1.3", &err));
+    m.frames(2);
+    CHECK(panel::covered() > wide * 1.29f);
+}
+
+// The size waits until the slider is let go. On a page that is long enough at both sizes the slider is still under the mouse then (the list of
+// all settings); a short one that no longer fills the panel moves up.
+NXTEST_ALONE(a_dragged_size_waits_for_the_mouse) {
+    Menu m("", "en", ImVec2(2560, 1440));
+    REQUIRE(m.enter("go:search"));
+    for (const float to : {0.05f, 0.95f, 0.5f}) {
+        REQUIRE(m.to("f1_menu_size"));
+        m.key(ImGuiKey_DownArrow, 6);       // away from the lower edge, where a larger row would not fit
+        m.key(ImGuiKey_UpArrow, 6);
+        m.frames(60);
+        const panel::Spot t = panel::track("f1_menu_size");
+        REQUIRE(t.w > 0.0f);
+        const float u = panel::unit(), x = t.x + t.w * to;
+        m.mouse(t.x + t.w * 0.3f, t.y);
+        m.button(true);
+        for (int i = 1; i <= 10; ++i) {
+            m.mouse(t.x + t.w * (0.3f + (to - 0.3f) * static_cast<float>(i) / 10.0f), t.y);
+            CHECK_EQ(panel::unit(), u);
+            CHECK(std::fabs(panel::track("f1_menu_size").x - t.x) < 0.01f && std::fabs(panel::track("f1_menu_size").y - t.y) < 0.01f);
+        }
+        m.frames(10);
+        const double set = m.ini_value("f1_menu_size", 1.0);
+        CHECK(std::fabs(set - (0.5 + 0.8 * static_cast<double>(to))) < 0.026);      // already written
+        m.button(false);
+        m.frames(10);
+        CHECK(std::fabs(panel::unit() - 2.0f * static_cast<float>(set)) < 1e-3f);
+        const panel::Spot n = panel::track("f1_menu_size");
+        CHECK(n.w > 0.0f && std::fabs(n.y - t.y) < n.h * 0.5f);
+        std::printf("    %.2f: the line went from y %.0f to %.0f, half its height is %.0f; the mouse at x %.0f, the line %.0f to %.0f\n", set, static_cast<double>(t.y), static_cast<double>(n.y),
+                    static_cast<double>(n.h * 0.5f), static_cast<double>(x), static_cast<double>(n.x), static_cast<double>(n.x + n.w));
+        CHECK_EQ(panel::focused(), std::string("f1_menu_size"));
+        CHECK_EQ(m.ini_value("f1_menu_size", 1.0), set);        // letting go changed nothing by itself
+    }
+    m.key(ImGuiKey_Delete);
+    m.frames(5);
+    CHECK_EQ(m.ini_value("f1_menu_size", 0.0), 1.0);
+    CHECK_EQ(panel::unit(), 2.0f);
+}
+
+// Keyboard and controller: every step shows at once, the row stays chosen, and the default is one button away from anywhere.
+NXTEST_ALONE(size_and_ground_with_keys_and_back) {
+    Menu m("", "en", ImVec2(1920, 1080));
+    const ImGuiKey sets[2][3] = {{ImGuiKey_LeftArrow, ImGuiKey_RightArrow, ImGuiKey_Delete}, {ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadFaceLeft}};
+    m.page(8);
+    for (const auto& k : sets) {
+        REQUIRE(m.to("f1_menu_size"));
+        m.key(k[0]);
+        CHECK(std::fabs(panel::unit() - 1.5f * 0.95f) < 1e-3f);
+        m.key(k[0], 20);
+        CHECK(std::fabs(m.ini_value("f1_menu_size", 1.0) - 0.5) < 1e-6);
+        CHECK_EQ(panel::focused(), std::string("f1_menu_size"));
+        m.key(k[1], 30);
+        CHECK(std::fabs(m.ini_value("f1_menu_size", 1.0) - 1.3) < 1e-6);
+        CHECK(panel::track("f1_menu_size").w > 0.0f);
+        m.key(k[2]);
+        CHECK_EQ(m.ini_value("f1_menu_size", 0.0), 1.0);
+        REQUIRE(m.to("f1_menu_background"));
+        CHECK(!m.find("f1_menu_background")->row.changed);
+        m.key(k[0], 30);
+        CHECK(std::fabs(m.ini_value("f1_menu_background", 1.0) - 0.1) < 1e-6);
+        m.key(k[1], 30);
+        CHECK_EQ(m.ini_value("f1_menu_background", 0.0), 1.0);
+        m.key(k[2]);
+        CHECK(std::fabs(m.ini_value("f1_menu_background", 0.0) - 0.95) < 1e-6);
+        CHECK(!m.find("f1_menu_background")->row.changed);
+    }
+}
+
+NXTEST_ALONE(odd_values_from_the_file_do_no_harm) {
+    Menu m;
+    std::string err;
+    for (const char* v : {"99", "-3", "0", "nan", "inf", "small", "0.93"}) {
+        REQUIRE(nxrt::config_write("xc3", "f1_menu_size", v, &err));
+        REQUIRE(nxrt::config_write("xc3", "f1_menu_background", v, &err));
+        m.frames(10);
+        CHECK(panel::unit() >= 0.75f && panel::unit() <= 1.3f);
+        CHECK(panel::inside());
+    }
+    m.page(8);
+    for (const char* id : {"f1_menu_size", "f1_menu_background"}) {
+        REQUIRE(nxrt::config_write("xc3", id, "99", &err));
+        REQUIRE(m.to(id));
+        m.key(ImGuiKey_Delete);
+        CHECK(std::fabs(m.ini_value(id, 0.0) - (std::string(id) == "f1_menu_size" ? 1.0 : 0.95)) < 1e-6);
+    }
 }

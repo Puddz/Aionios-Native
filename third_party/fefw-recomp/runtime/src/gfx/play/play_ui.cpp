@@ -2492,6 +2492,15 @@ void tab_overlay(UiHost& host, const LiveStatus& live, Page& p, float bottom_h) 
                         "按 F1 打开的菜单：屏幕左侧的面板，或之前的窗口。两者的设置相同。立即生效。",
                         "The menu that F1 opens: the panel at the left side of the screen, or the window it had before. Both have the same settings. Applies at once.",
                         "xc3", "f1_menu", "panel", kMenus, kMenusZh, kMenusEn, 2, false);
+        const auto percent = [](float v) { return static_cast<int>(std::lround(v * 100.0f)); };
+        card_ini_percent(p, "f1_menu_size", "侧边面板大小", "Side panel size",
+                         "屏幕左侧的设置面板的大小，越小一次能看到的设置越多。不影响此窗口。",
+                         "The size of the settings panel at the left side of the screen: smaller shows more settings at once. This window keeps its size.",
+                         "xc3", "f1_menu_size", 1.0, percent(panel::kSizeMin), percent(panel::kSizeMax), 5);
+        card_ini_percent(p, "f1_menu_background", "侧边面板背景", "Side panel background",
+                         "屏幕左侧的设置面板的背景不透明度。数值越低，调整设置时越能看清后面的游戏画面。不影响此窗口。",
+                         "How solid the background of the settings panel at the left side of the screen is. Lower lets you see the game behind it. This window stays as it is.",
+                         "xc3", "f1_menu_background", 0.95, percent(panel::kGroundMin), 100, 5);
     }
 
     if (g_col.on) return;

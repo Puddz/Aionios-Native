@@ -60,8 +60,14 @@ struct Dialog {
     bool danger = false;
 };
 
+// How large the panel may be made and how solid its ground, as shares. At kGround it looks as it was designed: nearly solid, not quite.
+constexpr float kSizeMin = 0.5f, kSizeMax = 1.3f, kGroundMin = 0.1f, kGround = 0.95f;
+
 struct View {
     bool zh = false;
+    float size = 1.0f;                  // of everything in it; a smaller panel has room for more rows
+    float ground = kGround;
+    bool sliding = false;               // the place of a slider that was let go is not in its setting yet: the size waits for it
     MenuGlyphs glyphs;                  // controller symbols for this pad's mapping and prompt style (play::menu_glyphs)
     std::vector<Rail> rail;
     int page = 0, rail_on = 0;
@@ -99,6 +105,12 @@ std::string focused();
 const std::vector<Item>& shown();         // what the last draw had, for the tests
 ImVec4 body();                          // where a page that draws itself goes: x, y, width, height in pixels
 float unit();                           // pixels per unit
+float scale();                          // unit() against what it is at size 1
+// Pixels per unit in a picture of this size. Text stays large enough to read, and the widest page on the screen, whatever `size` asks for.
+float unit_for(ImVec2 display, float size);
+struct Spot { float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f; };
+Spot track(const std::string& id);      // the line of a slider on the screen, in pixels; w is 0 when it is not there. For the tests
+bool inside();                          // everything of the last draw that can be clicked is on the screen. For the tests
 float covered();                        // how much of the left side the panel covers in this frame, in pixels; 0 when it is closed
 
 }  // namespace nxrt::play::panel

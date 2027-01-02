@@ -261,6 +261,11 @@ std::string tidy_help(const std::string& id, std::string t) {
     return t;
 }
 
+float menu_share(const char* key, float def, float lo, float hi) {        // [xc3] f1_menu_size, f1_menu_background
+    const double v = config_get_double("xc3", key, def);
+    return std::isfinite(v) ? static_cast<float>(std::clamp<double>(v, lo, hi)) : def;
+}
+
 // Reads every setting again. `first`: what is in force now is what the game started with.
 void collect(UiHost& host, Page& p) {
     const LiveStatus live = host.status();
@@ -309,6 +314,12 @@ void collect(UiHost& host, Page& p) {
             if (const size_t q = t.find(cut); q != std::string::npos) t.resize(q);
         std::string& note = s.rows[i->second].row.note;
         note += (note.empty() ? "" : "\n") + t;
+    }
+    if (const auto i = s.at.find("f1_menu_size"); i != s.at.end()) {
+        const ImVec2 d = ImGui::GetIO().DisplaySize;
+        const float size = menu_share("f1_menu_size", 1.0f, panel::kSizeMin, panel::kSizeMax), want = panel::unit_for(d, 1.0f) * size, u = panel::unit_for(d, size);
+        if (u > want * 1.001f) s.rows[i->second].row.note = tr("在这个窗口中已是仍可阅读的最小尺寸。", "As small as it stays readable in this window.");
+        else if (u < want * 0.999f) s.rows[i->second].row.note = tr("在这个窗口中已是最大尺寸。", "As large as fits this window.");
     }
     s.next_collect = ImGui::GetTime() + 0.1;
     s.rebuild = true;
@@ -912,6 +923,9 @@ void frame(UiHost& host, gfx::Overlay* ov) {
 
     panel::View& v = s.view;
     v.glyphs = glyphs_now(p.edit.prompts.style, p.edit.pad);
+    v.size = menu_share("f1_menu_size", 1.0f, panel::kSizeMin, panel::kSizeMax);
+    v.ground = menu_share("f1_menu_background", panel::kGround, panel::kGroundMin, 1.0f);
+    v.sliding = !s.slide.empty();
     v.typing = s.page == kSearch && panel::focused() == "query";
     g_typing = v.typing;
     if (host.capturing()) {
@@ -942,7 +956,8 @@ void frame(UiHost& host, gfx::Overlay* ov) {
         ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.75f, 0.26f, 0.12f, 1.0f));
         // The form is made for the window menu, whose text keeps its size on a large picture; here it grows with the panel.
         const ImGuiStyle& st = ImGui::GetStyle();
-        const float grow = std::max(1.0f, 15.5f * panel::unit() / ImGui::GetFontSize());
+        const float font = ImGui::GetFontSize(), one = std::max(1.0f, 15.5f * panel::unit() / panel::scale() / font);
+        const float grow = std::max(one * panel::scale(), std::min(one, 14.0f / font));       // in a small panel not below 14 pixels: there is room
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(st.FramePadding.x * grow, st.FramePadding.y * grow));
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(st.ItemSpacing.x * grow, st.ItemSpacing.y * grow));
         ImGui::PushStyleVar(ImGuiStyleVar_ItemInnerSpacing, ImVec2(st.ItemInnerSpacing.x * grow, st.ItemInnerSpacing.y * grow));

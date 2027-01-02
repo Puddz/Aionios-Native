@@ -57,6 +57,9 @@ struct State {
     std::array<bool, 0x2200> has{};
 
     float u = 1.0f, H = 720.0f;         // pixels per unit, the picture's height in units
+    float size = 1.0f, ground = kGround;    // the size in use: a new one waits while a slider is held, so that it stays under the mouse
+    bool fresh_size = true;             // just opened: nothing to wait for
+    bool on_card = false;               // drawing on the light card, which is never see-through
     ImDrawList* dl = nullptr;
     std::vector<Hit> hits;
     std::vector<Item> items;            // of the last draw
@@ -137,13 +140,47 @@ float ascent(const Face& f) {
     return b->Size > 0.0f ? b->Ascent * f.px / b->Size : f.px * 0.75f;
 }
 
+// ---- the ground, which can be made see-through ----
+
+int ground_alpha(int a) {               // a: how solid this part is at kGround
+    const float f = static_cast<float>(a);
+    return static_cast<int>(std::lround(g.ground <= kGround ? f * g.ground / kGround : f + (255.0f - f) * (g.ground - kGround) / (1.0f - kGround)));
+}
+
+// The dark edge round light text and lines, which keeps them readable when the game shows through; 0: none is needed.
+float edge_need() { return std::clamp((0.85f - g.ground) / 0.35f, 0.0f, 1.0f); }
+ImU32 edge_colour(ImU32 c) {
+    const float need = edge_need();
+    if (need <= 0.0f || g.on_card || g.dl->VtxBuffer.Size > 50000) return 0;       // a draw list ends at 65536 points
+    const ImVec4 v = ImGui::ColorConvertU32ToFloat4(c);
+    if (0.3f * v.x + 0.59f * v.y + 0.11f * v.z < 0.5f) return 0;                    // dark text stands on something light
+    return rgb(0x060b10, static_cast<int>(215.0f * need * std::min(1.0f, v.w * 1.5f)));
+}
+
+// A colour that has such an edge: the quiet greys are nearly white then, or they would be lost in the picture behind them.
+ImU32 over_game(ImU32 c) {
+    const ImVec4 v = ImGui::ColorConvertU32ToFloat4(c);
+    if (std::max({v.x, v.y, v.z}) - std::min({v.x, v.y, v.z}) > 0.2f) return c;
+    const float k = 0.75f * edge_need();
+    return ImGui::ColorConvertFloat4ToU32(ImVec4(v.x + (1.0f - v.x) * k, v.y + (1.0f - v.y) * k, v.z + (1.0f - v.z) * k, v.w));
+}
+
+void glyphs(const Face& f, ImVec2 p, ImU32 col, const char* b, const char* e, float wrap = 0.0f) {
+    if (const ImU32 dark = edge_colour(col)) {
+        const float o = std::max(1.0f, 0.9f * g.u);
+        for (const ImVec2 d : {ImVec2(-o, -o), ImVec2(o, -o), ImVec2(-o, o), ImVec2(o, o)}) g.dl->AddText(f.font, f.px, ImVec2(p.x + d.x, p.y + d.y), dark, b, e, wrap);
+        col = over_game(col);
+    }
+    g.dl->AddText(f.font, f.px, p, col, b, e, wrap);
+}
+
 // One line on a baseline. align: 0 from x to the right, 1 ends at x, 0.5 around it.
 void text(Type t, float x, float base, ImU32 col, const std::string& s, float align = 0.0f) {
     if (s.empty()) return;
     const Face f = face(t, s.c_str(), end_of(s));
     if (align > 0.0f) x -= align * f.font->CalcTextSizeA(f.px, FLT_MAX, 0.0f, s.c_str(), end_of(s)).x / g.u;
     const ImVec2 p(std::floor(x * g.u), std::floor(base * g.u - ascent(f)));
-    g.dl->AddText(f.font, f.px, p, col, s.c_str(), end_of(s));
+    glyphs(f, p, col, s.c_str(), end_of(s));
     if (f.faux) g.dl->AddText(f.font, f.px, ImVec2(p.x + std::max(1.0f, 0.4f * g.u), p.y), col, s.c_str(), end_of(s));
 }
 
@@ -196,7 +233,7 @@ float para(Type t, float x, float y, float w, ImU32 col, const std::string& s, b
     if (s.empty()) return 0.0f;
     const Face f = face(t, s.c_str(), end_of(s));
     const std::string lines = break_cjk(f, s, w * g.u);
-    if (paint) g.dl->AddText(f.font, f.px, ImVec2(std::floor(x * g.u), std::floor(y * g.u)), col, lines.c_str(), end_of(lines), w * g.u + 1.0f);
+    if (paint) glyphs(f, ImVec2(std::floor(x * g.u), std::floor(y * g.u)), col, lines.c_str(), end_of(lines), w * g.u + 1.0f);
     return f.font->CalcTextSizeA(f.px, FLT_MAX, w * g.u + 1.0f, lines.c_str(), end_of(lines)).y / g.u;
 }
 
@@ -236,6 +273,10 @@ void stroke(ImU32 c, float w, bool closed) {
 // the right), anything else an SVG path of M, L, H, V, C and Z in both cases.
 void icon(const char* d, float x, float y, float size, ImU32 col, float w = 1.7f) {
     const float k = size / 24.0f;
+    if (const ImU32 dark = edge_colour(col)) {
+        icon(d, x, y, size, dark, w + 2.4f / k);
+        col = over_game(col);
+    }
     w *= k;
     const auto P = [&](float px, float py) { return at(x + px * k, y + py * k); };
     while (*d) {
@@ -307,6 +348,10 @@ void again(float x, float y, ImU32 c) {     // a turning arrow: waits for a rest
 }
 
 void chevron(float x, float y, float dir, float r, ImU32 c, float w) {
+    if (const ImU32 dark = edge_colour(c)) {
+        chevron(x, y, dir, r, dark, w + 2.0f);
+        c = over_game(c);
+    }
     g.dl->PathLineTo(at(x - dir * r * 0.5f, y - r));
     g.dl->PathLineTo(at(x + dir * r * 0.5f, y));
     g.dl->PathLineTo(at(x - dir * r * 0.5f, y + r));
@@ -456,6 +501,7 @@ std::vector<std::array<std::string, 2>> stop_labels(const Row& r) {
 void card(float y0, float y1) {
     constexpr float cut = 14.0f;
     ImDrawList& d = *g.dl;
+    g.on_card = true;                   // until the next item
     for (int i = 0; i < 4; ++i) {       // a soft shadow
         const float o = 2.0f + 3.0f * static_cast<float>(i);
         box(kRowL - o * 0.5f, y0 + 3.0f, kRowR + o * 0.5f, y1 + o, rgb(0x000000, 20), 6.0f);
@@ -850,6 +896,7 @@ void opened(bool by_pad) {
     g.quit_armed = false;
     g.opened = ImGui::GetTime();
     g.follow = true;
+    g.fresh_size = true;
 }
 
 void focus(const std::string& id) {
@@ -860,6 +907,23 @@ void focus(const std::string& id) {
 std::string focused() { return g.focus; }
 const std::vector<Item>& shown() { return g.items; }
 float unit() { return g.u; }
+float unit_for(ImVec2 display, float size) {
+    constexpr float kSmallest = 0.75f;      // text of 12 to 14 pixels
+    const float fits = display.x / 820.0f, one = std::max(0.25f, std::min(display.y / 720.0f, fits)), u = one * std::clamp(size, kSizeMin, kSizeMax);
+    return size < 1.0f ? std::max(u, std::min(one, kSmallest)) : std::min(u, std::max(one, fits));
+}
+float scale() { return g.u / unit_for(ImGui::GetIO().DisplaySize, 1.0f); }
+Spot track(const std::string& id) {
+    for (const Hit& h : g.hits)
+        if (h.what == What::Track && g.items[static_cast<size_t>(h.item)].id == id) return {h.a * g.u, (h.y0 + h.y1) * 0.5f * g.u, (h.b - h.a) * g.u, (h.y1 - h.y0) * g.u};
+    return {};
+}
+bool inside() {
+    const ImVec2 d = ImGui::GetIO().DisplaySize;
+    for (const Hit& h : g.hits)
+        if (h.what != What::Block && h.y1 > h.y0 && (h.x0 < -0.5f || h.y0 < -0.5f || h.x1 * g.u > d.x + 0.5f || h.y1 * g.u > d.y + 0.5f)) return false;
+    return true;
+}
 ImVec4 body() {
     const float bottom = g.H - (g.waits ? 112.0f : 66.0f);
     return ImVec4(kRowL * g.u, kTop * g.u, (g.edge - kRowL - 14.0f) * g.u, (bottom - kTop) * g.u);
@@ -1012,8 +1076,19 @@ std::vector<Action> input(const Dialog* dlg, bool listening, bool own_busy) {
 void draw(const View& v, const Dialog* dlg) {
     const ImGuiIO& io = ImGui::GetIO();
     find_fonts();
-    g.u = std::max(0.25f, std::min(io.DisplaySize.y / 720.0f, io.DisplaySize.x / 820.0f));
+    if (g.fresh_size || (g.drag.empty() && !g.bar && !v.sliding)) g.size = v.size;
+    const float was_u = g.u;
+    g.u = unit_for(io.DisplaySize, g.size);
     g.H = io.DisplaySize.y / g.u;
+    g.ground = v.own ? std::max(v.ground, kGround) : std::clamp(v.ground, kGroundMin, 1.0f);     // a page that draws itself has no edge round its text
+    if (const int f = focus_index(); g.u != was_u && !g.fresh_size && g.page == v.page && f >= 0 && static_cast<size_t>(f) < g.top.size()) {
+        // what is under the mouse stays there, or the middle of the row that is being used
+        const float y0 = kTop + g.top[static_cast<size_t>(f)] - g.scroll, y1 = y0 + g.high[static_cast<size_t>(f)], my = io.MousePos.y / was_u;
+        const float y = !g.pad && my >= y0 && my < y1 ? my : (y0 + y1) * 0.5f;
+        if (y > kTop && y < kTop + g.view) g.anchor = std::max(0.0f, y * was_u / g.u - (y - y0) - kTop);
+    }
+    g.fresh_size = false;
+    g.on_card = false;
     g.zh = v.zh;
     g.glyphs = v.glyphs;
     g.edge = v.own ? kOwnEdge : kEdge;
@@ -1075,20 +1150,22 @@ void draw(const View& v, const Dialog* dlg) {
     // the panel and the rail
     hit(0.0f, 0.0f, g.edge, g.H, What::Block);
     const float fade = kRail + (g.edge - kRail) * 0.82f;
-    box(kRail, 0.0f, fade, g.H, rgb(0x101b25, 0xf0));
-    g.dl->AddRectFilledMultiColor(at(fade, 0.0f), at(g.edge, g.H), rgb(0x101b25, 0xf0), rgb(0x101b25, 0xdc), rgb(0x101b25, 0xdc), rgb(0x101b25, 0xf0));
-    box(0.0f, 0.0f, kRail, g.H, rgb(0x0b131b, 0xf4));
+    const ImU32 base = rgb(0x101b25, ground_alpha(0xf0)), thin = rgb(0x101b25, ground_alpha(0xdc));
+    box(kRail, 0.0f, fade, g.H, base);
+    g.dl->AddRectFilledMultiColor(at(fade, 0.0f), at(g.edge, g.H), base, thin, thin, base);
+    box(0.0f, 0.0f, kRail, g.H, rgb(0x0b131b, ground_alpha(0xf4)));
     const int rn = static_cast<int>(v.rail.size());
     const float rh = rn ? std::min(67.0f, (g.H - 20.0f) / static_cast<float>(rn)) : 0.0f;
+    const float pic = rh < 52.0f ? 20.0f : 24.0f, mid = rh < 52.0f ? 1.5f : 0.0f;      // closer together in a large panel, whose picture is lower
     for (int k = 0; k < rn; ++k) {
         const Rail& r = v.rail[static_cast<size_t>(k)];
         const float y = 10.0f + static_cast<float>(k) * rh;
         const bool cur = k == v.rail_on, hot = over(0.0f, y, kRail, y + rh);
         if (hot && !cur) box(0.0f, y, kRail, y + rh, rgb(0xffffff, 16));
         if (cur) g.dl->AddRectFilledMultiColor(at(0.0f, y + 7.0f), at(4.0f, y + rh - 7.0f), rgb(0xffc56b), rgb(0xffc56b), rgb(0xe2552a), rgb(0xe2552a));
-        icon(r.icon, kRail * 0.5f - 12.0f, y + rh * 0.5f - 22.0f, 24.0f, cur ? rgb(0xffb35c) : hot ? kWhite : kDim);
+        icon(r.icon, (kRail - pic) * 0.5f, y + rh * 0.5f + 2.0f - pic + mid, pic, cur ? rgb(0xffb35c) : hot ? kWhite : kDim);
         const Type t{13.5f};
-        text(t, kRail * 0.5f, y + rh * 0.5f + 18.0f, cur || hot ? kWhite : kDim, shorten(t, r.label, kRail - 6.0f), 0.5f);
+        text(t, kRail * 0.5f, y + rh * 0.5f + 18.0f - 2.0f * mid, cur || hot ? kWhite : kDim, shorten(t, r.label, kRail - 6.0f), 0.5f);
         hit(0.0f, y, kRail, y + rh, What::Rail, -1, r.page);
     }
 
@@ -1179,6 +1256,7 @@ void draw(const View& v, const Dialog* dlg) {
                 if (before == Item::Kind::Row || before == Item::Kind::Keys) box(kRowL, iy - 0.5f, kRowR, iy + 0.5f, rgb(0xffffff, 0x18));
             }
             item(it, k, k == on, iy, true);
+            g.on_card = false;
         }
         g.dl->PopClipRect();
         for (size_t k = h0; k < g.hits.size(); ++k) {       // what is cut off cannot be clicked
@@ -1242,7 +1320,9 @@ void draw(const View& v, const Dialog* dlg) {
         const float h = para(t, kL, 0.0f, kR - kL - 6.0f, kWhite, v.toast, false) + 20.0f, y1 = bottom - 4.0f;
         box(kRowL, y1 - h, kRowR, y1, rgb(0x24384a, 250), 3.0f);
         box(kRowL, y1 - h, kRowL + 4.0f, y1, v.toast_warn ? kFire : kGold);
+        g.on_card = true;
         para(t, kL, y1 - h + 10.0f, kR - kL - 6.0f, kWhite, v.toast, true);
+        g.on_card = false;
     }
     if (dlg) draw_dialog(*dlg);
 

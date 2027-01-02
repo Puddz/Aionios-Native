@@ -99,6 +99,8 @@ constexpr HelpText kHelp[] = {
     {"fps_detail", "只显示 FPS、简洁统计，或完整的性能面板。", "Only the frame rate, a few figures more, or the full performance panel."},
     {"fps_shots", "用 F12 保存的截图中也包含帧率显示。", "Also shows it in screenshots saved with F12."},
     {"fps_key", "选择另一个按键来开关帧率显示。", "Picks another key for the counter."},
+    {"f1_menu_size", "侧边面板的大小。越小，一次能看到的设置越多。用鼠标拖动时，松开后生效。", "Smaller shows more settings at once. With the mouse, it changes when you let go."},
+    {"f1_menu_background", "面板背景的不透明度。数值越低，调整设置时越能看清后面的游戏画面。「报告」页保持不透明。", "How solid the panel is. Lower shows the game behind it while you change settings. The Report page stays solid."},
     {"menu_lang", "此设置菜单的语言。", "The language of this menu."},
 };
 
