@@ -230,7 +230,7 @@ function choiceAllowed(choice) {
 function applyDeviceCaps() {
   for (const c of Object.values(controls)) {
     const s = c.setting;
-    if (s.dynamic || !s.choices.some((ch) => ch.requires)) continue;
+    if (s.dynamic || !s.choices || !s.choices.some((ch) => ch.requires)) continue;   // a slider has no choices
     const current = c.input.value;
     c.input.length = 0;
     for (const ch of s.choices) if (choiceAllowed(ch)) c.input.add(new Option(ch.label, ch.value));
