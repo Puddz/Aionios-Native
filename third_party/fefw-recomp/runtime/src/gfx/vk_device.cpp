@@ -1375,8 +1375,7 @@ Device::~Device() {
     if (vma_) vmaDestroyAllocator(vma_);
     if (long_driver_calls().load(std::memory_order_acquire) > 0) {
         NXLOG_I(kTag, "a shader is still being built: the device is left to the end of the process");
-        delete impl_;
-        return;
+        return;                // impl_ stays too: the driver may still report to the messenger, which uses it
     }
     extras::streamline_shutdown();
     if (device_) vkDestroyDevice(device_, nullptr);

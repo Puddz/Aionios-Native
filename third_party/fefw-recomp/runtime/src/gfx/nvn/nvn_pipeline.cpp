@@ -14,6 +14,7 @@
 #include <fstream>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <string>
 #include <thread>
@@ -1717,19 +1718,6 @@ VkPipeline graphics_pipeline(const GraphicsKey& key, const ProgLayout& layout) {
     return pipe;
 }
 
-// One compute pipeline built on a worker (compute_pipeline_later), `result` and `pipe` are the worker's until `done`. The driver cannot be
-// stopped in the middle of one, and it may need 45 s. So nothing waits for the worker at the end of the game: the thread is detached, it holds
-// this object itself, and what the driver still reads (module, layout, device) is left alone (pipeline_shutdown, ~Device).
-struct LaterCompute {
-    const ShaderInfo* cs = nullptr;
-    VkPipelineLayout layout = VK_NULL_HANDLE;
-    VkShaderModule module = VK_NULL_HANDLE;
-    std::atomic<bool> done{false};
-    VkResult result = VK_SUCCESS;
-    VkPipeline pipe = VK_NULL_HANDLE;
-};
-static std::shared_ptr<LaterCompute> g_later;      // render thread. Set: one is under way or not taken yet
-
 struct ComputeInfo {
     VkPipelineShaderStageRequiredSubgroupSizeCreateInfo subgroup{};
     VkComputePipelineCreateInfo info = {VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, ubo_robustness()};
@@ -1743,6 +1731,19 @@ struct ComputeInfo {
     }
     ComputeInfo(const ComputeInfo&) = delete;      // info points into this object
 };
+
+// One compute pipeline built on a worker (compute_pipeline_later), `result` and `pipe` are the worker's until `done`. The driver cannot be
+// stopped in the middle of one, and it may need 45 s. So nothing waits for the worker at the end of the game: the thread is detached, it holds
+// this object itself, and what the driver still reads (module, layout, device) is left alone (pipeline_shutdown, ~Device).
+struct LaterCompute {
+    const ShaderInfo* cs = nullptr;
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    std::optional<ComputeInfo> ci;      // filled before the worker starts: it asks the device object for things, which may be gone by then
+    std::atomic<bool> done{false};
+    VkResult result = VK_SUCCESS;
+    VkPipeline pipe = VK_NULL_HANDLE;
+};
+static std::shared_ptr<LaterCompute> g_later;      // render thread. Set: one is under way or not taken yet
 
 static void put_compute(const ShaderInfo* cs, VkPipelineLayout layout, VkResult r, VkPipeline pipe) {
     if (r != VK_SUCCESS) {
@@ -1808,15 +1809,14 @@ bool compute_pipeline_later(const ShaderInfo* cs, const ProgLayout& layout) {
     g_later = std::make_shared<LaterCompute>();
     g_later->cs = cs;
     g_later->layout = layout.layout;
-    g_later->module = m;
+    g_later->ci.emplace(m, layout.layout);
     gfx::long_driver_calls().fetch_add(1, std::memory_order_acq_rel);
     std::thread([job = g_later, hash = cs->hash, dev = vkdev()] {
         log_set_thread_name("nvn-later");
         set_compile_thread_priority();
         const auto t0 = std::chrono::steady_clock::now();
-        ComputeInfo ci(job->module, job->layout);
         // Not through the cache file's object: its lock would be held for as long as the driver takes. The driver keeps the result by itself.
-        job->result = vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &ci.info, nullptr, &job->pipe);
+        job->result = vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &job->ci->info, nullptr, &job->pipe);
         NXLOG_I(kTag, "compute pipeline %s: built beside the game in %.0f ms", hash.c_str(),
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
         job->done.store(true, std::memory_order_release);

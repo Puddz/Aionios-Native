@@ -26,13 +26,13 @@ inline constexpr UpscalerShader kUpscalers[] = {
     {"02e3f1f27ca84bdf", 0.1f, false},        {"c8b4162afc86bd95", 0.1f, true},
     {"2e9a0182dadec2c5", 0.125f, false},      {"ba61214bfc59ac37", 0.125f, true},
     {"513c3ea80a1ed26d", 0.1875f, false},     {"c3d42ff7ca8d30f9", 0.1875f, true},
-    {"9d2efe26d94e3ac0", 0.25f, false},       {"78bc947095812690", 0.25f, true},         // 3 times
+    {"9d2efe26d94e3ac0", 0.25f, false},       {"78bc947095812690", 0.25f, true},         // 1.5 times
     {"3cc20daa2f951f59", 1.0f / 3.0f, false}, {"18829f40c63f42ff", 1.0f / 3.0f, true},
     {"cf5d263c77556fca", 5.0f / 14.0f, false}, {"6d5a88f1d4e9f076", 5.0f / 14.0f, true},
     {"d29a3dc0b189e8a8", 5.0f / 12.0f, false}, {"8e7b7053a7acc5b9", 5.0f / 12.0f, true},
     {"0794aaf86ae7fd58", 0.5f, false},        {"6139946183e76e3d", 0.5f, true},          // 2 times
     {"a1b29b13433d401a", 0.6f, false},        {"cf3c1fe23ee9d5c5", 0.6f, true},
-    {"75b42f9aa5c036fd", 1.0f, false},        {"0d9d5ea2ef6c2489", 1.0f, true},
+    {"75b42f9aa5c036fd", 1.0f, false},        {"0d9d5ea2ef6c2489", 1.0f, true},          // 3 times
 };
 
 // Index into kUpscalers, or -1. Asked once per compute shader, when it is loaded.
@@ -64,7 +64,7 @@ static_assert(kUpscaleStandinAt + sizeof(UpscaleStandin) == 0x400);
 inline constexpr uint32_t kUpscaleStandinGroup = 8;        // local size x, y
 
 // The target image can be larger than the game's (the picture is drawn at the player's resolution): scale_x, scale_y, and image_w, image_h are
-// its real size. False when the pushed numbers make no sense: nothing may be drawn with them.
+// its real size. False when the rectangle is empty or the pushed numbers make no sense: nothing may be drawn with them.
 inline bool upscale_standin_numbers(const UpscalerShader& s, const UpscalerPush& p, float scale_x, float scale_y, uint32_t image_w,
                                     uint32_t image_h, UpscaleStandin* out) {
     if (!(scale_x > 0.0f) || !(scale_y > 0.0f)) return false;

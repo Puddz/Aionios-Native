@@ -7479,7 +7479,7 @@ VkPipeline upscale_standin_plan(const ShaderInfo& cs, const ProgLayout& pl, Upsc
     const VkExtent3D e = tex_image_extent(dst, 0);
     if (!upscale_standin_numbers(kUpscalers[cs.upscaler], push, static_cast<float>(e.width) / static_cast<float>(dst->b.width),
                                  static_cast<float>(e.height) / static_cast<float>(dst->b.height), e.width, e.height, out)) {
-        log_once("upscale-standin-numbers", "the numbers pushed for an upscaler shader make no sense: the game's own shader is used");
+        log_once("upscale-standin-numbers", "the numbers pushed for an upscaler shader make no sense: nothing is drawn until the game's own shader is built");
         return VK_NULL_HANDLE;
     }
     g_storage_keep_scale = dst;
@@ -7612,6 +7612,8 @@ void do_dispatch(uint32_t x, uint32_t y, uint32_t z, uint64_t indirect) {
     UpscaleStandin standin_numbers;
     const VkPipeline standin = cs->upscaler >= 0 && upscale_standin_on() ? upscale_standin_plan(*cs, *pl, &standin_numbers) : VK_NULL_HANDLE;
     if (g_late_eval) late_eval_run();
+    // The stand-in cannot be used (an empty rectangle, a layout it does not know): still no waiting half a minute for the game's own shader.
+    if (!standin && cs->upscaler >= 0 && upscale_standin_on() && !compute_pipeline_later(cs, *pl)) return;
     prepare_textures(*pl);
     g_storage_keep_scale = nullptr;
     end_pass();
@@ -7683,6 +7685,7 @@ void do_dispatch(uint32_t x, uint32_t y, uint32_t z, uint64_t indirect) {
     if (standin) {
         if (g_cs_c0) vkCmdDispatch(F->cb, (standin_numbers.area[2] + kUpscaleStandinGroup - 1) / kUpscaleStandinGroup,
                                    (standin_numbers.area[3] + kUpscaleStandinGroup - 1) / kUpscaleStandinGroup, 1);
+        if (gpass_on()) gstamp("cs upscaler stand-in");
     } else if (indirect) {
         vkCmdDispatchIndirect(F->cb, ind.buffer, ind.offset);
     } else {
