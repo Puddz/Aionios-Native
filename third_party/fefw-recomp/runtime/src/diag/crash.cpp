@@ -26,6 +26,8 @@
 #include <eh.h>
 #include <werapi.h>
 #else
+#include <unistd.h>
+
 #include <typeinfo>
 #endif
 
@@ -402,22 +404,48 @@ void emit(const std::string& text) {
     for (;;) Sleep(1000);
 }
 
+std::atomic<DWORD> g_report_tid{0};       // the thread that writes the report
+
+// True: this thread may write its report. Another thread's report that is being written counts more than this one: it is waited for.
+bool take_report() {
+    const DWORD tid = GetCurrentThreadId();
+    if (!g_in_handler.exchange(true)) {
+        g_report_tid = tid;
+        return true;
+    }
+    if (g_report_tid.load() != tid) {
+        Sleep(10000);
+        TerminateProcess(GetCurrentProcess(), g_exit_code);
+    }
+    return false;                         // the report itself failed
+}
+
 LONG WINAPI crash_filter(EXCEPTION_POINTERS* ep) {
     if (ep && ep->ExceptionRecord && ep->ExceptionRecord->ExceptionCode == EXCEPTION_STACK_OVERFLOW &&
         g_overflow_reported.exchange(false))
         return EXCEPTION_CONTINUE_SEARCH;  // the vectored handler already wrote this report
-    if (g_in_handler.exchange(true)) second_exception();
+    if (!take_report()) second_exception();
     if (!ep || !ep->ExceptionRecord || !ep->ContextRecord) {
         g_in_handler = false;
         return EXCEPTION_CONTINUE_SEARCH;
     }
-    emit(build_report(ep->ExceptionRecord, ep->ContextRecord, GetCurrentThreadId()));
+    // As in report_abort: first a line that needs no memory. The guest's threads come here with an exception nobody caught.
+    char line[160];
+    std::snprintf(line, sizeof line, "crash: exception 0x%08lx on thread %s (tid %lu)", static_cast<unsigned long>(ep->ExceptionRecord->ExceptionCode),
+                  log_thread_name()[0] ? log_thread_name() : "-", static_cast<unsigned long>(GetCurrentThreadId()));
+    log_last_words(line);
+    try {
+        emit(build_report(ep->ExceptionRecord, ep->ContextRecord, GetCurrentThreadId()));
+    } catch (...) {
+        log_last_words("crash: no memory was left for the full report");
+    }
     if (g_terminate) TerminateProcess(GetCurrentProcess(), g_exit_code);
     g_in_handler = false;
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
 DWORD WINAPI overflow_thread(LPVOID) {
+    g_report_tid = GetCurrentThreadId();
     emit(build_report(&g_ov_rec, &g_ov_ctx, g_ov_tid));
     if (g_terminate) TerminateProcess(GetCurrentProcess(), g_exit_code);
     return 0;
@@ -425,17 +453,16 @@ DWORD WINAPI overflow_thread(LPVOID) {
 
 // ---- ends that pass no exception handler -----------------------------------------------------------------------------
 
-std::atomic<DWORD> g_abort_tid{0};
-
 // Writes the report for a program that is ending itself, then ends it. Returns only in tests (terminate = false).
 void report_abort(const char* title, const std::string& why) {
     const DWORD tid = GetCurrentThreadId();
-    if (g_in_handler.exchange(true)) {
-        if (g_abort_tid.load() == tid) second_exception();      // the report itself failed
-        Sleep(10000);                                           // another thread is writing its report: that one counts
-        TerminateProcess(GetCurrentProcess(), g_exit_code);
-    }
-    g_abort_tid = tid;
+    if (!take_report()) second_exception();
+#ifndef _WIN32
+    // The C library calls abort() for a damaged heap while it holds the heap's lock, and the report needs memory: it would wait for that
+    // lock for good. The alarm ends the program then; the line below is in the log by that time.
+    std::signal(SIGALRM, SIG_DFL);
+    alarm(10);
+#endif
     // First a line that needs no memory: running out of it is a common reason to be here.
     char line[160];
     std::snprintf(line, sizeof line, "crash: the game ends itself: %s on thread %s (tid %lu)", title,
@@ -456,6 +483,9 @@ void report_abort(const char* title, const std::string& why) {
         log_last_words("crash: no memory was left for the full report");
     }
     if (g_terminate) TerminateProcess(GetCurrentProcess(), g_exit_code);
+#ifndef _WIN32
+    alarm(0);
+#endif
     g_in_handler = false;
 }
 
@@ -526,7 +556,8 @@ void catch_aborts() {
         else g_shared_invalid = set;
     }
     // Some launchers switch off Windows' note of a crash for themselves and for all they start. That note is the only thing that
-    // names the file when a driver ends the process. No copy of the game's memory goes into it.
+    // names the file when a driver ends the process. The heap stays out of the small dump Windows may make for it; whether Windows
+    // sends such a note to Microsoft is the player's own Windows setting, as for every other program.
     SetErrorMode(GetErrorMode() & ~static_cast<UINT>(SEM_NOGPFAULTERRORBOX));
     if (const HMODULE k = GetModuleHandleA("kernel32.dll"))
         if (const auto flags = reinterpret_cast<HRESULT(WINAPI*)(DWORD)>(GetProcAddress(k, "WerSetFlags"))) flags(WER_FAULT_REPORTING_FLAG_NOHEAP);

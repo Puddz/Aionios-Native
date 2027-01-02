@@ -54,7 +54,7 @@ uint64_t gb_to_bytes(double gb) {
     return static_cast<uint64_t>(b);
 }
 
-// What programs can still ask for: on Windows memory and page file together (beyond it every request fails), on Linux memory.
+// What programs can still ask for: on Windows memory and page file together (beyond it requests fail, unless Windows can still make the page file larger), on Linux memory.
 uint64_t commit_free(const MEMORYSTATUSEX& ms) {
 #ifdef _WIN32
     return ms.ullAvailPageFile;

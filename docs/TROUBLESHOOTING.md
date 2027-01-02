@@ -48,8 +48,9 @@ Read the last lines of its play log, and `xc3_boot_crash.txt` beside the program
   text and the call stack (the function that threw it stands below `_CxxThrowException`).
 - **`launcher: Windows names the file that failed: ...`**: no code of the game was asked, which is what a graphics driver
   does when it ends the process (exit code `0xc0000409`). The line comes from Windows' own event log and has the file, its
-  version and the place in it; `the reason it gave` is the number the file left, 7 being its own `abort()`. A file other than
-  `xc3_rt.dll` or `xc3_boot.exe` is not ours.
+  version and the place in it; `the reason it gave` is the number the file left, 7 being its own `abort()`. It names
+  where the program stopped, not always who caused it: a heap our code damaged shows as `ntdll.dll`, and a driver can stop over
+  a wrong call of ours or a lack of memory.
 - **`memory:`** lines come every 10 s and at every change of 1 GB. A system with next to nothing free, with the page
   file counted, makes any program or driver fail. `memory sample` lines have the same for the graphics card.
 - **`MEMORY LIMIT EXCEEDED`**, exit code 3: the game stopped itself at its own memory limit.

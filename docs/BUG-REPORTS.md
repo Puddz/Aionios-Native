@@ -37,7 +37,8 @@ Reporting is optional. Opening this page or pressing F8 sends nothing.
 The log can show focus, window and controller changes before a crash. When the launcher survives
 the game process it also records abnormal exit codes or signals and, on Windows, which file the
 system's own event log names for the crash ([Troubleshooting](TROUBLESHOOTING.md#the-game-closes-by-itself)).
-Only the file's name, version and place go into the log. An abrupt shutdown may leave no diagnosis.
+Only the file's name, version and place go into the log. Windows' own error reporting works for the game as for
+any other program: whether Windows sends its note of a crash to Microsoft is a setting of Windows. An abrupt shutdown may leave no diagnosis.
 The launcher ZIP described below is a separate, more extensive local export.
 
 ## Reading a shortened play log
