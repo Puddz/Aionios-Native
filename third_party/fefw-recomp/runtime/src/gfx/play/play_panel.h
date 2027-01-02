@@ -107,7 +107,7 @@ ImVec4 body();                          // where a page that draws itself goes: 
 float unit();                           // pixels per unit
 float scale();                          // unit() against what it is at size 1
 // Pixels per unit in a picture of this size. Text stays large enough to read, and the widest page on the screen, whatever `size` asks for.
-float unit_for(ImVec2 display, float size);
+float unit_for(ImVec2 display, float size, bool zh = false);
 struct Spot { float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f; };
 Spot track(const std::string& id);      // the line of a slider on the screen, in pixels; w is 0 when it is not there. For the tests
 bool inside();                          // everything of the last draw that can be clicked is on the screen. For the tests

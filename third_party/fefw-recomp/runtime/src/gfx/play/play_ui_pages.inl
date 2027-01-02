@@ -317,7 +317,7 @@ void collect(UiHost& host, Page& p) {
     }
     if (const auto i = s.at.find("f1_menu_size"); i != s.at.end()) {
         const ImVec2 d = ImGui::GetIO().DisplaySize;
-        const float size = menu_share("f1_menu_size", 1.0f, panel::kSizeMin, panel::kSizeMax), want = panel::unit_for(d, 1.0f) * size, u = panel::unit_for(d, size);
+        const float size = menu_share("f1_menu_size", 1.0f, panel::kSizeMin, panel::kSizeMax), want = panel::unit_for(d, 1.0f) * size, u = panel::unit_for(d, size, g_zh);
         if (u > want * 1.001f) s.rows[i->second].row.note = tr("在这个窗口中已是仍可阅读的最小尺寸。", "As small as it stays readable in this window.");
         else if (u < want * 0.999f) s.rows[i->second].row.note = tr("在这个窗口中已是最大尺寸。", "As large as fits this window.");
     }

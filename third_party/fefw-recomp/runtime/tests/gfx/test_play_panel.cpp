@@ -503,6 +503,9 @@ NXTEST_ALONE(the_size_keeps_the_text_readable_and_the_panel_on_the_screen) {
     CHECK(near(panel::unit_for(ImVec2(3840, 2160), 0.5f), 1.5f));
     CHECK(near(panel::unit_for(ImVec2(1920, 1080), 0.5f), 0.75f));
     CHECK(near(panel::unit_for(ImVec2(1280, 720), 0.5f), 0.75f));       // smaller could not be read
+    CHECK(near(panel::unit_for(ImVec2(1920, 1080), 0.5f, true), 0.95f));        // Chinese needs more pixels
+    CHECK(near(panel::unit_for(ImVec2(1280, 720), 1.0f, true), 1.0f));
+    CHECK(near(panel::unit_for(ImVec2(3840, 2160), 0.5f, true), 1.5f));
     CHECK(near(panel::unit_for(ImVec2(640, 360), 0.5f), 0.5f));         // and a small window is as it was before
     CHECK(near(panel::unit_for(ImVec2(1280, 720), 1.3f), 1.3f));
     CHECK(near(panel::unit_for(ImVec2(820, 720), 1.3f), 1.0f));         // the widest page needs all of it

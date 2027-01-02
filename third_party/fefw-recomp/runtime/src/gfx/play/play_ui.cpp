@@ -536,7 +536,10 @@ bool noted(const char* id, const std::string& text) {
 
 // nxrt.ini, or the key's default while the defaults are collected
 std::string ini_str(const char* section, const char* key, const char* def) { return g_col.on && g_col.defaults ? std::string(def) : config_get_str(section, key, def); }
-double ini_num(const char* section, const char* key, double def) { return g_col.on && g_col.defaults ? def : config_get_double(section, key, def); }
+double ini_num(const char* section, const char* key, double def) {
+    const double v = g_col.on && g_col.defaults ? def : config_get_double(section, key, def);
+    return std::isfinite(v) ? v : def;      // "nan" typed by hand
+}
 bool ini_flag(const char* section, const char* key, bool def) { return g_col.on && g_col.defaults ? def : config_get_bool(section, key, def); }
 
 constexpr ImGuiKey kCardStepKeys[] = {

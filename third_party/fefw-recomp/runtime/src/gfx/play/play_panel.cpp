@@ -907,10 +907,10 @@ void focus(const std::string& id) {
 std::string focused() { return g.focus; }
 const std::vector<Item>& shown() { return g.items; }
 float unit() { return g.u; }
-float unit_for(ImVec2 display, float size) {
-    constexpr float kSmallest = 0.75f;      // text of 12 to 14 pixels
+float unit_for(ImVec2 display, float size, bool zh) {
+    const float smallest = zh ? 0.95f : 0.75f;      // text of 12 to 14 pixels; Chinese characters need more of them
     const float fits = display.x / 820.0f, one = std::max(0.25f, std::min(display.y / 720.0f, fits)), u = one * std::clamp(size, kSizeMin, kSizeMax);
-    return size < 1.0f ? std::max(u, std::min(one, kSmallest)) : std::min(u, std::max(one, fits));
+    return size < 1.0f ? std::max(u, std::min(one, smallest)) : std::min(u, std::max(one, fits));
 }
 float scale() { return g.u / unit_for(ImGui::GetIO().DisplaySize, 1.0f); }
 Spot track(const std::string& id) {
@@ -1078,7 +1078,7 @@ void draw(const View& v, const Dialog* dlg) {
     find_fonts();
     if (g.fresh_size || (g.drag.empty() && !g.bar && !v.sliding)) g.size = v.size;
     const float was_u = g.u;
-    g.u = unit_for(io.DisplaySize, g.size);
+    g.u = unit_for(io.DisplaySize, g.size, v.zh);
     g.H = io.DisplaySize.y / g.u;
     g.ground = v.own ? std::max(v.ground, kGround) : std::clamp(v.ground, kGroundMin, 1.0f);     // a page that draws itself has no edge round its text
     if (const int f = focus_index(); g.u != was_u && !g.fresh_size && g.page == v.page && f >= 0 && static_cast<size_t>(f) < g.top.size()) {
