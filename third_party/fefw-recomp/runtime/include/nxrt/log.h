@@ -43,7 +43,7 @@ void log_set_sink(LogSink sink, void* user);
 // Use fixed labels and diagnostic values only. Never pass paths, user text or entire log lines.
 enum class ReportField {
     Build, Adapter, Limits, Prewarm, Display, Upscaler, FrameTime, Memory, FirstOOM,
-    FirstRefusal, Retry, QueueStop, DeviceLoss, Import, SegmentUse, ChunkActivity, ChunkReuse, SlowWait, SlowMemory, SlowPass, Count
+    FirstRefusal, Retry, QueueStop, DeviceLoss, Import, SegmentUse, ChunkActivity, ChunkReuse, SlowWait, SlowMemory, SlowPass, Progress, Count
 };
 void log_report(ReportField field, const char* fmt, ...)
 #if defined(__GNUC__) || defined(__clang__)

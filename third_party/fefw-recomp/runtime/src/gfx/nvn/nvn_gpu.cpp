@@ -35,6 +35,7 @@
 #include "nxrt/log.h"
 #include "nxrt/lowlat.h"
 #include "vk_gauges.h"
+#include "vk_progress.h"
 #include "api_dlss.h"
 #include "nvn_gpu_internal.h"
 #include "nvn_submission_cache.h"
@@ -679,6 +680,7 @@ VkCommandBuffer Frame::geometry_prologue() {
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     if (vkBeginCommandBuffer(c, &bi) != VK_SUCCESS) return VK_NULL_HANDLE;
     s.pro_cur = c;
+    if (auto* m = g->dev->progress()) m->begin(c, gfx::ProgressMarkers::kUploads, "uploads before the frame's commands", g->recording);
     return c;
 }
 
@@ -1048,6 +1050,7 @@ VkCommandBuffer end_prologue(Slot& s) {
     if (!c) return VK_NULL_HANDLE;
     s.geometry.flush(emit_geometry(c));
     s.pro_cur = VK_NULL_HANDLE;
+    if (auto* m = g->dev->progress()) m->end(c, gfx::ProgressMarkers::kUploads);
     return vkEndCommandBuffer(c) == VK_SUCCESS ? c : VK_NULL_HANDLE;
 }
 
@@ -1133,6 +1136,11 @@ uint64_t submit_on_render_thread(const std::function<void(Frame&)>& record, uint
         s.stamped = false;
         s.cpu_t0 = ft::now_ns();
     }
+    gfx::ProgressMarkers* const marks = g->dev->progress();
+    if (marks) {
+        marks->begin(s.cb, gfx::ProgressMarkers::kRender, "start of a submission", serial);
+        marks->end(s.cb, gfx::ProgressMarkers::kRender);
+    }
     bool aborted = false;
     try {
         test_throw(g_test_records);
@@ -1155,6 +1163,10 @@ uint64_t submit_on_render_thread(const std::function<void(Frame&)>& record, uint
     if (g->measuring && !aborted) gpass_stamp(f, "tail", 0);
     g->measuring = false;
     if (g->qpool && !aborted) vkCmdWriteTimestamp(s.cb, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g->qpool, qi + 1);
+    if (marks) {
+        marks->begin(s.cb, gfx::ProgressMarkers::kRender, "end of a submission", serial);
+        marks->end(s.cb, gfx::ProgressMarkers::kRender);
+    }
     vkEndCommandBuffer(s.cb);
     s.pro_final = end_prologue(s);
     if (!unsignalled) {

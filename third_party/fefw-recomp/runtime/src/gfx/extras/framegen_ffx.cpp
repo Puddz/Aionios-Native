@@ -32,6 +32,7 @@
 #include "nxrt/config.h"
 #include "nxrt/gfx.h"
 #include "nxrt/log.h"
+#include "vk_progress.h"
 
 #include "../../../third_party/amd_ffx_framegen_sdk/Kits/FidelityFX/api/include/ffx_api.h"
 #include "../../../third_party/amd_ffx_framegen_sdk/Kits/FidelityFX/api/include/vk/ffx_api_vk.h"
@@ -659,7 +660,16 @@ ffxReturnCode_t fg_dispatch(ffxDispatchDescFrameGeneration* params, void* ctx) {
         NXLOG_I(kTag, "first interpolated frame recorded (frameID %llu, %ux%u, %s)", static_cast<unsigned long long>(params->frameID),
                 params->presentColor.description.width, params->presentColor.description.height, f.fsr4 ? "FSR 4" : "FSR 3");
     }
-    return f.effect->dispatch(static_cast<ffxContext*>(ctx), &params->header);
+    gfx::ProgressMarkers* const marks = f.dev ? f.dev->progress() : nullptr;
+    const VkCommandBuffer cb = reinterpret_cast<VkCommandBuffer>(params->commandList);
+    if (marks) marks->begin(cb, gfx::ProgressMarkers::kFrameGen, f.fsr4 ? "generated frame, FSR 4" : "generated frame, FSR 3");
+    if (marks) nxrt::gfx::cmd_thread_sync();   // the command buffer is FSR's: nothing of it may wait in the ring
+    const ffxReturnCode_t r = f.effect->dispatch(static_cast<ffxContext*>(ctx), &params->header);
+    if (marks) {
+        marks->end(cb, gfx::ProgressMarkers::kFrameGen);
+        nxrt::gfx::cmd_thread_sync();
+    }
+    return r;
 }
 
 // FFX's backend asks for KHR aliases of core functions (vkGetBufferMemoryRequirements2KHR) and calls them unchecked; on a 1.3 device
@@ -1176,6 +1186,8 @@ bool ffx_fg_frame(VkCommandBuffer cb, const FfxFgFrame& fr) {
             p.cameraRight[i] = fr.camera_right[i];
             p.cameraForward[i] = fr.camera_fwd[i];
         }
+        if (gfx::ProgressMarkers* m = f.dev ? f.dev->progress() : nullptr)
+            m->begin(cb, gfx::ProgressMarkers::kPresent, "frame generation: inputs");   // the present's next piece of work ends this one
         nxrt::gfx::cmd_thread_sync();   // FSR records into the command buffer itself
         ffxReturnCode_t dr;
         {

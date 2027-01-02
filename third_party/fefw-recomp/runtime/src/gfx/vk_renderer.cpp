@@ -25,6 +25,7 @@
 #include "extras/win_display.h"
 #include "fifo_throttle.h"
 #include "vk_gauges.h"
+#include "vk_progress.h"
 
 namespace nxrt::gfx {
 namespace {
@@ -897,6 +898,7 @@ bool Renderer::begin_frame(FrameInfo* out) {
         vkCmdWriteTimestamp2(slot.cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, slot.queries, 0);
     }
     Impl::Target& t = s.targets[idx];
+    if (ProgressMarkers* m = s.dev->progress()) m->begin(slot.cmd, ProgressMarkers::kPresent, "present: the picture");
     barrier(slot.cmd, t.image, kAcquireUndefined, kColorAtt);
 
     s.cur_image = idx;
@@ -912,6 +914,7 @@ void Renderer::end_frame(SubmitPrefix* prefix) {
     s.in_frame = false;
     Impl::Slot& slot = s.slots[s.cur_slot];
     Impl::Target& t = s.targets[s.cur_image];
+    if (ProgressMarkers* m = s.dev->progress()) m->begin(slot.cmd, ProgressMarkers::kPresent, "present: overlay and the rest");
     if (s.overlay) {
         barrier(slot.cmd, t.image, kColorAtt, kColorAtt);
         s.overlay(s.info);
@@ -969,6 +972,7 @@ void Renderer::end_frame(SubmitPrefix* prefix) {
         slot.ts_pending = true;
     }
     s.dev->cmd_checkpoint(slot.cmd, "present_end");
+    if (ProgressMarkers* m = s.dev->progress()) m->end(slot.cmd, ProgressMarkers::kPresent);
     vkEndCommandBuffer(slot.cmd);
 
     VkSemaphoreSubmitInfo waits[3] = {};
@@ -1160,6 +1164,7 @@ void Renderer::end_frame(SubmitPrefix* prefix) {
 #endif
     }
     if (!s.headless && !presenter && s.latency) s.latency->present_end();
+    s.dev->test_loss_tick();
     s.st.frames++;
     s.frame_number++;
     {   // [gfx] log_fps = 1: one line per second with the presented frame rate and the GPU time of the present command buffer (output pass, FSR 1)

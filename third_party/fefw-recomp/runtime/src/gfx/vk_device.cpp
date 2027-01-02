@@ -28,6 +28,7 @@
 #include "nxrt/log.h"
 #include "nxrt/platform.h"
 #include "vk_gauges.h"
+#include "vk_progress.h"
 #include "extras/framegen.h"
 #ifdef _WIN32
 #include <windows.h>
@@ -319,6 +320,9 @@ struct Device::Impl {
     bool fault_queried = false;
     std::mutex cp_mu;
     std::unordered_map<std::string, std::unique_ptr<char[]>> cp_intern;
+    std::unique_ptr<ProgressMarkers> progress;
+    bool pretend_loss = false;   // [gfx] test_device_loss: the driver has nothing to say about a healthy device
+    std::string driver;          // for the report about a lost device
 
     // image-format cache
     struct Key {
@@ -862,6 +866,7 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     vkGetPhysicalDeviceProperties2(physical_, &drv2);
     NXLOG_I(kTag, "using GPU %zu: %s%s, driver %s %s", pick, gpus_[pick].name.c_str(), gpu_want.empty() ? " (default rule)" : " (override)",
             drv.driverName, drv.driverInfo);
+    impl_->driver = std::string(drv.driverName) + " " + drv.driverInfo + " (raw " + std::to_string(drv2.properties.driverVersion) + ")";
     log_report(ReportField::Adapter, "GPU %s driver %s %s (raw %u)", gpus_[pick].name.c_str(),
                drv.driverName, drv.driverInfo, drv2.properties.driverVersion);
     // Also on the console, which gets warnings and errors only: a player's report often is a copy of that.
@@ -973,6 +978,15 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     add_ext(VK_EXT_DEVICE_FAULT_EXTENSION_NAME, &adf);
     features_.device_diagnostic_checkpoints = has_dext(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
     if (features_.device_diagnostic_checkpoints) dev_exts.push_back(VK_NV_DEVICE_DIAGNOSTIC_CHECKPOINTS_EXTENSION_NAME);
+    // [gfx] progress_markers: the card itself writes down how far it got (vk_progress.h). auto: where there are no checkpoints.
+    const std::string marks = lower(config_get_str("gfx", "progress_markers", "auto"));
+    const bool x_marks = (marks == "auto" ? !features_.device_diagnostic_checkpoints : config_get_bool("gfx", "progress_markers", false)) &&
+                         has_dext(VK_AMD_BUFFER_MARKER_EXTENSION_NAME);
+    VkPhysicalDeviceCoherentMemoryFeaturesAMD adcm = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COHERENT_MEMORY_FEATURES_AMD};
+    if (x_marks) {
+        dev_exts.push_back(VK_AMD_BUFFER_MARKER_EXTENSION_NAME);
+        add_ext(VK_AMD_DEVICE_COHERENT_MEMORY_EXTENSION_NAME, &adcm);
+    }
     features_.external_memory_host = has_dext(VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME);
     if (features_.external_memory_host) dev_exts.push_back(VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME);
 #ifndef _WIN32
@@ -1261,6 +1275,15 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     volkLoadDevice(device_);
     count_view_destroys();
     cmd_thread_install();
+    if (x_marks) {
+        std::vector<uint32_t> families = {queue_family_};
+        if (fg_queues && fg_family != queue_family_) families.push_back(fg_family);
+        impl_->progress = ProgressMarkers::create(physical_, device_, families, adcm.deviceCoherentMemory == VK_TRUE);
+        progress_ = impl_->progress.get();
+        if (!progress_) NXLOG_W(kTag, "progress markers: no buffer for them, off");
+    } else if (!features_.device_diagnostic_checkpoints) {
+        NXLOG_I(kTag, "progress markers: off (%s)", has_dext(VK_AMD_BUFFER_MARKER_EXTENSION_NAME) ? "[gfx] progress_markers" : "the driver has no VK_AMD_buffer_marker");
+    }
     vkGetDeviceQueue(device_, queue_family_, 0, &queue_);
 #ifndef _WIN32
     if (extras::dlss_ngx_gpu_supported()) extras::dlss_ngx_device_created(instance_, physical_, device_, queue_family_, 0, ngx_fg_queue_index);
@@ -1329,6 +1352,8 @@ Device::~Device() {
     extras::framegen_presenter_resume();
 #endif
     if (impl_) {
+        progress_ = nullptr;
+        impl_->progress.reset();
         if (impl_->once_fence) { vkDestroyFence(device_, impl_->once_fence, nullptr); vk_gauge_fences().sub(1); }
         if (impl_->once_pool) { vkDestroyCommandPool(device_, impl_->once_pool, nullptr); vk_gauge_command_pools().sub(1); }
     }
@@ -1637,7 +1662,9 @@ bool Device::submit_once(const std::function<void(VkCommandBuffer)>& fn) {
     VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     vkBeginCommandBuffer(cmd, &bi);
+    if (progress_) progress_->begin(cmd, ProgressMarkers::kOnce, "single job");
     fn(cmd);
+    if (progress_) progress_->end(cmd, ProgressMarkers::kOnce);
     vkEndCommandBuffer(cmd);
     VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO};
     si.commandBufferCount = 1;
@@ -1791,19 +1818,27 @@ bool Device::note_device_lost(VkResult r, const char* where) {
     if (!impl_->device_lost.exchange(true, std::memory_order_acq_rel)) {
         // Querying the driver can take seconds. Preserve the first observer even if the query stalls.
         const auto detected = std::chrono::steady_clock::now();
+        if (progress_) progress_->freeze();
         NXLOG_E(kTag, "first device loss detected at %s, collecting fault data", where ? where : "(unknown)");
         log_report(ReportField::DeviceLoss, "device loss %s rc %d", where ? where : "(unknown)", int(r));
+        const std::string got = progress_ ? progress_->summary() : std::string();
+        if (!got.empty()) {
+            NXLOG_E(kTag, "how far the card got: %s", got.c_str());
+            log_report(ReportField::Progress, "lost at: %s", got.c_str());
+        }
         log_flush();
         memory_snapshot(where ? where : "device loss", r);
-        const std::string why = query_device_fault();
-        const std::string cps = query_checkpoints();
+        const std::string why = impl_->pretend_loss ? std::string() : query_device_fault();
+        const std::string cps = impl_->pretend_loss ? std::string() : query_checkpoints();
         const double query_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - detected).count();
         NXLOG_E(kTag, "device fault and checkpoint queries took %.1f ms", query_ms);
-        NXLOG_E(kTag, "VK_ERROR_DEVICE_LOST observed at %s%s%s%s%s", where ? where : "(unknown)",
+        NXLOG_E(kTag, "VK_ERROR_DEVICE_LOST observed at %s%s%s%s%s%s%s", where ? where : "(unknown)",
                 why.empty() ? "" : "; device fault: ", why.empty() ? "" : why.c_str(),
-                cps.empty() ? "" : "; checkpoints: ", cps.empty() ? "" : cps.c_str());
+                cps.empty() ? "" : "; checkpoints: ", cps.empty() ? "" : cps.c_str(),
+                got.empty() ? "" : "; progress: ", got.empty() ? "" : got.c_str());
 
         std::string snap = std::string("DEVICE LOST at ") + (where ? where : "(unknown)") + "\n";
+        snap += std::string("card: ") + props_.deviceName + ", driver " + impl_->driver + "\n";
         if (!why.empty()) snap += "device fault: " + why + "\n";
         if (!cps.empty()) snap += "checkpoints: " + cps + "\n";
         snap += diag_extra_reports();
@@ -1825,10 +1860,19 @@ bool Device::note_device_lost(VkResult r, const char* where) {
     return true;
 }
 
+void Device::test_loss_tick() {
+    static const int64_t at = config_get_int("gfx", "test_device_loss", 0);
+    if (at <= 0) return;
+    static std::atomic<int64_t> calls{0};
+    if (calls.fetch_add(1, std::memory_order_relaxed) + 1 != at) return;
+    impl_->pretend_loss = true;
+    note_device_lost(VK_ERROR_DEVICE_LOST, "[gfx] test_device_loss (a test, the card is fine)");
+}
+
 std::string Device::query_device_fault() const {
     // The watchdog can ask for a report on a healthy device. VK_EXT_device_fault is
     // only valid after loss, and querying early can cache an empty report.
-    if (!impl_ || !impl_->device_lost.load() || !features_.device_fault || !device_) return {};
+    if (!impl_ || !impl_->device_lost.load() || impl_->pretend_loss || !features_.device_fault || !device_) return {};
     std::unique_lock<std::mutex> lk(impl_->fault_mu, std::try_to_lock);
     if (!lk.owns_lock()) return {};
     if (impl_->fault_queried && !impl_->fault_text.empty()) return impl_->fault_text;

@@ -128,6 +128,15 @@ class ReportTest(unittest.TestCase):
             for prefix in ("", "[time] report: @0.123 "):
                 self.assertEqual(report.redact(prefix + value), "[private line removed]")
 
+    def test_what_a_lost_card_did_last_is_sent(self):
+        lines = ["[ 48.761951 E t1 nvn-render] gfx: devicelost: " + text for text in (
+            "--- how far the card got ([gfx] progress_markers; started: its commands were read, finished: it and all before it is done) ---",
+            "render: started #346416, finished #346415, recorded up to #347292",
+            "  NOT FINISHED   #346416 [pass 960x540 c6:37 d:130] frame 2398 submission 2399, 29 draws: vs+fs 13b53e53b19cb3e2+db5b470d616934a8 x3",
+            "upscaler: chosen fsr3, running FSR 3.1.6, 960x540 to 1280x720; FSR contexts alive 1",
+            "card: AMD Radeon(TM) Graphics, driver 2.0.353 (AMD proprietary driver, 26.12.1 (LLPC))")]
+        self.assertEqual(report.redact("\n".join(lines)).splitlines(), lines)
+
     def test_optional_build_details(self):
         for name in ("engine/game_report.py", "engine/xc3_setup.py", "runtime/xc3_rt.dll", "runtime/libxc3_rt.so"):
             path = self.root / name

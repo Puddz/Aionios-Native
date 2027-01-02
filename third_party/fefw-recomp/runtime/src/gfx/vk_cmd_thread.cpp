@@ -566,6 +566,7 @@ void cmd_thread_install() {
     CS_PLAIN(vkCmdWriteTimestamp2);
     CS_PLAIN(vkCmdEndDebugUtilsLabelEXT);
     CS_PLAIN(vkCmdSetCheckpointNV);      // the marker is a value the driver hands back, not memory it reads
+    CS_PLAIN(vkCmdWriteBufferMarkerAMD);
     CS_PLAIN(vkCmdSetCullMode);
     CS_PLAIN(vkCmdSetDepthBias);
     CS_PLAIN(vkCmdSetDepthBiasEnable);

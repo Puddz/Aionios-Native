@@ -45,6 +45,7 @@
 #include "nvn_texture_layout.h"
 #include "nvn_ui_quad.h"
 #include "nvn_view_range.h"
+#include "vk_progress.h"
 #include "nvn_viewport_fit.h"
 #include "nxrt/lowlat.h"
 #include "extras/hdr_live.h"
@@ -1030,6 +1031,15 @@ void gstamp(const char* label) {
     if (gpass_on()) gpass_stamp(*F, label, 0);
 }
 
+// [gfx] progress_markers (vk_progress.h): the card writes down that it has come to this piece of work, and that it is done with it. An end
+// that was left out is made up by the next begin.
+void mark_begin(const char* label) {
+    if (gfx::ProgressMarkers* m = device().progress()) m->begin(F->cb, gfx::ProgressMarkers::kRender, label, F->serial);
+}
+void mark_end(bool may_go_on = false) {
+    if (gfx::ProgressMarkers* m = device().progress()) m->end(F->cb, gfx::ProgressMarkers::kRender, may_go_on);
+}
+
 // Two texture objects over one image (as shares_image further down, which this code cannot see yet).
 bool same_image(Texture* a, Texture* b) { return a == b || (a && b && a->gpu && a->gpu == b->gpu); }
 
@@ -1056,6 +1066,7 @@ bool end_pass(bool to_pass = false) {
     }
     xfb_end_in_pass();
     vkCmdEndRendering(F->cb);
+    mark_end(true);
     P.open = false;
     P.targets_clean = false;
     g_vp_centered = false;
@@ -1533,19 +1544,20 @@ bool ensure_pass(bool depth_ro = false, bool writes = false, bool depth_general 
     }
     (void)last;
     gstamp("pass setup");
-    if (device().features().device_diagnostic_checkpoints) {
+    if (device().features().device_diagnostic_checkpoints || device().progress()) {
         // A frame begins some 400 passes of a dozen kinds: the tag of a kind is formatted and looked up once, not per pass
         // (snprintf and the device's tag table, under its lock, were 2 % of the render thread).
-        struct CpTag { uint32_t w = 0, h = 0, nc = 0, cf = 0, df = 0; const char* tag = nullptr; };
+        struct CpTag { uint32_t w = 0, h = 0, nc = 0, cf = 0, df = 0; const char* tag = nullptr; char text[64] = {}; };
         static CpTag tags[64];
         const uint32_t cf = S.ncolor ? static_cast<uint32_t>(P.color_fmt[0]) : 0u, df = have_depth ? static_cast<uint32_t>(P.depth_fmt) : 0u;
         CpTag& ct = tags[(extent.width * 31u + extent.height * 131u + S.ncolor * 7u + cf * 13u + df * 17u) & 63u];
-        if (!ct.tag || ct.w != extent.width || ct.h != extent.height || ct.nc != S.ncolor || ct.cf != cf || ct.df != df) {
-            char cp[96];
-            std::snprintf(cp, sizeof cp, "pass %ux%u c%u:%u d:%u", extent.width, extent.height, S.ncolor, cf, df);
-            ct = {extent.width, extent.height, S.ncolor, cf, df, device().checkpoint_tag(cp)};
+        if (!ct.text[0] || ct.w != extent.width || ct.h != extent.height || ct.nc != S.ncolor || ct.cf != cf || ct.df != df) {
+            ct = {extent.width, extent.height, S.ncolor, cf, df};
+            std::snprintf(ct.text, sizeof ct.text, "pass %ux%u c%u:%u d:%u", extent.width, extent.height, S.ncolor, cf, df);
+            ct.tag = device().checkpoint_tag(ct.text);
         }
         device().cmd_checkpoint_tag(F->cb, ct.tag);
+        mark_begin(ct.text);
     }
     vkCmdBeginRendering(F->cb, &ri);
     P.open = true;
@@ -5489,8 +5501,10 @@ void temporal_for_draw(const ProgLayout& pl) {
     dr.depth_aspect = true;
     VkImageView dv = tex_sampled_view(depth, dr);
     if (!src || !dv) return;
+    mark_begin("upscaler");
     VkImageView out = extras::temporal_evaluate(&device(), F->cb, src, dv, tex_sampled_layout(depth), render, VkExtent2D{te.width, te.height},
                                                 S.depth_mode == NVN_DEPTH_MODE_NEAR_IS_MINUS_W);
+    mark_end();
     g_dirty = kAllDirty;                                                  // the SDKs bind their own compute state
     if (out) {
         g_su_tex = best_r.tex;
@@ -6575,6 +6589,8 @@ inline void draw_ring_commit() {
     g_ring_total.store(g_ring_total.load(std::memory_order_relaxed) + 1, std::memory_order_release);
 }
 void draw_ring_note(uint32_t count, uint32_t instances, bool indexed) {
+    if (gfx::ProgressMarkers* m = device().progress())
+        m->note_draw(S.stage[kVertex] ? S.stage[kVertex]->hash.c_str() : nullptr, S.stage[kFragment] ? S.stage[kFragment]->hash.c_str() : nullptr);
     if (!draw_ring_cap()) return;
     RingDraw& d = draw_ring_alloc();
     d.kind = RingDraw::kDraw;
@@ -7259,6 +7275,11 @@ bool try_bypass_upscaled_output_compute(const ShaderInfo& cs, const ProgLayout& 
     tex_mark_gpu_written(dst);
     note_img_cpu_readback(dst);
     const VkExtent3D de = tex_image_extent(dst, 0);
+    if (device().progress()) {
+        char cp[96];
+        std::snprintf(cp, sizeof cp, "copy for cs %.8s %ux%u->%ux%u", cs.hash.c_str(), se.width, se.height, de.width, de.height);
+        mark_begin(cp);
+    }
     if (se.width == de.width && se.height == de.height && tex_vk_format(src) == tex_vk_format(dst)) {
         VkImageCopy c = {};
         c.srcSubresource = {tex_aspect(src), 0, 0, 1};
@@ -7275,6 +7296,7 @@ bool try_bypass_upscaled_output_compute(const ShaderInfo& cs, const ProgLayout& 
         vkCmdBlitImage(F->cb, tex_image(src), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, tex_image(dst), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b,
                        filter);
     }
+    mark_end();
     memory_barrier(F->cb);
     if (gpass_on()) gstamp("cs 0794->copy");
     counters().copies.fetch_add(1, std::memory_order_relaxed);
@@ -7360,6 +7382,7 @@ void do_dispatch(uint32_t x, uint32_t y, uint32_t z, uint64_t indirect) {
         char cp[96];
         std::snprintf(cp, sizeof cp, "cs %s %ux%ux%u%s", cs->hash.substr(0, 8).c_str(), x, y, z, indirect ? " ind" : "");
         device().cmd_checkpoint(F->cb, cp);
+        mark_begin(cp);
     }
     if (indirect) {
         vkCmdDispatchIndirect(F->cb, ind.buffer, ind.offset);
@@ -7367,6 +7390,7 @@ void do_dispatch(uint32_t x, uint32_t y, uint32_t z, uint64_t indirect) {
         vkCmdDispatch(F->cb, x, y, z);
         if (gpass_on()) gstamp(("cs " + cs->hash.substr(0, 8)).c_str());
     }
+    mark_end();
     draw_ring_note_dispatch(*cs, x, y, z, indirect != 0);
     shadows_after_dispatch();
     memory_barrier(F->cb);
@@ -7438,6 +7462,7 @@ void flush_pending_reports() {
     if (g_pending_reports.empty() || !F) return;
     constexpr VkQueryResultFlags kFlags = VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT;
     end_pass();
+    mark_begin("counter reports");
     transfer_pre_barrier(F->cb);
 
     struct DstCopyItem { VkBuffer dst; VkDeviceSize src_off, dst_off, size; };
@@ -7632,6 +7657,7 @@ void flush_pending_reports() {
         }
         vkCmdCopyBuffer(F->cb, src, dst, static_cast<uint32_t>(regs.size()), regs.data());
     }
+    mark_end();
     transfer_post_barrier(F->cb);
     gstamp("report");
     g_pending_reports.clear();
@@ -7901,6 +7927,11 @@ void do_clear_texture(const P_ClearTexture& p) {
             note_unsupported("ClearTexture of a sub-region (the whole level is cleared)");
     }
     VkImageSubresourceRange rng = {tex_aspect(t), s.level, 1, s.layer, p.has_view && p.view.has_layers ? static_cast<uint32_t>(std::max(1, p.view.num_layers)) : tex_layers(t)};
+    if (device().progress()) {
+        char cp[96];
+        std::snprintf(cp, sizeof cp, "clear t%u(%ux%u)", t->id, t->b.width, t->b.height);
+        mark_begin(cp);
+    }
     if (tex_is_depth(t)) {
         VkClearDepthStencilValue v = {};
         std::memcpy(&v.depth, &p.value[0], 4);
@@ -7910,6 +7941,7 @@ void do_clear_texture(const P_ClearTexture& p) {
         std::memcpy(v.uint32, p.value, 16);
         vkCmdClearColorImage(F->cb, tex_image(t), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &v, 1, &rng);
     }
+    mark_end();
     counters().clears.fetch_add(1, std::memory_order_relaxed);
     gstamp("clear texture");
 }
@@ -7999,10 +8031,12 @@ void do_copy_buffer_texture(const P_CopyBufTex& p, bool to_texture) {
         tev(t, "copy_buffer_to_texture", p.address, p.has_view ? 1 : 0);
         for (uint32_t i = 0; i < c.imageSubresource.layerCount; ++i) tex_sparse_before_copy(t, c.imageSubresource.baseArrayLayer + i, s.level);
         tex_mark_gpu_written(t);
+        mark_begin("copy buffer->texture");
         vkCmdCopyBufferToImage(F->cb, br.buffer, tex_image(t), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &c);
     } else {
         tex_ensure_current(t, *F);
         tex_transition(t, *F, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        mark_begin("copy texture->buffer");
         vkCmdCopyImageToBuffer(F->cb, tex_image(t), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, br.buffer, 1, &c);
         if (tmp.buffer) {
             memory_barrier(F->cb);
@@ -8022,6 +8056,7 @@ void do_copy_buffer_texture(const P_CopyBufTex& p, bool to_texture) {
             gpu_wrote(p.address, buf_bytes, kWriteImageCopy);
         }
     }
+    mark_end();
     if (tmp.buffer) F->defer([tmp]() mutable { device().destroy_buffer(tmp); });
     memory_barrier(F->cb);
     counters().copies.fetch_add(1, std::memory_order_relaxed);
@@ -8078,6 +8113,7 @@ void do_copy_texture_texture(const P_CopyTexTex& p) {
                       s ? s->id : 0u, static_cast<unsigned>(sr.w), static_cast<unsigned>(sr.h),
                       d ? d->id : 0u, static_cast<unsigned>(dr.w), static_cast<unsigned>(dr.h));
         device().cmd_checkpoint(F->cb, cp);
+        mark_begin(cp);
     }
     if (copy_only) {
         VkImageCopy c = {};
@@ -8103,6 +8139,7 @@ void do_copy_texture_texture(const P_CopyTexTex& p) {
                             !tex_is_depth(s) && !tex_is_depth(d) && !vk_format_is_integer(tex_vk_format(s)) && !vk_format_is_integer(tex_vk_format(d));
         vkCmdBlitImage(F->cb, tex_image(s), sl, tex_image(d), dl, 1, &b, linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
     }
+    mark_end();
     draw_ring_note_blit(s, d, static_cast<uint32_t>(sr.w), static_cast<uint32_t>(sr.h),
                         static_cast<uint32_t>(dr.w), static_cast<uint32_t>(dr.h), copy_only);
     memory_barrier(F->cb);
@@ -8124,7 +8161,9 @@ void do_downsample(const P_Downsample& p) {
     if (tex_scale(s) != tex_scale(d)) log_once("downsample-scale", "Downsample between a scaled and an unscaled texture: only the common part is resolved");
     const VkExtent3D e = tex_image_extent(d, 0), es = tex_image_extent(s, 0);
     rs.extent = {std::min(e.width, es.width), std::min(e.height, es.height), 1};
+    mark_begin("downsample");
     vkCmdResolveImage(F->cb, tex_image(s), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, tex_image(d), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &rs);
+    mark_end();
     memory_barrier(F->cb);
     counters().copies.fetch_add(1, std::memory_order_relaxed);
     gstamp("downsample");
@@ -8779,6 +8818,7 @@ void run_list(const CmdList& list, int depth, const CounterCaller* caller,
                 BufRef b = resolve_buffer(p.address, p.size);
                 const uint64_t total = p.size & ~3ull;
                 uint64_t done = 0;
+                mark_begin("fill buffer");
                 if (b.ok) {
                     if (total) {
                         vkCmdFillBuffer(F->cb, b.buffer, b.offset, total, p.value);
@@ -8803,6 +8843,7 @@ void run_list(const CmdList& list, int depth, const CounterCaller* caller,
                 // at slot 4 (HANDOVER 42.15); if the game updates that block on the GPU, this is the line that says so.
                 if (g_trace) TRACE("fill buffer %llx size %llu value %x%s", static_cast<unsigned long long>(p.address),
                                    static_cast<unsigned long long>(p.size), p.value, (b.ok || done == total) ? "" : " (not resolvable)");
+                mark_end();
                 memory_barrier(F->cb);
                 counters().clears.fetch_add(1);
                 gstamp("fill buffer");
@@ -8814,6 +8855,7 @@ void run_list(const CmdList& list, int depth, const CounterCaller* caller,
                 tsr_cache_clear();
                 BufRef s = held_or_pool(p.src, p.size, kOutBufferRead, true), d = resolve_buffer(p.dst, p.size);
                 uint64_t done = 0;
+                mark_begin("copy buffer");
                 if (s.ok && d.ok) {
                     VkBufferCopy c = {s.offset, d.offset, p.size};
                     vkCmdCopyBuffer(F->cb, s.buffer, d.buffer, 1, &c);
@@ -8838,6 +8880,7 @@ void run_list(const CmdList& list, int depth, const CounterCaller* caller,
                 if (g_trace) TRACE("copy buffer %llx -> %llx size %llu%s", static_cast<unsigned long long>(p.src),
                                    static_cast<unsigned long long>(p.dst), static_cast<unsigned long long>(p.size),
                                    ((s.ok && d.ok) || done == p.size) ? "" : " (not resolvable)");
+                mark_end();
                 memory_barrier(F->cb);
                 counters().copies.fetch_add(1);
                 gstamp("copy buffer");
@@ -9108,7 +9151,9 @@ void run_list(const CmdList& list, int depth, const CounterCaller* caller,
             case Op::EvaluateDlss:                                                    // the host upscaler (api_dlss_replay.cpp) binds its own compute state
                 end_pass();
                 gstamp("before upscaler");
+                mark_begin("upscaler");   // its name and sizes are in the report's line about the upscaler
                 dlss_replay(*F, r.payload<P_EvaluateDlss>().eval);
+                mark_end();
                 g_dirty = kAllDirty;
                 gstamp("dlss");
                 break;

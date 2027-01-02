@@ -40,6 +40,7 @@ std::mutex g_ver_mu;
 std::string g_live_want_version;
 std::string g_active_version;
 std::atomic<uint32_t> g_ffx_gen{0};
+std::atomic<int> g_contexts{0};   // temporal_ffx_contexts
 
 std::string effective_want_version() {
     {
@@ -700,6 +701,7 @@ private:
             active_slot_->out = out;
             ctx_ = nullptr;
         }
+        g_contexts.store(static_cast<int>(slots_.size()) + (ctx_ ? 1 : 0), std::memory_order_relaxed);
         return true;
     }
 
@@ -799,6 +801,7 @@ public:
         cur_slot_ = static_cast<size_t>(-1);
         active_ = nullptr;
         active_slot_ = nullptr;
+        g_contexts.store(static_cast<int>(slots_.size()), std::memory_order_relaxed);
         NXLOG_I(kTag, "retiring an idle context under memory pressure, %zu cached", slots_.size());
         return [ctx, destroy = destroy_]() mutable { destroy(&ctx, nullptr); };
     }
@@ -898,6 +901,8 @@ void set_ffx_version_live(const char* version) {
     }
     g_ffx_gen.fetch_add(1, std::memory_order_release);
 }
+
+int temporal_ffx_contexts() { return g_contexts.load(std::memory_order_relaxed); }
 
 std::string temporal_ffx_active_version() {
     std::lock_guard<std::mutex> lk(g_ver_mu);

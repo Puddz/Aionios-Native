@@ -39,7 +39,8 @@ public:
 
     void set_up(const VkPhysicalDeviceMemoryProperties& props, bool first) {
         // FSR creates ordinary images and buffers. They cannot bind protected memory.
-        // The device also lacks deviceCoherentMemory (VUID-vkAllocateMemory-deviceCoherentMemory-02790).
+        // AMD's device-coherent types need the feature deviceCoherentMemory (VUID-vkAllocateMemory-deviceCoherentMemory-02790), which is only on
+        // with [gfx] progress_markers, and they bypass the card's caches: nothing for a network to work in.
         uint32_t protected_types = 0, coherent_types = 0;
         for (uint32_t i = 0; i < props.memoryTypeCount; ++i) {
             const auto flags = props.memoryTypes[i].propertyFlags;

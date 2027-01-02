@@ -129,6 +129,7 @@ NXTEST(report_survives_clipping_before_shutdown) {
     log_report(ReportField::ChunkReuse, "rebuilt 160 MiB");
     log_report(ReportField::ChunkActivity, "chunk activity 320 MiB");
     log_report(ReportField::SegmentUse, "later DXGI local 5000/6500");
+    log_report(ReportField::Progress, "lost at: render: started #7");
     NXLOG_I("test", "private path");
     const std::string noise(1000, 'x');
     for (int i = 0; i < 1100; ++i) NXLOG_I("noise", "%s", noise.c_str());
@@ -150,6 +151,7 @@ NXTEST(report_survives_clipping_before_shutdown) {
         CHECK(contains(tail, "rebuilt 160 MiB"));
         CHECK(contains(tail, "chunk activity 320 MiB"));
         CHECK(contains(tail, "later DXGI local 5000/6500"));
+        CHECK(contains(tail, "lost at: render: started #7"));
         CHECK(contains(tail, "large pool 2"));
         CHECK(contains(tail, "large pool 5"));
         CHECK(!contains(tail, "large pool 1"));

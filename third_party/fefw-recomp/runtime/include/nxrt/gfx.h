@@ -29,6 +29,7 @@ typedef struct VmaPool_T* VmaPool;
 typedef struct VmaAllocation_T* VmaAllocation;
 
 namespace nxrt::extras { class LowLatency; }
+namespace nxrt::gfx { class ProgressMarkers; }
 
 namespace nxrt::gfx {
 
@@ -239,6 +240,10 @@ public:
     const char* checkpoint_tag(const char* tag) const;
     void cmd_checkpoint_tag(VkCommandBuffer cb, const char* stable) const;
     std::string query_checkpoints() const;
+    // How far the card got, where the driver has no checkpoints (vk_progress.h, [gfx] progress_markers). Null: off.
+    ProgressMarkers* progress() const { return progress_; }
+    // [gfx] test_device_loss = N (tests only): the Nth call takes the healthy device for lost.
+    void test_loss_tick();
 
     void set_name(VkObjectType type, uint64_t handle, const char* name);     // VK_EXT_debug_utils, no-op without it
 
@@ -277,6 +282,7 @@ private:
     bool debug_utils_ = false;
     bool owns_platform_surface_ = false;
     Impl* impl_ = nullptr;
+    ProgressMarkers* progress_ = nullptr;   // owned by impl_
 };
 
 // ---- presentation -----------------------------------------------------------------------------------------------------

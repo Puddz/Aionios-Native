@@ -25,7 +25,9 @@
 #include <vector>
 
 #include "api_dlss.h"
+#include "extras/ffx_memory.h"
 #include "extras/framegen.h"
+#include "extras/framegen_ffx.h"
 #include "extras/hdr_nvn.h"
 #include "nvn_framegen.h"
 #include "nvn_hudless.h"
@@ -34,6 +36,7 @@
 #include "nvn_format.h"
 #include "nvn_gpu_internal.h"
 #include "nxrt/config.h"
+#include "nxrt/diag.h"
 #include "nxrt/gfx_tuning.h"
 #include "nxrt/log.h"
 #include "nxrt/nvn_backend.h"
@@ -1093,6 +1096,29 @@ DlssLiveInfo dlss_live_info_impl() {
     }
     return info;
 }
+
+// For the reports about a lost device, a freeze and a crash: what the upscaler and frame generation were doing.
+std::string upscale_report() {
+    const DlssLiveInfo up = dlss_live_info_impl();
+    uint32_t in[2] = {}, out[2] = {};
+    const bool sized = dlss_sizes_in_use(in, out);
+    const extras::FramegenTelemetry fg = extras::framegen_telemetry();
+    const extras::FfxMemory::Totals mem = extras::FfxMemory::get().totals();
+    char b[420];
+    std::snprintf(b, sizeof b,
+                  "\n--- upscaler and frame generation ---\nupscaler: chosen %s, running %s, %ux%u to %ux%u; FSR contexts alive %d, AMD's libraries hold %llu MiB on "
+                  "the card and %llu MiB of system memory\n",
+                  up.upscaler.c_str(), up.active_name.empty() ? "none yet" : up.active_name.c_str(), sized ? in[0] : 0u, sized ? in[1] : 0u, sized ? out[0] : 0u,
+                  sized ? out[1] : 0u, extras::temporal_ffx_contexts(), static_cast<unsigned long long>(mem.card >> 20), static_cast<unsigned long long>(mem.system >> 20));
+    std::string s = b;
+    static const char* const kModes[] = {"off", "DLSS", "DLSS, standing by", "FSR", "DLSS, dynamic"};
+    std::snprintf(b, sizeof b, "frame generation: chosen %s, usable %d, generating %d%s; %.1f game and %.1f shown fps, AMD's swapchain %d\n",
+                  fg.mode >= 0 && fg.mode < 5 ? kModes[fg.mode] : "?", fg.available ? 1 : 0, fg.active ? 1 : 0,
+                  fg.mode == 3 ? (extras::ffx_fg_is_fsr4() ? " (FSR 4)" : " (FSR 3)") : "", fg.game_fps, fg.shown_fps,
+                  extras::ffx_fg_swapchain_active() ? 1 : 0);
+    return s + b;
+}
+const bool g_upscale_report = (diag_add_report(upscale_report), true);
 
 UpscaleCaps upscale_caps_impl() {
     UpscaleCaps c;
