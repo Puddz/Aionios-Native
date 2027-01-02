@@ -4,7 +4,8 @@
 // The game gives every character 30 poses a second and draws the pictures between two of them itself. Further away it saves
 // poses. 0x7100c931a0 decides that once a step for each character, from a level of detail that follows the distance (15, 30 and
 // 60 m) and the size on the screen: at level 2 one step in five has a new pose, mixed in slowly, at level 3 one step in three,
-// and the old pose stands still in between. Enemies in a fight are left out of that by the game itself.
+// and the old pose stands still in between. It leaves out characters in
+// certain states by itself; which ones is not known for sure.
 //
 // With the setting on, both flags are taken off again for a character who can be seen, which is what the game does for a near
 // one. Time, events and movement go on in every step either way, so nothing but the picture changes. Enemies and townspeople
@@ -38,7 +39,8 @@ void decide(Ctx* c) {
     g_decide(c);
     if (!g_on.load(std::memory_order_relaxed)) return;
     if (!xc3::far_animation::every_step(rd<int8_t>(who + kLevel), rd<uint8_t>(who + kOutside) & 1, rd<float>(who + kSeen))) return;
-    wr<uint16_t>(who + kFlags, xc3::far_animation::without_waiting(rd<uint16_t>(who + kFlags)));
+    const uint16_t flags = rd<uint16_t>(who + kFlags), want = xc3::far_animation::without_waiting(flags);
+    if (want != flags) wr<uint16_t>(who + kFlags, want);       // other code sets bits in here too
     wr<uint8_t>(who + kToSkip, 0);
 }
 }  // namespace

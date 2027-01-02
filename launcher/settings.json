@@ -443,7 +443,7 @@
     },
     {
       "id": "far_animation", "label": "Smooth distant characters", "group": "Display", "in": "main", "key": "xc3/far_animation", "default": "false",
-      "help": "Enemies and townspeople further away move as smoothly as those close to you. To save work the game gives them only 6 to 10 poses a second instead of 30, which makes them look choppy. Enemies in a battle are smooth either way. Only what you see changes. In testing it cost no measurable speed. Applies live in the F1 menu.",
+      "help": "Enemies and townspeople further away move as smoothly as those close to you. To save work the game gives them only 6 to 10 poses a second instead of 30, which makes them look choppy. Only what you see changes. In testing it cost no measurable speed with a few of them in view; a crowd can cost a little on a slow processor. Applies live in the F1 menu.",
       "choices": [
         { "value": "false", "label": "Off" },
         { "value": "true", "label": "On" }
