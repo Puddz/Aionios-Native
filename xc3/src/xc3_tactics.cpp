@@ -224,6 +224,7 @@ void xc3_tactics_end_tick(Ctx* c, uint64_t leader) {
 
 void xc3_tactics_install(uint64_t base) {
     g_base = base;
+    xc3_pairs_panel_install(base);
     nxrt::hook_add_mid(base + 0x256cd0, request_link);
     nxrt::hook_add_mid(base + 0x1b61b8, direction);
     nxrt::hook_add_mid(base + 0x1b744c, palette);

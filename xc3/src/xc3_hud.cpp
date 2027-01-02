@@ -181,41 +181,7 @@ float empty_top() {    // over and under one on a tall display, in HUD heights
     return k > 0.0f && k < 1.0f ? 0.5f * (1.0f / k - 1.0f) : 0.0f;
 }
 
-// Draw from a snapshot. The presenting thread never follows a guest pointer.
-void draw_pairs(const nxrt::gfx::HudCanvas& canvas, bool zh) {
-    const uint32_t pairs = xc3_hero_pairs();
-    const auto root = hud::root(kTactics);
-    if (!pairs || root.hidden || hud::chain() || !hud::battle()) return;
-    const auto pic = hud::picture(), view = hud::view();
-    if (view.w <= 0 || view.h <= 0) return;
-    const float sx = pic.w * canvas.width / view.w, sy = pic.h * canvas.height / view.h;
-    const float x = pic.x * canvas.width + (root.x + root.scale * 194 - view.x) * sx;
-    const float y = pic.y * canvas.height + (root.y + root.scale * 793 - view.y) * sy;
-    const float s = sy * root.scale;
-    const auto color = [&](uint32_t rgba) { return (rgba & ~255u) | uint32_t((rgba & 255) * root.opacity); };
-    constexpr const char* names[] = {"Noah & Mio", "Eunie & Taion", "Lanz & Sena"};
-    constexpr const char* names_zh[] = {"诺亚 & 弥央", "优妮 & 泰恩", "兰兹 & 圣奈"};
-    for (int i = 0; i < 3; ++i) {
-        const unsigned status = (pairs >> (8 * i)) & 15;
-        const bool active = status & 8;
-        const float cy = y + (i + 0.5f) * 70 * s;
-        const auto ink = color(active ? 0xffe6aaff : 0xf6e8d8ff);
-        const auto accent = color(active ? 0xffb741ff : 0xb87c60ff);
-        canvas.rect_filled_hgrad(x, cy - 31*s, x + 510*s, cy + 31*s, color(0x160f17e8), color(active ? 0xb3410df0 : 0x401c19c4));
-        canvas.line(x, cy + 31*s, x + 510*s, cy + 31*s, accent, 2*s);
-        const float cx = x + 34*s;
-        canvas.circle_filled(cx, cy, 24*s, color(active ? 0xc8440aff : 0x432018ff));
-        canvas.circle(cx, cy, 24*s, accent, 2*s, 24);
-        const float dx = i == 2 ? -1.f : 0.f, dy = i == 0 ? -1.f : i == 1 ? 1.f : 0.f;
-        canvas.triangle_filled(cx + 13*s*dx, cy + 13*s*dy, cx - 8*s*dx + 12*s*dy, cy - 8*s*dy - 12*s*dx,
-                               cx - 8*s*dx - 12*s*dy, cy - 8*s*dy + 12*s*dx, ink);
-        canvas.text_outlined(x + 76*s, cy - 15*s, 30*s, ink, color(0x170e0ddd), !status ? "--" : zh ? names_zh[i] : names[i]);
-        const char* levels[] = {"Lv 0", "Lv 1", "Lv 2", "Lv 3"};
-        canvas.text(x + 307*s, cy - 14*s, 28*s, ink, !status ? "--" : levels[status & 3]);
-        const char* state = active ? (zh ? "连结中" : "Linked") : (zh ? "未连结" : "Inactive");
-        canvas.text(x + 386*s, cy - 13*s, 26*s, active ? ink : color(0xe4c6b6ff), status ? state : "--");
-    }
-}
+void draw_pairs(const nxrt::gfx::HudCanvas& canvas, bool zh) { xc3_draw_pairs(canvas, zh, hud::root(kTactics)); }
 
 void hero_tab(Ctx* c, Live& v) {
     const bool hide = xc3_hero_tactics();

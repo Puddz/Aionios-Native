@@ -81,6 +81,8 @@ inline int pair_for(uint32_t dpad) {
 }  // namespace xc3::tactics
 
 struct Ctx;
+namespace nxrt::gfx { struct HudCanvas; }
+namespace nxrt::hud { struct Root; }
 
 bool xc3_hero_fighter(Ctx* c, uint64_t fighter);
 xc3::tactics::FieldReturn xc3_field_return(uint64_t battle);
@@ -88,5 +90,7 @@ void xc3_cancel_visit();
 bool xc3_change_leader(Ctx* c, uint64_t battle, uint64_t from, uint32_t target, bool form);
 bool xc3_hero_tactics();
 uint32_t xc3_hero_pairs();
+void xc3_draw_pairs(const nxrt::gfx::HudCanvas& canvas, bool zh, const nxrt::hud::Root& root);   // xc3_pairs_panel.cpp
+void xc3_pairs_panel_install(uint64_t base);
 void xc3_tactics_end_tick(Ctx* c, uint64_t leader);
 void xc3_tactics_install(uint64_t base);
