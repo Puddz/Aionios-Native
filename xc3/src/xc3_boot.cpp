@@ -2119,12 +2119,13 @@ int main(int argc, char **argv) {
     // allocation grows to what the highest setting needs, whatever the setting is, so that the F1 menu's choice applies in the
     // running game: the pool to 16 times the size (4 squared; the extra memory goes on the free list as a second block: blocks
     // are linked by pointers, never by address, and the allocation is freed whole), and behind it a bitmap of 64 KiB and a list
-    // of a tenth of the pool, whose two pointers are put in place of the game's. A cell takes at least 96 bytes of
-    // the pool and at most 9 of the list, so the pool is empty before the list is full. Measured with the grass at 8 and the
+    // of a tenth of the pool, whose two pointers are put in place of the game's. A listed cell takes at least 128 bytes
+    // of the pool and at most 12 of the list, so the pool is empty before the list is full. Measured with the grass at 8 and the
     // dense grass at 4: 20 MiB of the 44 on the Ribbi Flats plain, 188 KiB of list in Millick Meadows while turning.
     // The records' buffer is made once with the renderer, from a size in the program's data (main + 0x1b05ba0, two frames'
     // worth; read by 0x710106ada0 alone): 16 MiB instead of 6. Most measured: 2.2 MiB a frame. xc3_grass.cpp leaves a layer
-    // out when the rest of it would not hold the layer.
+    // out when the rest of it would not hold the layer; the two smaller builders, 0x710102a260 and 0x710102ac00, and the map
+    // objects do not look, so the size is what keeps them safe.
     static std::atomic<float> s_dense_room{1.0f};   // the multiplier the pool was made for
     {
         uint32_t& records = *reinterpret_cast<uint32_t*>(g_main_base + 0x1b05ba0);

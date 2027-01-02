@@ -155,6 +155,7 @@ void build(Ctx* c) {
     const float p2 = f.p + f.p;
     wr<uint32_t>(T + 0x28, w19);
     wr<uint32_t>(T + 0x2c, 0x40080u);
+    if (static_cast<uint64_t>(w19) + 0x80 > rd<uint32_t>(B + 4)) return;       // no room for the table of buckets either: see below
 
     uint16_t cnt[32];
     int16_t idx[32];
