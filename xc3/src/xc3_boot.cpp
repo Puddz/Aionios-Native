@@ -71,6 +71,8 @@
 void xc3_vault_config();                       // xc3_vault.cpp: [xc3] vault, before the game starts
 void xc3_vault_install(uint64_t main_base);   // xc3_vault.cpp
 void xc3_grass_install(uint64_t main_base);   // xc3_grass.cpp
+int xc3_grass_plant(Ctx* c, uint64_t routine);
+bool xc3_grass_planting();
 void xc3_rewards_init(uint64_t main_base);    // xc3_rewards.cpp
 void xc3_rewards_tick();
 void xc3_cheats_install(uint64_t main_base);  // xc3_cheats.cpp
@@ -2054,6 +2056,8 @@ int main(int argc, char **argv) {
     // camera stays in the cell it was in at their last call (x1 = that position, one per layer), so a changed setting
     // would show only after walking on: grass_replant then writes the -10000 there with which the game itself says "not
     // done yet, go on with this layer". The cells planted already stay, the missing ones follow, at most 26 a call.
+    // With a distance above 1 the call goes through xc3_grass_plant (xc3_grass.cpp), which also plants again where the ground
+    // came in after the grass.
     static const auto live_mul = [](const char* key, const char* name, std::atomic<float>& cur, std::atomic<int64_t>& next, float hi) -> float {
         const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
         if (now >= next.load(std::memory_order_relaxed)) {
@@ -2084,9 +2088,11 @@ int main(int argc, char **argv) {
         static std::atomic<int64_t> s_grass_next{0};
         for (const uint32_t off : {0x1022160u, 0x1022d00u, 0x1023840u})
             nxrt::hook_add_entry(g_main_base + off, [](Ctx* c, uint64_t addr, void*) -> int {
+                if (xc3_grass_planting()) return 0;         // called from there: the range is set already
                 const float mul = live_mul("grass_distance", "grass distance", s_grass, s_grass_next, 8.0f);
-                grass_replant(c, mul, live_mul("grass_dense_distance", "dense grass distance", s_dense, s_dense_next, 4.0f));
-                if (mul <= 1.0f) return 0;
+                const float dense = live_mul("grass_dense_distance", "dense grass distance", s_dense, s_dense_next, 4.0f);
+                grass_replant(c, mul, dense);
+                if (mul <= 1.0f) return dense > 1.0f ? xc3_grass_plant(c, addr) : 0;
                 const float own = c->v[0].f[0];
                 const float most = addr == g_main_base + 0x1023840u && !s_big_bitmap.load(std::memory_order_relaxed) ? 565.0f : 1275.0f;   // what the cell bitmap holds
                 if (own > 0.0f && own < 500.0f) c->v[0].f[0] = (std::max)(own, (std::min)(own * mul, most));
@@ -2099,7 +2105,7 @@ int main(int argc, char **argv) {
                 if (lines.fetch_add(1) < 10)
                     NXLOG_I("xc3", "grass distance at 0x%llx: layer %d, the game's %.1f m, handed on as %.1f m", static_cast<unsigned long long>(addr),
                             static_cast<int>(c->x[2]), own, c->v[0].f[0]);
-                return 0;
+                return xc3_grass_plant(c, addr);
             });
     }
     // Dense grass distance: [xc3] grass_dense_distance, 1..4 (default 1). The thick carpet of grass is a layer of kind 3

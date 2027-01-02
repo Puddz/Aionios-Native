@@ -16,11 +16,15 @@
 // and then the game's own code on the same input and compares every byte the two wrote (log `grass check:`).
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <climits>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 #include "nxrt/abi.h"
 #include "nxrt/config.h"
@@ -456,4 +460,160 @@ void xc3_grass_install(uint64_t main_base) {
         if (k.armed) { k.armed = false; compare(k); }
         return 0;
     });
+}
+
+// ---- planting with a raised draw distance ([xc3] grass_distance, grass_dense_distance; the ranges are set in xc3_boot.cpp) ----
+//
+// The planter is handed the pieces of ground that are loaded (list of pointers at +0x60, count at +0x68; a piece begins with
+// its bounds). A cell is planted once, on the ground there is at that moment, and then kept until it leaves the range: with no
+// ground under it as an empty one. Within the game's usual ranges the ground is there first. At 200 m it often is not, and a party
+// that ran on came to bare squares with straight edges that never filled. So every cell gets a note of the pieces it was
+// planted on, and when a piece comes in, the cells on it that have not seen it are put out of range, where the game frees
+// them, and the layer is looked at again: the near cells first, the rest when those are in. The note goes into the last 8
+// bytes of the cell, which the game leaves unused: a cell is 0x60 bytes and 32 a plant, and its plants begin at +0x58.
+//
+// The game gives one layer a turn in each frame and plants at most 26 cells in it; then the layer keeps its turn, with -10000
+// for its position, until all its cells are there. That is plenty for the game's own ranges. Here a layer with more to do goes
+// on in the same frame, until about an eighth of the frame's time has gone (2 ms at 60 pictures a second, less above). Each
+// round is the game's own routine. While a place loads (planter +0x78 set) the game has no limit itself. While a piece close to
+// the camera is missing (bit 6 of +0x6c) it plants nothing, so no cell is put away then.
+namespace {
+struct Piece {
+    uint32_t id;                                // by its bounds and which of its two meshes are there, so the same when it comes back
+    float x1, z1, x0, z0;                       // x and z to, x and z from
+    bool operator==(const Piece&) const = default;
+};
+struct Layer {
+    std::vector<Piece> pieces, waiting;         // what was there at the last look; what came in since
+    size_t ring = 0;                            // how far from the camera cells are looked for next
+    float half = 0;                             // half the size of a cell
+};
+constexpr float kRings[] = {60.0f, 120.0f, 1.0e5f};
+constexpr float kNotDone = -10000.0f;           // the game's own mark for "go on with this layer"
+constexpr uint32_t kNote = 0x5ae01d47u;
+constexpr int kKeepUpUs = 2000;                 // at most, and over time no more than this share of it:
+constexpr int kKeepUpShare = 8;
+// The game plants on its render thread alone.
+thread_local std::unordered_map<uint64_t, Layer> t_layers;      // by the address of the layer's last camera position
+thread_local std::vector<std::vector<Piece>> t_sets;            // the pieces there were, by the number in a cell's note
+thread_local std::vector<Piece> t_now;
+thread_local std::chrono::steady_clock::time_point t_called{};   // the last call; there are several in a frame
+thread_local std::chrono::steady_clock::duration t_allowed{};    // saved up since for going on with a layer
+thread_local bool t_planting = false;
+
+uint64_t note_of(uint64_t cell) { return cell + 0x58 + 32ull * rd<uint16_t>(cell); }
+
+// The pieces of ground there are now into t_now; the number of that set.
+bool ground_now(uint64_t planter, uint32_t& set) {
+    const uint64_t list = rd<uint64_t>(planter + 0x60);
+    const int32_t count = rd<int32_t>(planter + 0x68);
+    if (count < 0 || count > 4096 || (count && !list)) return false;
+    t_now.clear();
+    for (int32_t i = 0; i < count; ++i) {
+        const uint64_t at = rd<uint64_t>(list + 8 * static_cast<uint64_t>(i));
+        uint64_t h = 1469598103934665603ull;
+        for (const uint64_t v : {rd<uint64_t>(at), rd<uint64_t>(at + 8), static_cast<uint64_t>((rd<uint64_t>(at + 0x38) != 0) + 2 * (rd<uint64_t>(at + 0x58) != 0))})
+            h = (h ^ v) * 1099511628211ull, h ^= h >> 32;
+        t_now.push_back({static_cast<uint32_t>(h), rd<float>(at), rd<float>(at + 4), rd<float>(at + 8), rd<float>(at + 12)});
+    }
+    for (size_t i = t_sets.size(); i-- > 0;)    // nearly always the last one
+        if (t_sets[i] == t_now) { set = static_cast<uint32_t>(i); return true; }
+    if (t_sets.size() >= 4096) t_sets.clear(), t_layers.clear();        // hours of play; the cells' old notes then say too little or too much once
+    set = static_cast<uint32_t>(t_sets.size());
+    t_sets.push_back(t_now);
+    return true;
+}
+
+bool has_seen(uint64_t cell, const Piece& p) {
+    const uint64_t note = note_of(cell);
+    if (rd<uint32_t>(note) != kNote) return rd<uint16_t>(cell) != 0;    // planted with the settings at 1: only an empty one is done again
+    const uint32_t set = rd<uint32_t>(note + 4);
+    return set >= t_sets.size() || std::any_of(t_sets[set].begin(), t_sets[set].end(), [&](const Piece& k) { return k.id == p.id; });
+}
+
+// Puts cells planted without the ground that has come in since out of range.
+void look_at_new_ground(Layer& layer, uint64_t position, uint64_t first_cell, uint64_t camera) {
+    if (layer.pieces != t_now) {
+        for (const Piece& p : t_now)
+            if (std::none_of(layer.pieces.begin(), layer.pieces.end(), [&](const Piece& k) { return k.id == p.id; })) {
+                layer.waiting.push_back(p);
+                layer.ring = 0;
+            }
+        layer.pieces = t_now;
+    }
+    if (layer.waiting.empty() || (layer.ring && rd<float>(position) == kNotDone)) return;
+    const float cx = rd<float>(camera), cz = rd<float>(camera + 8), half = layer.half - 0.01f;
+    int moved = 0;
+    const float ring = kRings[layer.ring];      // one a turn
+    for (uint64_t cell = rd<uint64_t>(first_cell); cell; cell = rd<uint64_t>(cell + 0x28)) {
+        const float x = rd<float>(cell + 4), z = rd<float>(cell + 0xc);
+        if (!(std::fabs(x - cx) <= ring && std::fabs(z - cz) <= ring)) continue;
+        if (std::none_of(layer.waiting.begin(), layer.waiting.end(), [&](const Piece& p) {
+                return x + half >= p.x0 && x - half <= p.x1 && z + half >= p.z0 && z - half <= p.z1 && !has_seen(cell, p);
+            })) continue;
+        wr(cell + 4, 1.0e6f);
+        wr(cell + 0xc, 1.0e6f);
+        wr(cell + 0x20, 0.0f);                  // faded out: freed at the next look
+        ++moved;
+    }
+    if (++layer.ring == std::size(kRings)) {
+        layer.ring = 0;
+        layer.waiting.clear();
+    }
+    if (!moved) return;
+    wr(position, kNotDone);
+    wr(position + 8, kNotDone);
+    static std::atomic<int> lines{0};
+    if (lines.fetch_add(1) < 5) NXLOG_I(kTag, "grass: %d cells of %.0f m planted again on ground that has come in", moved, layer.half * 2);
+}
+}  // namespace
+
+bool xc3_grass_planting() { return t_planting; }
+
+// In place of one of the three planting routines, with its arguments: x0 the planter, x1 the layer's last camera position, w2 the
+// layer, x4 the camera position, s0 the range. Returns 1: it has run.
+int xc3_grass_plant(Ctx* c, uint64_t routine) {
+    const nxrt::GuestFn plant = nxrt::fn_lookup(routine);
+    if (!plant) return 0;
+    const uint64_t planter = c->x[0], position = c->x[1], at = 8ull * static_cast<uint32_t>(c->x[2]);
+    const uint64_t first = rd<uint64_t>(planter + 0x158) + at, last = rd<uint64_t>(planter + 0x160) + at;      // the layer's list of cells
+    const auto t0 = std::chrono::steady_clock::now();
+    t_allowed = std::min<std::chrono::steady_clock::duration>(std::chrono::microseconds(kKeepUpUs), t_allowed + (t0 - t_called) / kKeepUpShare);
+    t_called = t0;
+    const auto until = t0 + t_allowed;
+    uint32_t set = 0;
+    const bool ground = ground_now(planter, set);
+    if (t_layers.size() > 256) t_layers.clear();
+    Layer& layer = t_layers[position];
+    const bool wide = routine == g_base + 0x1023840;
+    if (wide) layer.half = 5.0f;
+    if (ground && layer.half > 0 && !(rd<uint32_t>(planter + 0x6c) & 0x40)) look_at_new_ground(layer, position, first, c->x[4]);
+    const uint32_t turn = rd<uint32_t>(planter + 0x80);
+    Ctx start;
+    std::memcpy(&start, c, sizeof start);
+    const uint64_t before = rd<uint64_t>(first) ? rd<uint64_t>(last) : 0;
+    t_planting = true;
+    bool more = false;
+    for (uint64_t newest = before;;) {
+        plant(c);
+        if (rd<uint32_t>(planter + 0x80) != turn || rd<float>(position) != kNotDone) break;     // done, or the cell pool is empty
+        const uint64_t now = rd<uint64_t>(first) ? rd<uint64_t>(last) : 0;
+        if (now == newest || std::chrono::steady_clock::now() >= until) break;                  // nothing fits in the pool any more; or time is up
+        newest = now;
+        more = true;
+        std::memcpy(c->x, start.x, sizeof c->x);
+        std::memcpy(c->v, start.v, sizeof c->v);
+    }
+    t_planting = false;
+    if (more) t_allowed = std::max(std::chrono::steady_clock::duration::zero(), until - std::chrono::steady_clock::now());
+    if (ground && rd<uint64_t>(first))
+        for (uint64_t cell = rd<uint64_t>(last); cell && cell != before; cell = rd<uint64_t>(cell + 0x30)) {   // new ones join the end
+            wr(note_of(cell), kNote);
+            wr(note_of(cell) + 4, set);
+        }
+    if (!wide) {                                // that one leaves another layer's size there when it returns early
+        const float size = rd<float>(planter + 0xfc);
+        layer.half = size >= 1.0f && size <= 100.0f ? size * 0.5f : 5.0f;
+    }
+    return 1;
 }
