@@ -622,6 +622,37 @@ static double mean_change(const std::vector<float>& a, const std::vector<float>&
     return d / static_cast<double>(a.size());
 }
 
+// On integrated RADV a full RGBA8 output can be written alongside the half-float history. A
+// subregion still needs the separate blit. Both should round to exactly the same bytes.
+NXTEST(full_and_offset_rgba8_match) {
+    App app;
+    App::Opts o;
+    o.width = o.height = 64;
+    REQUIRE(app.init(o));
+    constexpr int w = 64, h = 36, frames = 8;
+    std::vector<uint8_t> reference(frames * w * h * 4);
+    for (int pad : {8, 0}) {
+        Pass ps(app, w, h, w, h, NVN_FORMAT_RGBA8, w + 2 * pad, h + 2 * pad);
+        REQUIRE(ps.ok());
+        REQUIRE(ps.init(0));
+        for (int i = 0; i < frames; ++i) {
+            float jx, jy;
+            halton_jitter(i, &jx, &jy);
+            ps.set_color(render(w, h, jx, jy, 1.0f, i * 0.25f, 1.0f));
+            ps.evaluate(jx, jy, i == 0 || i == 5, 0.125f, 0, pad, pad);
+            for (int y = 0; y < h; ++y) {
+                const uint8_t* row = ps.readback.ptr + ((y + pad) * ps.out->width + pad) * 4;
+                uint8_t* ref = reference.data() + (i * h + y) * w * 4;
+                if (pad) std::memcpy(ref, row, w * 4);
+                else CHECK(std::memcmp(ref, row, w * 4) == 0);
+            }
+        }
+        ps.d.n_finalize(ps.net());
+    }
+    CHECK(*std::max_element(reference.begin(), reference.end()) > 0);
+    CHECK_EQ(app.validation().errors, 0ull);
+}
+
 // A static scene rendered at half size with the game's jitter: the history gathers the sub-pixel samples, so the result gets closer to the
 // full-size scene than one frame (the reset frame) can; rendered with the opposite jitter sign it does not. Once converged the picture holds
 // still from frame to frame (no jitter shimmer), unlike frames upscaled one by one (a reset every frame). The same holds for the scene at the

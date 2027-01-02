@@ -39,6 +39,9 @@
 #include "nxrt/kernel.h"
 #include "nxrt/log.h"
 #include "nxrt/memory.h"
+#ifndef _WIN32
+#include "nxrt/write_watch.h"
+#endif
 #include "nxrt/module.h"
 #include "nxrt/movie_vdec.h"
 #include "nxrt/nxmodule.h"
@@ -1270,6 +1273,12 @@ static bool run_shader_prepare(bool interactive, bool force, const std::string& 
 bool xc3_gate_lifted() { return g_gate_lifted.load(std::memory_order_relaxed); }   // for xc3_release_delay.cpp
 
 extern "C" __declspec(dllexport) const char* xc3_rt_build_stamp() { return XC2_BUILD_STAMP; }
+
+#ifndef _WIN32
+extern "C" void xc3_rt_buffer_write_hint(uint64_t addr, uint64_t bytes) {
+    nxrt::mem::ww::hint_vamm_store(addr, bytes);
+}
+#endif
 
 // [xc3] code_ahead: the whole program is read from disk in the background while it starts. Windows reads a page of code the first time
 // something on it runs, and the thread waits for the disk: the game's code is 170 MB, so that went on for hours of play. A change of the

@@ -134,9 +134,11 @@ struct DeviceFeatures {
     bool fragment_shader_interlock = false, depth_clip_control = false, depth_clip_enable = false, custom_border_color = false;
     bool depth_bias_control_force_unorm = false;   // VK_EXT_depth_bias_control (depthBiasControl + leastRepresentableValueForceUnormRepresentation)
     bool early_and_late_fragment_tests_amd = false;
+    bool conditional_rendering = false;   // VK_EXT_conditional_rendering, used for light-list mask updates
     bool attachment_feedback_loop_layout = false;
     bool image_2d_view_of_3d = false;
     bool dynamic_rendering_local_read = false;
+    bool in_pass_barriers = false;        // a memory barrier inside a dynamic render pass orders whole pictures, not only each pixel with itself (integrated RADV)
     bool primitives_generated = false;
     bool extended_dynamic_state3 = false, vertex_input_dynamic_state = false;
     bool graphics_pipeline_library = false;   // VK_EXT_graphics_pipeline_library (pipelines linked from separately compiled parts, S24)
@@ -195,6 +197,7 @@ public:
     VkSurfaceKHR surface() const { return surface_; }              // null when headless
     bool headless() const { return surface_ == VK_NULL_HANDLE; }
     const VkPhysicalDeviceProperties& properties() const { return props_; }
+    bool integrated_radv() const { return integrated_radv_; }   // Linux, integrated Radeon with Mesa's RADV driver
     const DeviceFeatures& features() const { return features_; }
     const DeviceLimitsExt& limits_ext() const { return limits_; }
     const std::vector<GpuInfo>& gpus() const { return gpus_; }
@@ -278,6 +281,7 @@ private:
     std::vector<GpuInfo> gpus_;
     size_t gpu_index_ = 0;
     bool gpu_override_matched_ = true;
+    bool integrated_radv_ = false;
     bool validation_ = false;
     bool debug_utils_ = false;
     bool owns_platform_surface_ = false;

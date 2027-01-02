@@ -26,6 +26,7 @@ struct TaauFrame {
     VkImageLayout color_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, depth_layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
                   motion_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, mask_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     VkImageView history_in = VK_NULL_HANDLE, history_out = VK_NULL_HANDLE;
+    VkImageView direct = VK_NULL_HANDLE;   // optional full-size rgba8 storage image in GENERAL, written alongside history_out
     VkExtent2D out = {};
     float in_size[2] = {}, in_base[2] = {};               // the colour region
     float jitter[2] = {};                                 // texel t of the region shows the scene at t + 0.5 - jitter (+y down)
@@ -57,10 +58,11 @@ public:
     // Destroys the pipelines of the device being shut down (device idle).
     static void shutdown();
 
-    VkDescriptorSetLayout set_layout() const { return set_layout_; }
+    bool has_direct() const { return direct_pipe_ != VK_NULL_HANDLE; }
+    VkDescriptorSetLayout set_layout(const TaauFrame& f) const { return f.direct ? direct_set_ : set_layout_; }
     VkDescriptorSetLayout prep_set_layout() const { return prep_set_layout_; }
     VkDescriptorSetLayout alpha_set_layout() const { return alpha_set_layout_; }
-    // Record into cb, outside any render pass. `set` is a set of set_layout() / prep_set_layout() / alpha_set_layout() that lives until the GPU has run cb. The
+    // Record into cb, outside any render pass. `set` is a set of set_layout(f) / prep_set_layout() / alpha_set_layout() that lives until the GPU has run cb. The
     // caller orders the inputs' writes before the pass and the outputs' readers after it.
     void record(VkCommandBuffer cb, VkDescriptorSet set, const TaauFrame& f);
     void record_prep(VkCommandBuffer cb, VkDescriptorSet set, const TaauPrepFrame& f);
@@ -73,6 +75,9 @@ private:
     bool init();
     void destroy();
     gfx::Device* dev_;
+    VkDescriptorSetLayout direct_set_ = VK_NULL_HANDLE;
+    VkPipelineLayout direct_layout_ = VK_NULL_HANDLE;
+    VkPipeline direct_pipe_ = VK_NULL_HANDLE;
     VkSampler nearest_ = VK_NULL_HANDLE, linear_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout set_layout_ = VK_NULL_HANDLE, prep_set_layout_ = VK_NULL_HANDLE, alpha_set_layout_ = VK_NULL_HANDLE;
     VkPipelineLayout layout_ = VK_NULL_HANDLE, prep_layout_ = VK_NULL_HANDLE, alpha_layout_ = VK_NULL_HANDLE;

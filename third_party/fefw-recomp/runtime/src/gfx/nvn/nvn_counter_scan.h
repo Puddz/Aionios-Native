@@ -16,6 +16,7 @@ struct CounterCaller {
 struct CounterScan {
     uint32_t type;
     bool feedback, geometry;
+    uint32_t draws = 0;
     bool indirect = false, stream = false, gs_draw = false, plain_draw = false, closed = false;
 
     // A draw under transform feedback proves a query is needed for either
@@ -70,6 +71,7 @@ struct CounterScan {
                     indirect = true;
                     [[fallthrough]];
                 case Op::DrawArrays: case Op::DrawElements:
+                    ++draws;
                     stream |= feedback;
                     (geometry ? gs_draw : plain_draw) = true;
                     break;

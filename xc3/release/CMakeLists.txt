@@ -62,13 +62,14 @@ endif()
 #   -DXC3_PGO=off        no profile
 # The profile holds execution counts of this project's own functions, nothing of the game. A profile written by a newer
 # LLVM cannot be read by an older one: pgo/xc3_rt.profdata.llvm holds the major version of the one that wrote it.
+# Windows and Linux compile other branches and name their functions in other ways, so each has a profile of its own.
 if(WIN32)
-    set(XC3_PGO "auto" CACHE STRING "Profile-guided optimisation of xc3_rt.dll: auto, use, generate or off")
+    set(_pgo_file "xc3_rt.profdata")
 else()
-    # The checked-in PGO profile is a Windows PE profile; the Linux target builds without it until a Linux profile exists.
-    set(XC3_PGO "off" CACHE STRING "Profile-guided optimisation of xc3_rt: auto, use, generate or off")
+    set(_pgo_file "xc3_rt.linux.profdata")
 endif()
-set(XC3_PGO_PROFILE "${CMAKE_CURRENT_SOURCE_DIR}/pgo/xc3_rt.profdata" CACHE FILEPATH "The merged profile XC3_PGO=use reads")
+set(XC3_PGO "auto" CACHE STRING "Profile-guided optimisation of xc3_rt: auto, use, generate or off")
+set(XC3_PGO_PROFILE "${CMAKE_CURRENT_SOURCE_DIR}/pgo/${_pgo_file}" CACHE FILEPATH "The merged profile XC3_PGO=use reads")
 set(_pgo_use OFF)
 if(XC3_PGO STREQUAL "use" OR XC3_PGO STREQUAL "auto")
     set(_pgo_why "")
@@ -93,15 +94,22 @@ endif()
 # A profile names a static function "<source file>;<function>". With the full path that is the builder's folder, in a
 # file that is checked in, and a checkout elsewhere would not find its functions. The file's own name is enough.
 if(XC3_PGO STREQUAL "generate" OR _pgo_use)
-    add_compile_options(/clang:-mllvm /clang:-static-func-full-module-prefix=false)
+    if(WIN32)
+        add_compile_options(/clang:-mllvm /clang:-static-func-full-module-prefix=false)
+    else()
+        add_compile_options(-mllvm -static-func-full-module-prefix=false)
+    endif()
 endif()
 if(XC3_PGO STREQUAL "generate")
-    execute_process(COMMAND "${CMAKE_CXX_COMPILER}" /clang:-print-resource-dir OUTPUT_VARIABLE _clang_res OUTPUT_STRIP_TRAILING_WHITESPACE)
-    add_compile_options(/clang:-fprofile-generate)
     add_compile_definitions(XC3_PGO_GENERATE)      # xc3_boot.cpp then writes the profile every ten seconds
     if(WIN32)
+        execute_process(COMMAND "${CMAKE_CXX_COMPILER}" /clang:-print-resource-dir OUTPUT_VARIABLE _clang_res OUTPUT_STRIP_TRAILING_WHITESPACE)
+        add_compile_options(/clang:-fprofile-generate)
         link_directories("${_clang_res}/lib/windows")
         link_libraries(clang_rt.profile-x86_64.lib)
+    else()
+        add_compile_options(-fprofile-generate)
+        add_link_options(-fprofile-generate)
     endif()
     message(STATUS "xc3 PGO: instrumented build")
 elseif(_pgo_use)
@@ -224,7 +232,7 @@ else()
     # does not, so each exported entry point is named as an undefined root here.
     set(_xc3_exports
         xc3_rt_main xc3_rt_build_stamp xc3_rt_set_modules call_indirect host_import guest_trap guest_unimpl guest_svc guest_mrs guest_msr
-        nx_site_inline nx_site_midhook nx_hook_entry stx_diag nx_catch_call)
+        nx_site_inline nx_site_midhook nx_hook_entry stx_diag nx_catch_call xc3_rt_buffer_write_hint)
     set(_xc3_export_flags "")
     foreach(_sym IN LISTS _xc3_exports)
         list(APPEND _xc3_export_flags "-Wl,--undefined=${_sym}")

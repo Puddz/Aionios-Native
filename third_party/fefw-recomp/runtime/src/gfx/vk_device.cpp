@@ -872,7 +872,11 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     // Also on the console, which gets warnings and errors only: a player's report often is a copy of that.
     std::fprintf(stderr, "graphics card: %s (%.1f GiB), driver %s %s\n", gpus_[pick].name.c_str(),
                  static_cast<double>(gpus_[pick].vram_bytes) / (1024.0 * 1024.0 * 1024.0), drv.driverName, drv.driverInfo);
-    vkGetPhysicalDeviceProperties(physical_, &props_);
+    props_ = drv2.properties;
+#ifdef __linux__
+    integrated_radv_ = props_.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU &&
+                       props_.vendorID == 0x1002 && drv.driverID == VK_DRIVER_ID_MESA_RADV;
+#endif
     note_render_gpu_info(static_cast<int>(pick), gpus_[pick].vendor_id, gpus_[pick].name.c_str(), gpus_[pick].driver_version);
 
     extras::streamline_check_framegen(physical_);   // before device/swapchain hooks can allocate FG resources
@@ -933,7 +937,8 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     const bool has_slices = add_ext(VK_EXT_IMAGE_2D_VIEW_OF_3D_EXTENSION_NAME, &slices);
     VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR local = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR};
     const bool want_local = nxrt::config_get_bool("nvn", "dynamic_rendering_local_read", false);
-    const bool has_local = want_local && add_ext(VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME, &local);
+    // RADV waits for the whole pass at a barrier inside it. The feature is what allows such a barrier; only [nvn] light_list_pass uses it there.
+    const bool has_local = (want_local || integrated_radv()) && add_ext(VK_KHR_DYNAMIC_RENDERING_LOCAL_READ_EXTENSION_NAME, &local);
     const bool x_drua = add_ext(VK_EXT_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_EXTENSION_NAME, &adrua);
     const bool x_tfb = add_ext(VK_EXT_TRANSFORM_FEEDBACK_EXTENSION_NAME, &atfb);
     // Compute shader derivatives. Some of the game's compute shaders declare SPV_KHR_compute_shader_derivatives
@@ -968,6 +973,8 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     VkPhysicalDeviceShaderEarlyAndLateFragmentTestsFeaturesAMD aeal = {
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_EARLY_AND_LATE_FRAGMENT_TESTS_FEATURES_AMD};
     const bool x_eal = add_ext(VK_AMD_SHADER_EARLY_AND_LATE_FRAGMENT_TESTS_EXTENSION_NAME, &aeal);
+    VkPhysicalDeviceConditionalRenderingFeaturesEXT cond = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CONDITIONAL_RENDERING_FEATURES_EXT};
+    const bool x_cond = integrated_radv() && add_ext(VK_EXT_CONDITIONAL_RENDERING_EXTENSION_NAME, &cond);
     VkPhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT afbl = {
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_FEATURES_EXT};
     const bool x_fbl = add_ext(VK_EXT_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_EXTENSION_NAME, &afbl);
@@ -1087,6 +1094,7 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     features_.descriptor_indexing = a12.descriptorIndexing && a12.shaderSampledImageArrayNonUniformIndexing;
     features_.host_query_reset = a12.hostQueryReset;
     features_.fragment_shader_interlock = x_fsi && afsi.fragmentShaderPixelInterlock;
+    features_.conditional_rendering = x_cond && cond.conditionalRendering;
     features_.early_and_late_fragment_tests_amd = x_eal && aeal.shaderEarlyAndLateFragmentTests;
     features_.attachment_feedback_loop_layout = x_fbl && afbl.attachmentFeedbackLoopLayout;
     features_.depth_clip_control = x_dcc && adcc.depthClipControl;
@@ -1100,7 +1108,8 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     features_.primitives_generated = has_generated && generated.primitivesGeneratedQuery &&
                                      generated.primitivesGeneratedQueryWithRasterizerDiscard;
     features_.image_2d_view_of_3d = has_slices && slices.image2DViewOf3D && slices.sampler2DViewOf3D;
-    features_.dynamic_rendering_local_read = has_local && local.dynamicRenderingLocalRead;
+    features_.dynamic_rendering_local_read = want_local && has_local && local.dynamicRenderingLocalRead;
+    features_.in_pass_barriers = integrated_radv() && has_local && local.dynamicRenderingLocalRead;
     NXLOG_I("gfx", "2D views of 3D images: %d, dynamic rendering local read: %d (requested %d)",
             features_.image_2d_view_of_3d, features_.dynamic_rendering_local_read, want_local);
     features_.dynamic_rendering_unused_attachments = x_drua && adrua.dynamicRenderingUnusedAttachments;

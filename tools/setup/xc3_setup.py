@@ -816,6 +816,27 @@ UNIT_CALLS = {
 }
 
 
+def buffer_write_hints(data):
+    """XC3 3.0.0. These writers fill a contiguous range at x0. Only the last takes a signed word count in w2."""
+    writers = (("7100fb6390", 68), ("7100fb6410", 48), ("7100fb6480", 64),
+               ("7100fb6510", 48), ("7100fb6580", 64), ("7100fb67a0", None))
+    entries = [(f"void f_{address}(Ctx *__restrict c) {{".encode(), size) for address, size in writers]
+    if any(data.count(entry) != 1 for entry, _ in entries):
+        return data
+    for entry, size in entries:
+        hint = (f"xc3_buffer_write_hint(c->x[0], {size});" if size else
+                "xc3_buffer_word_hint(c->x[0], static_cast<int32_t>(c->x[2]));")
+        data = data.replace(entry, entry + b"\n  " + hint.encode())
+    return data
+
+
+# Private edits that keep the lifted calls and stores intact.
+UNIT_HINTS = {}
+if sys.platform == "linux":
+    UNIT_FLAGS["main/c_014f"] = ["-include", "xc3_buffer_write.h"]
+    UNIT_HINTS["main/c_014f"] = buffer_write_hints
+
+
 def unit_flags(L, source):
     flags = UNIT_FLAGS.get(f"{source.parent.name}/{source.stem}")
     if flags and "-include" in flags:
@@ -824,11 +845,13 @@ def unit_flags(L, source):
 
 
 def unit_code(rel, data):
-    """Specialise selected calls and the grass cell walk in the 3.0.0 lift.
+    """Specialise selected calls and add hints to hot loops and buffer writes in the 3.0.0 lift.
 
     Both build paths compile a private copy beside the object. Leave other
     callers and the original lift intact. An unfamiliar lift runs unchanged.
     """
+    if rel in UNIT_HINTS:
+        return UNIT_HINTS[rel](data)
     if rel == "main/c_0158":
         # Insert hints at the function entry and the top of its cell loop.
         # Keep the original instructions and labels, including all branches.
@@ -851,7 +874,7 @@ def unit_code(rel, data):
 
 def unit_source(rel, source, output):
     """The file to compile for a unit: the lifted source, or a specialised copy at `output`."""
-    if rel not in UNIT_CALLS:
+    if rel not in UNIT_CALLS and rel not in UNIT_HINTS:
         return source
     output.write_bytes(unit_code(rel, source.read_bytes()))
     return output

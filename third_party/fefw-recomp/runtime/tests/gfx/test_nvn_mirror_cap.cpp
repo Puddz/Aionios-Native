@@ -36,6 +36,17 @@ NXTEST(small_or_unknown_card_gets_no_copies) {
     CHECK_EQ(mirror_cap(0, -1).bytes, 0ull);
 }
 
+NXTEST(shared_capture_needs_a_live_budget_and_leaves_room_for_the_scene) {
+    CHECK_EQ(mirror_cap(12 * GiB, -1, true, 0).bytes, 0ull);
+    CHECK_EQ(mirror_cap(12 * GiB, -1, true, 8 * GiB - 1).bytes, 0ull);
+    CHECK_EQ(mirror_cap(6 * GiB, -1, true, 8 * GiB).bytes, 0ull);
+    CHECK_EQ(mirror_cap(8 * GiB, -1, true, 8 * GiB).bytes, 2 * GiB);
+    CHECK_EQ(mirror_cap(11674 * MiB, -1, true, 9 * GiB).bytes, 11674 * MiB / 4);
+    CHECK_EQ(mirror_cap(32 * GiB, -1, true, 24 * GiB).bytes, 3 * GiB);
+    CHECK_EQ(mirror_cap(12 * GiB, 0, true, 10 * GiB).bytes, 0ull);
+    CHECK_EQ(mirror_cap(12 * GiB, 4096, true, 10 * GiB).bytes, 4 * GiB);
+}
+
 NXTEST(explicit_value_wins) {
     CHECK_EQ(mirror_cap(2 * GiB, 512).bytes, 512 * MiB);      // even under 4 GiB
     CHECK_EQ(mirror_cap(24 * GiB, 4096).bytes, 4096 * MiB);   // even over 2048

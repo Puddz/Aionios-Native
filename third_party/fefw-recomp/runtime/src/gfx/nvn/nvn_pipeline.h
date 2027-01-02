@@ -131,6 +131,12 @@ VkPipeline build_graphics_pipeline(const GraphicsKey& key, const ProgLayout& lay
 // for a draw whose colour target has an integer format and whose state asks for a logic op. Null when the shader cannot be rewritten.
 VkShaderModule fs_int_output_module(const ShaderInfo* fs);
 bool fs_int_outputs_available(const ShaderInfo* fs);
+// [nvn] light_list_pass (nvn_spirv_light_list.h): the light list in one render pass. fs_reads_light_list: this fragment shader runs as the variant that
+// reads the list where the game's shader reads the mask, when both are its targets (R32G32_UINT and R32_UINT, with a logic op). key_reads_light_list:
+// this pipeline does, so that is what has to be bound for it.
+bool light_list_pass_on();
+bool fs_reads_light_list(const ShaderInfo* fs);
+bool key_reads_light_list(const GraphicsKey& key);
 // The shader module each stage of a key runs (the translated one or a patched variant: varyings the next stage reads, integer attributes,
 // stream-out, dual-source, private outputs, HDR tone map), by stage slot as in GraphicsKey::stage, then 3 tessellation control and 4 evaluation
 // (GraphicsKey::tess); null = no such stage. False on a Vulkan error.

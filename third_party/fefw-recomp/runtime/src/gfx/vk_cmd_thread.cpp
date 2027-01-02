@@ -217,6 +217,7 @@ struct Put {
 inline size_t a8(size_t n) { return (n + 7) & ~size_t{7}; }
 
 #define CS_REAL(name) PFN_##name real_##name = nullptr
+CS_REAL(vkCmdBeginConditionalRenderingEXT);
 CS_REAL(vkCmdBindDescriptorSets); CS_REAL(vkCmdBindVertexBuffers2); CS_REAL(vkCmdBindVertexBuffers); CS_REAL(vkCmdPushDescriptorSetKHR);
 CS_REAL(vkCmdPushConstants); CS_REAL(vkCmdSetViewport); CS_REAL(vkCmdSetScissor); CS_REAL(vkCmdSetViewportWithCount);
 CS_REAL(vkCmdSetScissorWithCount); CS_REAL(vkCmdSetBlendConstants); CS_REAL(vkCmdBeginRendering); CS_REAL(vkCmdPipelineBarrier2);
@@ -225,6 +226,21 @@ CS_REAL(vkCmdCopyImage); CS_REAL(vkCmdBlitImage); CS_REAL(vkCmdClearAttachments)
 CS_REAL(vkCmdClearDepthStencilImage); CS_REAL(vkCmdPushDescriptorSetWithTemplateKHR);
 
 inline void direct() { g_n_syncs.fetch_add(1, std::memory_order_relaxed); sync_now(); }
+
+struct R_Conditional { VkCommandBuffer cb; VkConditionalRenderingBeginInfoEXT info; };
+VKAPI_ATTR void VKAPI_CALL s_BeginConditional(VkCommandBuffer cb, const VkConditionalRenderingBeginInfoEXT* info) {
+    if (!t_producer || info->pNext) {
+        if (t_producer) direct();
+        real_vkCmdBeginConditionalRenderingEXT(cb, info);
+        return;
+    }
+    auto* r = reinterpret_cast<R_Conditional*>(rec_begin([](const uint8_t* p) {
+        auto* x = reinterpret_cast<const R_Conditional*>(p);
+        real_vkCmdBeginConditionalRenderingEXT(x->cb, &x->info);
+    }, sizeof(R_Conditional)));
+    *r = {cb, *info};
+    rec_end();
+}
 
 struct R_BindSets { VkCommandBuffer cb; VkPipelineBindPoint bp; VkPipelineLayout layout; uint32_t first, n, nd; const VkDescriptorSet* sets; const uint32_t* dyn; };
 VKAPI_ATTR void VKAPI_CALL s_BindDescriptorSets(VkCommandBuffer cb, VkPipelineBindPoint bp, VkPipelineLayout layout, uint32_t first, uint32_t n,
@@ -532,6 +548,7 @@ void cmd_thread_install() {
     CS_CUSTOM(vkCmdSetScissorWithCount, s_SetScissorWithCount);
     CS_CUSTOM(vkCmdSetBlendConstants, s_SetBlendConstants);
     CS_CUSTOM(vkCmdBeginRendering, s_BeginRendering);
+    CS_CUSTOM(vkCmdBeginConditionalRenderingEXT, s_BeginConditional);
     CS_CUSTOM(vkCmdPipelineBarrier2, s_PipelineBarrier2);
     CS_CUSTOM(vkCmdUpdateBuffer, s_UpdateBuffer);
     CS_CUSTOM(vkCmdCopyBuffer, s_CopyBuffer);
@@ -555,6 +572,7 @@ void cmd_thread_install() {
     CS_PLAIN(vkCmdDispatch);
     CS_PLAIN(vkCmdDispatchIndirect);
     CS_PLAIN(vkCmdEndRendering);
+    CS_PLAIN(vkCmdEndConditionalRenderingEXT);
     CS_PLAIN(vkCmdBeginQuery);
     CS_PLAIN(vkCmdEndQuery);
     CS_PLAIN(vkCmdBeginQueryIndexedEXT);

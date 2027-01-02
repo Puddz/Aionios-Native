@@ -65,21 +65,31 @@ inline bool real_data_available() {
     return a.good() && b.good();
 }
 
-// Host memory for pools: a pagefile-backed section viewed twice, like the runtime's heap (the back end imports the second view).
+// Host memory for pools: like the game, use a section on Windows and private pages on Linux.
 struct HostMem {
     HANDLE section = nullptr;
     uint8_t* view = nullptr;
     size_t size = 0;
     bool alloc(size_t n) {
         size = (n + 0xfff) & ~size_t(0xfff);
+#ifndef _WIN32
+        // Reserve private pages like the VAMM pools used for Linux dma-buf imports. Section
+        // views cannot be remapped onto a dma-buf and RADV can reject the userptr fallback.
+        view = static_cast<uint8_t*>(VirtualAlloc(nullptr, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+#else
         section = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, static_cast<DWORD>(static_cast<uint64_t>(size) >> 32), static_cast<DWORD>(size), nullptr);
         if (!section) return false;
         view = static_cast<uint8_t*>(MapViewOfFile(section, FILE_MAP_ALL_ACCESS, 0, 0, size));
+#endif
         return view != nullptr;
     }
     void release() {
+#ifndef _WIN32
+        if (view) VirtualFree(view, 0, MEM_RELEASE);
+#else
         if (view) UnmapViewOfFile(view);
         if (section) CloseHandle(section);
+#endif
         view = nullptr;
         section = nullptr;
     }

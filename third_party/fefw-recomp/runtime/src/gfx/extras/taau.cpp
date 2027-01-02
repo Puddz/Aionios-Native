@@ -120,6 +120,9 @@ bool Taau::init() {
         vkDestroyShaderModule(d, mod, nullptr);
         return r == VK_SUCCESS;
     };
+    // Optional on integrated RADV. The ordinary pipeline still handles other formats and partial writes.
+    if (dev_->integrated_radv() && make_layout(5, 2, &direct_set_))
+        make_pipe(direct_set_, sizeof(TaauPush), kTaauDirectComp, sizeof(kTaauDirectComp), &direct_layout_, &direct_pipe_);
     return make_pipe(set_layout_, sizeof(TaauPush), kTaauComp, sizeof(kTaauComp), &layout_, &pipe_) &&
            make_pipe(prep_set_layout_, sizeof(PrepPush), kTaauPrepComp, sizeof(kTaauPrepComp), &prep_layout_, &prep_pipe_) &&
            make_pipe(alpha_set_layout_, 12, kTaauOpaqueAlphaComp, sizeof(kTaauOpaqueAlphaComp), &alpha_layout_, &alpha_pipe_);
@@ -127,6 +130,9 @@ bool Taau::init() {
 
 void Taau::destroy() {
     VkDevice d = dev_->device();
+    if (direct_pipe_) vkDestroyPipeline(d, direct_pipe_, nullptr);
+    if (direct_layout_) vkDestroyPipelineLayout(d, direct_layout_, nullptr);
+    if (direct_set_) vkDestroyDescriptorSetLayout(d, direct_set_, nullptr);
     if (pipe_) vkDestroyPipeline(d, pipe_, nullptr);
     if (prep_pipe_) vkDestroyPipeline(d, prep_pipe_, nullptr);
     if (alpha_pipe_) vkDestroyPipeline(d, alpha_pipe_, nullptr);
@@ -148,14 +154,17 @@ void Taau::record(VkCommandBuffer cb, VkDescriptorSet set, const TaauFrame& f) {
     // an absent mask binds the colour view (valid, never read: the mask flag is off)
     const VkImageView mask = f.mask ? f.mask : f.color;
     const VkImageLayout mask_layout = f.mask ? f.mask_layout : f.color_layout;
-    const VkDescriptorImageInfo ii[6] = {{nearest_, f.color, f.color_layout},
+    const VkDescriptorImageInfo ii[7] = {{nearest_, f.color, f.color_layout},
                                          {nearest_, f.depth, f.depth_layout},
                                          {nearest_, f.motion, f.motion_layout},
                                          {nearest_, mask, mask_layout},
                                          {linear_, f.history_in, VK_IMAGE_LAYOUT_GENERAL},
-                                         {VK_NULL_HANDLE, f.history_out, VK_IMAGE_LAYOUT_GENERAL}};
-    VkWriteDescriptorSet w[6];
-    for (uint32_t i = 0; i < 6; ++i) {
+                                         {VK_NULL_HANDLE, f.history_out, VK_IMAGE_LAYOUT_GENERAL},
+                                         {VK_NULL_HANDLE, f.direct, VK_IMAGE_LAYOUT_GENERAL}};
+    const uint32_t count = f.direct ? 7 : 6;
+    const VkPipelineLayout layout = f.direct ? direct_layout_ : layout_;
+    VkWriteDescriptorSet w[7];
+    for (uint32_t i = 0; i < count; ++i) {
         w[i] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
         w[i].dstSet = set;
         w[i].dstBinding = i;
@@ -163,7 +172,7 @@ void Taau::record(VkCommandBuffer cb, VkDescriptorSet set, const TaauFrame& f) {
         w[i].descriptorType = i < 5 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
         w[i].pImageInfo = &ii[i];
     }
-    vkUpdateDescriptorSets(dev_->device(), 6, w, 0, nullptr);
+    vkUpdateDescriptorSets(dev_->device(), count, w, 0, nullptr);
     TaauPush p = {};
     copy2(p.in_size, f.in_size);
     copy2(p.in_base, f.in_base);
@@ -181,9 +190,9 @@ void Taau::record(VkCommandBuffer cb, VkDescriptorSet set, const TaauFrame& f) {
     p.flags = (f.reset ? kReset : 0) | (f.depth_inverted ? kDepthInverted : 0) | (f.mv_output_res ? kMotionOut : 0) | (f.mask ? kMask : 0) |
               (f.spatial ? kSpatial : 0);
     p.max_weight = f.max_weight > 1.0f ? f.max_weight : 1.0f;
-    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, pipe_);
-    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0, 1, &set, 0, nullptr);
-    vkCmdPushConstants(cb, layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, &p);
+    vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, f.direct ? direct_pipe_ : pipe_);
+    vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, nullptr);
+    vkCmdPushConstants(cb, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof p, &p);
     vkCmdDispatch(cb, (f.out.width + 7) / 8, (f.out.height + 7) / 8, 1);
 }
 
