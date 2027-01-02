@@ -243,6 +243,7 @@ const ActInfo kActs[] = {
     {Act::OpenSave, "open_save", ""}, {Act::OpenChangeTime, "open_change_time", ""}, {Act::OpenOptions, "open_options", ""},
     {Act::OpenAffinityGoals, "open_affinity_goals", ""}, {Act::OpenUnity, "open_unity", ""}, {Act::OpenCollectopaedia, "open_collectopaedia", ""},
     {Act::OpenEnemypaedia, "open_enemypaedia", ""}, {Act::OpenCommunity, "open_community", ""},
+    {Act::SpeedUp, "speed_up", ""},
 };
 static_assert(sizeof(kActs) / sizeof(kActs[0]) == kActCount, "one row per Act");
 const ActInfo* acts() {

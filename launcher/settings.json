@@ -901,12 +901,30 @@
     },
     {
       "id": "chain_attack_speed", "label": "Chain Attack and Vault animations", "group": "Game", "in": "main", "key": "xc3/chain_attack_speed", "default": "off",
-      "help": "At 2x or 4x, hold X (the button shown as X in the game) to speed up Chain Attack Arts, finishers and Heroes' Vault Arts. The fastest option works automatically, up to 8x. Nothing is cut. Menus and regular attacks stay at normal speed. Speeds above 2x require more than 60 FPS. Applies live.",
+      "help": "At 2x or 4x, hold the speed-up button (the next setting) to speed up Chain Attack Arts, finishers and Heroes' Vault Arts. The fastest option works automatically, up to 8x. Nothing is cut. Menus and regular attacks stay at normal speed. Speeds above 2x require more than 60 FPS. Applies live.",
       "choices": [
         { "value": "off", "label": "Normal" },
-        { "value": "2x", "label": "2x while X is held" },
-        { "value": "4x", "label": "4x while X is held" },
+        { "value": "2x", "label": "2x (hold)" },
+        { "value": "4x", "label": "4x (hold)" },
         { "value": "skip", "label": "Always as fast as possible" }
+      ]
+    },
+    {
+      "id": "chain_attack_button", "label": "Speed-up button", "group": "Game", "in": "main", "key": "xc3/chain_attack_button", "default": "x",
+      "help": "The button to hold when Chain Attack and Vault animations is on 2x or 4x. It still does what it does in the game. A, B, X and Y are named as on a Switch controller: X on top, A right, B at the bottom, Y left. With the Xbox button layout they are named as on an Xbox controller: Y on top, B right, A at the bottom, X left. A keyboard key, a mouse button or a spare controller button can be added in the F1 menu: Controls, Key bindings, Speed up Arts (hold). Applies live.",
+      "choices": [
+        { "value": "x", "label": "X" },
+        { "value": "a", "label": "A" },
+        { "value": "b", "label": "B" },
+        { "value": "y", "label": "Y" },
+        { "value": "l", "label": "L / LB / L1" },
+        { "value": "r", "label": "R / RB / R1" },
+        { "value": "zl", "label": "ZL / LT / L2" },
+        { "value": "zr", "label": "ZR / RT / R2" },
+        { "value": "up", "label": "D-pad up" },
+        { "value": "down", "label": "D-pad down" },
+        { "value": "lstick", "label": "Left stick click" },
+        { "value": "rstick", "label": "Right stick click" }
       ]
     },
     {

@@ -129,7 +129,7 @@ the addresses). No game file is changed or shipped.
 | Setting | Default | Meaning |
 |---|---|---|
 | `[xc3] vault` | `false` | Start the standalone. The launcher's button sets it through the environment for one run. |
-| `[xc3] chain_attack_speed` | `off` | The [Chain Attack and Vault animations](SETTINGS.md) setting also covers Vault Arts. Hold X with `2x` or `4x`, or choose `skip` for automatic acceleration. Movement, auto-attacks and upgrade choices keep their normal timing. |
+| `[xc3] chain_attack_speed` | `off` | The [Chain Attack and Vault animations](SETTINGS.md) setting also covers Vault Arts. Hold the speed-up button (`chain_attack_button`, X unless you choose another) with `2x` or `4x`, or choose `skip` for automatic acceleration. Movement, auto-attacks and upgrade choices keep their normal timing. |
 | `[xc3] vault_menu_first` | `true` | `false` starts mission 1 directly, as the leftover start mode does (a diagnostic). |
 | `[xc3] vault_notices` | `true` | The hero notice when the top menu opens. |
 

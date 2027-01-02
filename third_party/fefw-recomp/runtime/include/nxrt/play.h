@@ -78,6 +78,8 @@ bool overlay_blocks_game();                 // true while the F1 overlay (or on-
 bool binding_output(uint64_t now_ns, uint64_t* buttons, float* lx, float* ly, float* rx, float* ry);
 // Activation edge counter for a play::Act slot (static_cast<int>(Act::...)), for game-side custom actions bound in F1.
 uint64_t act_activations(int act);
+// Whether something bound to that slot is down now, for an action that lasts as long as it is held.
+bool act_held(int act);
 // The pads' buttons as they are now (all pads together, bit n = SDL_GamepadButton n), from an external input source at every poll. Those
 // with a binding press it (not while `blocked`: a menu of ours has the pad), and one answers a capture of the F1 page. Returns the buttons
 // that must not do what they otherwise do on the pad.

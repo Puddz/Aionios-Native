@@ -562,3 +562,21 @@ NXTEST(pad_button_drives_a_binding) {
     e.key(SDL_SCANCODE_F5, false, ms(1520));
     CHECK_EQ(e.activations(Act::OpenQuests), uint64_t{1});
 }
+
+// An action that only the game module looks at: active for as long as the key or button is down, and nothing reaches the game.
+NXTEST(a_bound_speed_up_lasts_as_long_as_it_is_held) {
+    Engine e(settings_from("[bindings.all]\nF6 = speed_up\nPadPaddle1 = speed_up\n"));
+    to_gameplay(e);
+    CHECK(!e.act_active(Act::SpeedUp, ms(1090)));
+    e.key(SDL_SCANCODE_F6, true, ms(1100));
+    CHECK(idle(e.output(ms(1110))));
+    CHECK(e.act_active(Act::SpeedUp, ms(1110)));
+    CHECK(e.act_active(Act::SpeedUp, ms(9000)));
+    e.key(SDL_SCANCODE_F6, false, ms(9100));
+    CHECK(!e.act_active(Act::SpeedUp, ms(9110)));
+    e.pad_button(16, true, ms(9200));
+    CHECK(idle(e.output(ms(9210))));
+    CHECK(e.act_active(Act::SpeedUp, ms(9210)));
+    e.pad_button(16, false, ms(9300));
+    CHECK(!e.act_active(Act::SpeedUp, ms(9310)));
+}

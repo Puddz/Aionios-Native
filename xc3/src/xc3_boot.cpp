@@ -269,6 +269,7 @@ static const nxrt::play::GameActLabel kXc2Labels[] = {
     {nxrt::play::Act::DpadDown, "D-pad down", "Buttons"},
     {nxrt::play::Act::DpadLeft, "D-pad left", "Buttons"},
     {nxrt::play::Act::DpadRight, "D-pad right", "Buttons"},
+    {nxrt::play::Act::SpeedUp, "Speed up Arts (hold)", "Buttons"},      // xc3_chain_speed.cpp
     {nxrt::play::Act::OpenCharacters, "Characters", "Shortcuts"},
     {nxrt::play::Act::OpenHeroes, "Heroes", "Shortcuts"},
     {nxrt::play::Act::OpenMap, "Map", "Shortcuts"},

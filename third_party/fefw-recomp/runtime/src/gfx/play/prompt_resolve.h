@@ -127,6 +127,10 @@ MenuGlyphs menu_glyphs(PromptStyle style, const PadSettings& pad, bool non_switc
 // so it comes from the chosen one and the kind of the pad in use (input::PadKind, -1 none), and [padmap] does not reach that module.
 MenuGlyphs external_menu_glyphs(PromptStyle chosen, PadSettings pad, int pad_kind);
 
+// What is printed on the button that presses Switch button b in a fight, in words, for such a module: by position or by label, without
+// the swap of confirm_a, which fights do not have. "X" can be "Y" on an Xbox pad and "Triangle" on a PlayStation one. "" without a name.
+const char* external_button_word(PromptStyle chosen, bool label_abxy, int pad_kind, Btn b);
+
 // Which style "auto" shows: keyboard and mouse once the last input came from them, else the kind of the pad used last.
 // Pad kinds are input::PadKind values: 0 other, 1 Xbox, 2 PlayStation, 3 Switch. connected_pad_kind is -1 without a pad. Before any
 // input: the first pad if one is connected, else the keyboard.

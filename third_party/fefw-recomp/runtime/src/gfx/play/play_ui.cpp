@@ -1976,7 +1976,7 @@ std::vector<Act> bindable_acts() {
         Act::BtnL, Act::BtnR, Act::BtnZL, Act::BtnZR,
         Act::DpadUp, Act::DpadDown, Act::DpadLeft, Act::DpadRight,
         Act::BtnPlus, Act::BtnMinus, Act::BtnLStick, Act::BtnRStick,
-        Act::SetA1, Act::SetA2, Act::SetA3, Act::SetA4,
+        Act::SetA1, Act::SetA2, Act::SetA3, Act::SetA4, Act::SpeedUp,
     };
     for (int a = static_cast<int>(kFirstPage); a <= static_cast<int>(kLastPage); ++a) v.push_back(static_cast<Act>(a));
     const auto named = [](Act a) {
@@ -1987,7 +1987,7 @@ std::vector<Act> bindable_acts() {
         return false;
     };
     v.erase(std::remove_if(v.begin(), v.end(), [&](Act a) {
-        return (a == Act::SetA1 || a == Act::SetA2 || a == Act::SetA3 || a == Act::SetA4 || is_page_act(a)) && !named(a);
+        return (a == Act::SetA1 || a == Act::SetA2 || a == Act::SetA3 || a == Act::SetA4 || a == Act::SpeedUp || is_page_act(a)) && !named(a);
     }), v.end());
     return v;
 }
@@ -2279,6 +2279,32 @@ void tab_controls(UiHost& host, const LiveStatus& live, Page& p, float bottom_h)
     pane_end(live);
 }
 
+// [xc3] chain_attack_button: the values are Switch buttons, the names what the controller in use has printed on them (xc3_chain_speed.h
+// knows the same values).
+void speed_button_card(Page& p) {
+    struct Choice { const char* value; Btn btn; const char *zh, *en; };
+    static constexpr Choice kChoices[] = {
+        {"x", Btn::X}, {"a", Btn::A}, {"b", Btn::B}, {"y", Btn::Y}, {"l", Btn::L}, {"r", Btn::R}, {"zl", Btn::ZL}, {"zr", Btn::ZR},
+        {"up", Btn::None, "十字键上", "D-pad up"}, {"down", Btn::None, "十字键下", "D-pad down"},
+        {"lstick", Btn::None, "按下左摇杆", "Left stick click"}, {"rstick", Btn::None, "按下右摇杆", "Right stick click"},
+    };
+    constexpr int kCount = static_cast<int>(std::size(kChoices));
+    const int kind = live_pad_config().last_pad_kind;
+    const char *values[kCount], *zh[kCount], *en[kCount];
+    for (int i = 0; i < kCount; ++i) {
+        const Choice& c = kChoices[i];
+        const char* word = c.btn == Btn::None ? "" : external_button_word(p.edit.prompts.style, p.edit.pad.label_abxy, kind, c.btn);
+        values[i] = c.value;
+        zh[i] = c.btn == Btn::None ? c.zh : word;
+        en[i] = c.btn == Btn::None ? c.en : word;
+    }
+    card_ini_choice(p, "chain_attack_button", "动画加速按键", "Speed-up button",
+                    "“连锁攻击与英雄宝库动画”设为 2 倍或 4 倍速时要按住的按键。名称与当前手柄上的标识一致。该按键在游戏中的原有功能不变。也可以在「控制」>「按键绑定」的“Speed up Arts (hold)”中另外绑定键盘按键、鼠标按键或手柄的额外按键。实时生效。",
+                    "The button to hold when Chain Attack and Vault animations is on 2x or 4x, named as on your controller. It still does what it does in the game. "
+                    "A key, a mouse button or a spare controller button can be added in Controls, Key bindings, Speed up Arts (hold). Applies live.",
+                    "xc3", "chain_attack_button", "x", values, zh, en, kCount, false);
+}
+
 // ---- Tab 4: Gameplay & Extras (runtime save safety + title-registered live toggles) ------------------------------------------------
 void tab_gameplay(const LiveStatus& live, Page& p, float bottom_h) {
     pane_begin("tab_gameplay", bottom_h);
@@ -2352,12 +2378,13 @@ void tab_gameplay(const LiveStatus& live, Page& p, float bottom_h) {
                         "In Heroes' Vault your character stops for a moment and builds up speed again whenever an auto-attack starts while you move: that is how the game is made. On keeps the speed. Applies live.",
                         "xc3", "vault_steady_walk", "false", kHero, kHeroZh, kHeroEn, 2, false);
         static constexpr const char* kChain[] = {"off", "2x", "4x", "skip"};
-        static constexpr const char* kChainZh[] = {"正常", "按住 X 时 2 倍速", "按住 X 时 4 倍速", "始终以最快速度"};
-        static constexpr const char* kChainEn[] = {"Normal", "2x while X is held", "4x while X is held", "Always as fast as possible"};
+        static constexpr const char* kChainZh[] = {"正常", "按住时 2 倍速", "按住时 4 倍速", "始终以最快速度"};
+        static constexpr const char* kChainEn[] = {"Normal", "2x (hold)", "4x (hold)", "Always as fast as possible"};
         card_ini_choice(p, "chain_attack_speed", "连锁攻击与英雄宝库动画", "Chain Attack and Vault animations",
-                        "按住 X（游戏中显示为 X 的按键）时，连锁攻击的战技和终结技以及英雄宝库中的战技会以 2 倍或 4 倍速播放。选择最快速度时会自动加速，最高为 8 倍速。不会跳过任何内容。菜单和普通攻击保持正常速度。超过 2 倍速需要电脑能达到 60 FPS 以上。实时生效。",
-                        "At 2x or 4x, hold X (the button shown as X in the game) to speed up Chain Attack Arts, finishers and Heroes' Vault Arts. The fastest option works automatically, up to 8x. Nothing is cut. Menus and regular attacks stay at normal speed. Speeds above 2x require more than 60 FPS. Applies live.",
+                        "按住“加速按键”（下一项设置）时，连锁攻击的战技和终结技以及英雄宝库中的战技会以 2 倍或 4 倍速播放。选择最快速度时会自动加速，最高为 8 倍速。不会跳过任何内容。菜单和普通攻击保持正常速度。超过 2 倍速需要电脑能达到 60 FPS 以上。实时生效。",
+                        "At 2x or 4x, hold the speed-up button (the next setting) to speed up Chain Attack Arts, finishers and Heroes' Vault Arts. The fastest option works automatically, up to 8x. Nothing is cut. Menus and regular attacks stay at normal speed. Speeds above 2x require more than 60 FPS. Applies live.",
                         "xc3", "chain_attack_speed", "off", kChain, kChainZh, kChainEn, 4, false);
+        speed_button_card(p);
         static constexpr const char* kSequence[] = {"off", "chapter", "all"};
         static constexpr const char* kSequenceZh[] = {"关", "播放到本章结束", "播放全部"};
         static constexpr const char* kSequenceEn[] = {"Off", "To the chapter's end", "All of them"};

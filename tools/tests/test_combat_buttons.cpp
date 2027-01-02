@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "../../xc3/src/xc3_chain_speed.h"
 #include "../../xc3/src/xc3_combat_buttons.h"
 #ifdef NDEBUG
 #undef NDEBUG
@@ -130,6 +131,18 @@ void texts() {
         }
     }
 }
+
+// [xc3] chain_attack_button: one button for each name, X for anything else.
+void speed_button() {
+    using xc3::chain_speed::button;
+    assert(button("x") == kX && button("a") == kA && button("b") == kB && button("y") == kY && button("zl") == kZL && button("up") == kUp);
+    for (const char* other : {"", "X", "plus", "minus", "left", "right", "start"}) assert(button(other) == kX);
+    std::set<uint32_t> seen;
+    for (const auto& b : xc3::chain_speed::kButtons) {
+        assert(b.word && !(b.word & (b.word - 1)) && b.word < 0x10000 && button(b.name) == b.word);
+        assert(seen.insert(b.word).second);
+    }
+}
 }  // namespace
 
 int main() {
@@ -141,5 +154,6 @@ int main() {
     two_pads();
     pressed_elsewhere();
     texts();
+    speed_button();
     std::puts("combat buttons: ok");
 }

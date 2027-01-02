@@ -1877,6 +1877,11 @@ uint64_t act_activations(int act) {
     return st.engine->activations(static_cast<Act>(act));
 }
 
+bool act_held(int act) {
+    const G& st = g();
+    return st.started && st.engine && act > 0 && act < kActCount && st.engine->act_active(static_cast<Act>(act), now_ns());
+}
+
 uint32_t pad_bindings(uint32_t held, bool blocked, uint64_t now) {
     constexpr uint32_t kStart = 1u << 6;        // SDL_GAMEPAD_BUTTON_START
     static std::mutex mu;

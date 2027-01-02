@@ -5,6 +5,7 @@
 #include <SDL3/SDL_scancode.h>
 
 #include <cctype>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -273,6 +274,32 @@ MenuGlyphs external_menu_glyphs(PromptStyle chosen, PadSettings pad, int pad_kin
     for (uint64_t& r : pad.remap) r = kPadDefault;
     if (chosen == PromptStyle::Auto) chosen = pad_kind < 0 ? PromptStyle::Switch : auto_style(LastDevice::Pad, pad_kind, pad_kind);
     return menu_glyphs(chosen, pad, pad_kind != 3);      // 3: input::PadKind::Switch
+}
+
+const char* external_button_word(PromptStyle chosen, bool label_abxy, int pad_kind, Btn b) {
+    // In PadSrc's order: the face buttons from the bottom one on, the shoulders, the triggers, Start, Back.
+    static constexpr const char* kXbox[] = {"A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Menu", "View"};
+    static constexpr const char* kPs[] = {"Cross", "Circle", "Square", "Triangle", "L1", "R1", "L2", "R2", "Options", "Create"};
+    if (chosen == PromptStyle::Auto) chosen = pad_kind < 0 ? PromptStyle::Switch : auto_style(LastDevice::Pad, pad_kind, pad_kind);
+    if (chosen != PromptStyle::Xbox && chosen != PromptStyle::PlayStation) {
+        switch (b) {
+            case Btn::A: return "A";
+            case Btn::B: return "B";
+            case Btn::X: return "X";
+            case Btn::Y: return "Y";
+            case Btn::L: return "L";
+            case Btn::R: return "R";
+            case Btn::ZL: return "ZL";
+            case Btn::ZR: return "ZR";
+            case Btn::Plus: return "+";
+            case Btn::Minus: return "-";
+            default: return "";
+        }
+    }
+    const uint64_t bit = button_bit(b);
+    for (int i = 0; bit && i < static_cast<int>(std::size(kXbox)); ++i)
+        if (pad_default_buttons(static_cast<PadSrc>(i), label_abxy) == bit) return (chosen == PromptStyle::Xbox ? kXbox : kPs)[i];
+    return "";
 }
 
 bool input_for_button(const Settings& s, Ctx ctx, Btn b, InputId* out, LabelPrefer prefer) {

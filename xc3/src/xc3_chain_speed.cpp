@@ -14,6 +14,9 @@
 //   - Scenes, screens and effects step by 30 / the game's own frame rate value a frame, so that value goes along. It must never become
 //     30: the game then keeps two of everything it draws from instead of three, and changing that while it runs crashes its render
 //     thread (seen 2026-12-25, an effect list read while it was being written).
+//
+// At 2x and 4x that is while a button is held: the one [xc3] chain_attack_button names (X at first), or whatever is bound to "Speed up
+// Arts" in the key bindings. Both are only looked at, so a button goes on doing what the game has it for.
 // Everything runs on the game's main thread, between two frames.
 #include <algorithm>
 #include <cstdint>
@@ -23,6 +26,9 @@
 #include "nxrt/frame_limiter.h"
 #include "nxrt/kernel.h"
 #include "nxrt/log.h"
+#include "nxrt/play.h"
+#include "play_types.h"
+#include "xc3_chain_speed.h"
 #include "xc3_combat_buttons.h"
 
 namespace {
@@ -59,17 +65,20 @@ int chain_state() {
 }
 
 int wanted() {
-    static int setting = 1;       // 2 and 4: while X is held
+    static int setting = 1;       // 2 and 4: while the button is held
+    static uint32_t button = xc3::combat_buttons::kX;
     static uint64_t looked = 0;
     const uint64_t now = nxrt::FrameLimiter::now_ns();
     if (now - looked >= 250000000ull) {
         looked = now;
         const std::string s = nxrt::config_get_str("xc3", "chain_attack_speed", "off");
         setting = s == "2x" ? 2 : s == "4x" ? 4 : s == "skip" ? kSkip : 1;
+        button = xc3::chain_speed::button(nxrt::config_get_str("xc3", "chain_attack_button", "x"));
     }
     if (setting == 1) return 1;
     if (!plays(chain_state()) && !xc3::combat_buttons::vault_art_playing()) return 1;
-    return setting == kSkip || (xc3::combat_buttons::held() & xc3::combat_buttons::kX) ? setting : 1;
+    const bool held = (xc3::combat_buttons::held() & button) || nxrt::play::act_held(static_cast<int>(nxrt::play::Act::SpeedUp));
+    return setting == kSkip || held ? setting : 1;
 }
 }  // namespace
 

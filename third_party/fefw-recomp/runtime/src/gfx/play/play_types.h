@@ -60,6 +60,7 @@ enum class Act : uint8_t {
     OpenHeroRoster, OpenTrainingDrills, OpenTips, OpenControlGuide, OpenSystem,
     OpenSave, OpenChangeTime, OpenOptions, OpenAffinityGoals, OpenUnity,
     OpenCollectopaedia, OpenEnemypaedia, OpenCommunity,
+    SpeedUp,                               // held: what the game module speeds up runs faster (act_held); no Switch output
     kCount
 };
 constexpr int kActCount = static_cast<int>(Act::kCount);

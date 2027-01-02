@@ -196,6 +196,27 @@ NXTEST(switch_letters_on_another_pad_mean_the_switch_button) {
         }
 }
 
+NXTEST(a_button_is_called_what_the_pad_in_use_has_printed_on_it) {
+    const int none = -1, other = 0, xbox = 1, playstation = 2, switch_pad = 3;
+    const auto word = [](PromptStyle style, bool by_label, int kind, Btn b) { return std::string(external_button_word(style, by_label, kind, b)); };
+    CHECK_EQ(word(PromptStyle::Auto, false, xbox, Btn::X), std::string("Y"));             // by position: the top button
+    CHECK_EQ(word(PromptStyle::Auto, false, xbox, Btn::A), std::string("B"));
+    CHECK_EQ(word(PromptStyle::Auto, false, other, Btn::A), std::string("B"));
+    CHECK_EQ(word(PromptStyle::Auto, true, xbox, Btn::X), std::string("X"));              // by label: the one marked so
+    CHECK_EQ(word(PromptStyle::Auto, true, xbox, Btn::A), std::string("A"));
+    CHECK_EQ(word(PromptStyle::Auto, false, playstation, Btn::X), std::string("Triangle"));
+    CHECK_EQ(word(PromptStyle::Auto, true, playstation, Btn::A), std::string("Cross"));
+    CHECK_EQ(word(PromptStyle::Auto, false, xbox, Btn::ZL), std::string("LT"));
+    CHECK_EQ(word(PromptStyle::Auto, false, playstation, Btn::R), std::string("R1"));
+    for (const int kind : {none, switch_pad})
+        for (const bool by_label : {false, true}) {
+            CHECK_EQ(word(PromptStyle::Auto, by_label, kind, Btn::X), std::string("X"));
+            CHECK_EQ(word(PromptStyle::Auto, by_label, kind, Btn::ZR), std::string("ZR"));
+        }
+    CHECK_EQ(word(PromptStyle::Xbox, false, playstation, Btn::B), std::string("A"));      // the chosen icons
+    CHECK_EQ(word(PromptStyle::Switch, false, xbox, Btn::B), std::string("B"));
+}
+
 NXTEST(a_game_that_reads_the_pad_itself_gets_the_glyphs_of_that_pad) {
     const int other = 0, xbox = 1, playstation = 2, switch_pad = 3;
     CHECK(external_menu_glyphs(PromptStyle::Auto, tuned(false, false), xbox).confirm == PadGlyph::B);
