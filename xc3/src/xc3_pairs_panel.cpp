@@ -94,6 +94,11 @@ struct Painter {
         }
     }
 
+    // Both have been in the party's HP list: until then a pair that cannot link stays without names and faces (a hero can lead early with a cheat).
+    static bool met(int pair) {
+        return g_cell[2 * pair].load(std::memory_order_relaxed) != ~0u && g_cell[2 * pair + 1].load(std::memory_order_relaxed) != ~0u;
+    }
+
     void medallion(float u, float v, int pair, bool present, bool active) const {
         const float cx = X(u), cy = Y(v), r = kRadius * s;
         const float lit = active ? 1.0f : present ? 0.62f : 0.0f;
@@ -101,7 +106,7 @@ struct Painter {
         c.circle_filled(cx, cy, r, ink(0x240b07f4));
         const float inner = 0.76f * r;
         std::optional<Portraits::Rect> face[2];
-        if (faces_ready())
+        if ((present || met(pair)) && faces_ready())
             for (int i = 0; i < 2; ++i) {
                 const uint32_t who = uint32_t(2 * pair + i);
                 face[i] = g_faces->uv(who + 1, g_cell[who].load(std::memory_order_relaxed));
@@ -176,7 +181,7 @@ struct Painter {
         c.circle_filled(X(end), Y(v), 3.6f * s, ink(active ? 0xfff4c0ff : 0xffcf78ff, k));
         button(mu + kRadius + 22, v, i, present);
         const uint32_t white = active ? 0xffecb8ff : present ? 0xfff6eeff : 0xac958aff;
-        text_right(end - 42, v - 19, 30, white, zh ? names_zh[i] : names[i]);
+        text_right(end - 42, v - 19, 30, white, !present && !met(i) ? "--" : zh ? names_zh[i] : names[i]);
         const char* state = active ? (zh ? "连结中" : "Linked") : present ? (zh ? "未连结" : "Inactive") : (zh ? "不可用" : "Unavailable");
         text_right(end - 22, v + 16, 25, white, present ? levels[status & 3] : state);
         if (present) text_right(end - 96, v + 16, 23, active ? 0xffc862ff : 0xecd2c4ff, state);
