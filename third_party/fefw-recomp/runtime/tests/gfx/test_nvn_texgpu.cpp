@@ -735,6 +735,114 @@ NXTEST(download_render_target_after_clear) {
     teardown(r);
 }
 
+// ---- 10b: a render target whose memory another one was drawn over loses its image and gets a new one at its next use ------------------
+namespace {
+std::vector<uint8_t> first_texel(Device& dev, Texture* t, const TexLayout& L) {
+    std::vector<uint8_t> all;
+    if (!read_back(dev, t, L, all) || all.size() < 4) return {};
+    return {all.begin(), all.begin() + 4};
+}
+
+void clear_target(Frame& f, Texture* t, float value) {
+    gpu::tex_transition(t, f, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    const VkImageSubresourceRange range = {gpu::tex_aspect(t), 0, 1, 0, 1};
+    if (gpu::tex_is_depth(t)) {
+        const VkClearDepthStencilValue v = {value, 0};
+        vkCmdClearDepthStencilImage(f.cb, gpu::tex_image(t), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &v, 1, &range);
+    } else {
+        const VkClearColorValue v = {{value, value, value, value}};
+        vkCmdClearColorImage(f.cb, gpu::tex_image(t), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &v, 1, &range);
+    }
+    gpu::tex_mark_gpu_written(t);
+}
+}  // namespace
+
+NXTEST(stale_render_target_is_released_and_made_again) {
+    Rig r;
+    if (!bring_up(r)) {
+        CHECK(false);
+        return;
+    }
+    {
+        // the targets of two scene sizes over the same memory, colour and depth, and one that lies elsewhere
+        Tex large, small, depth_large, depth_small, other;
+        CHECK(make_tex(large, info(NVN_TEXTURE_TARGET_2D, 640, 512, 1, 1, NVN_FORMAT_RGBA8)));
+        CHECK(make_tex(small, info(NVN_TEXTURE_TARGET_2D, 512, 448, 1, 1, NVN_FORMAT_RGBA8)));
+        CHECK(make_tex(other, info(NVN_TEXTURE_TARGET_2D, 640, 512, 1, 1, NVN_FORMAT_RGBA8)));
+        CHECK(make_tex(depth_large, info(NVN_TEXTURE_TARGET_2D, 640, 512, 1, 1, NVN_FORMAT_DEPTH32F)));
+        CHECK(make_tex(depth_small, info(NVN_TEXTURE_TARGET_2D, 512, 448, 1, 1, NVN_FORMAT_DEPTH32F)));
+        small.t->mem = large.mem.data();
+        depth_small.t->mem = depth_large.mem.data();
+        fill_random(large.lin, 7);
+        tile_into_storage(large);
+        Texture *a = large.t.get(), *b = small.t.get(), *c = other.t.get(), *da = depth_large.t.get(), *db = depth_small.t.get();
+        gpu::run_frame_sync([&](Frame& f) {
+            for (Texture* t : {a, c, da}) clear_target(f, t, 0.25f);
+            ViewRequest q;
+            q.type = VK_IMAGE_VIEW_TYPE_2D;
+            CHECK(gpu::tex_sampled_view(a, q) != VK_NULL_HANDLE);
+        });
+        uint32_t before = 0;
+        gpu::run_on_render_thread([&] {
+            before = gpu::tex_submission();
+            gpu::tex_release_stale_targets();           // the next submission
+            gpu::tex_release_stale_targets_before(before);
+            CHECK(!gpu::tex_released(a));               // nobody drew over them
+            CHECK(!gpu::tex_released(da));
+        });
+        gpu::run_frame_sync([&](Frame& f) {
+            clear_target(f, b, 0.5f);
+            clear_target(f, db, 0.5f);
+        });
+        const uint64_t allocations = r.dev->memory_stats().allocations;
+        gpu::run_on_render_thread([&] {
+            gpu::tex_release_stale_targets_before(before - 1);
+            CHECK(!gpu::tex_released(a));               // used later than that
+            gpu::tex_release_stale_targets_before(before);
+            CHECK(gpu::tex_released(a));
+            CHECK(gpu::tex_released(da));
+            CHECK(!gpu::tex_released(b));
+            CHECK(!gpu::tex_released(db));
+            CHECK(!gpu::tex_released(c));
+        });
+        CHECK(!gpu::download_texture(a));               // nothing to fetch, and no image made for it
+        CHECK(gpu::tex_released(a));
+        for (int i = 0; i < 4; ++i) gpu::run_frame_sync([](Frame&) {});
+        gpu::finish();
+        CHECK(r.dev->memory_stats().allocations < allocations);
+
+        // read first: what the memory holds, as for a texture that was never drawn into; the depth buffer the far plane
+        gpu::run_frame_sync([&](Frame& f) {
+            gpu::tex_ensure_current(a, f);
+            gpu::tex_ensure_current(da, f);
+            CHECK(gpu::tex_layout(da) != VK_IMAGE_LAYOUT_UNDEFINED);
+            ViewRequest q;
+            q.type = VK_IMAGE_VIEW_TYPE_2D;
+            CHECK(gpu::tex_sampled_view(a, q) != VK_NULL_HANDLE);
+        });
+        CHECK(!gpu::tex_released(a));
+        std::vector<uint8_t> got;
+        CHECK(read_back(*r.dev, a, large.L, got));
+        CHECK(first_diff(got, large.lin) < 0);
+        CHECK(first_texel(*r.dev, c, other.L) == std::vector<uint8_t>(4, 64));
+
+        // drawn into again, and the other way round
+        gpu::run_frame_sync([&](Frame& f) { clear_target(f, a, 1.0f); });
+        gpu::run_on_render_thread([&] {
+            const uint32_t now = gpu::tex_submission();
+            gpu::tex_release_stale_targets();
+            gpu::tex_image(a);                          // used now
+            gpu::tex_mark_gpu_written(a);
+            gpu::tex_release_stale_targets_before(now);
+            CHECK(gpu::tex_released(b));
+            CHECK(!gpu::tex_released(a));
+        });
+        gpu::run_frame_sync([&](Frame& f) { clear_target(f, b, 1.0f); });
+        CHECK(first_texel(*r.dev, b, small.L) == std::vector<uint8_t>(4, 255));
+    }
+    teardown(r);
+}
+
 // ---- 11: a format the device cannot make: null, counted once --------------------------------------------------------------------
 NXTEST(failure_no_format) {
     Rig r;

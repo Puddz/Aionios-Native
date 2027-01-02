@@ -44,6 +44,7 @@
 #include "nvn_texdata.h"
 #include "nvn_texprep.h"
 #include "nvn_texup.h"
+#include "nvn_stale_targets.h"
 #include "nvn_texture_layout.h"
 #include "nvn_view_range.h"
 #include "tegra_tiling.h"
@@ -87,6 +88,15 @@ struct TexGpu {
     VkImageView last_req_view = VK_NULL_HANDLE;
     bool last_req_valid = false;
     uint64_t used_at = 0;                              // large_shadow_map: presents when it was last rendered to or bound for sampling
+    // [nvn] release_stale_targets (nvn_stale_targets.h): the storage it was made for and the submissions of its last uses
+    uint64_t storage = 0, storage_size = 0;
+    uint32_t used_submit = 0, drawn_submit = 0;
+    uint32_t patience = 0;                             // it had to be made again soon after: it stays longer next time
+    double released_at = 0.0;                          // seconds
+    bool may_release = false;                          // a render target that can be made again as it was
+    bool released = false;                             // its image was given back: tex_or_null makes it again at the next use
+    bool made_again = false;                           // ... and did; what it held is gone
+    VkImageCreateFlags flags = 0;                      // the image was created with
     int refs = 1;                                      // texture objects over the same storage share one image (render thread)
     struct SparseState* sparse = nullptr;               // a sparse-residency image (a big texture of a virtual pool), else null
     // CPU-streamed textures (tex_ensure_current): uploads for CPU writes that came at most kStreamGap presents apart, in a row
@@ -691,6 +701,7 @@ TexGpu* create_texture_gpu(Texture* t, float want_scale) {
                     static_cast<unsigned>(flags), static_cast<unsigned>(usage));
     }
     g->usage = usage;
+    g->flags = flags;
     // [nvn] log_textures = 1: every image the game creates, with the size and the flags it asked for. The resolution work
     // needs the classification (output-sized post/UI vs scene vs half-size effect) from data, not from a guess.
     if (nxrt::config_get_bool("nvn", "log_textures", false))
@@ -737,10 +748,59 @@ static bool large_shadow_map(const Texture& t) {
            (t.fmt->aspect & kAspectDepth) && !t.is_display && !t.vpool;
 }
 
+// ---- render targets whose memory another one was drawn over ([nvn] release_stale_targets) ----------------------------------------
+// The rule is in nvn_stale_targets.h. A released target keeps its TexGpu (size, scale, format) and loses the image and its views; the next
+// use of any kind comes through tex_or_null, which makes the image again. It then holds nothing, like one that was never used: as a
+// target it starts cleared, else tex_ensure_current uploads or clears it. Not the large shadow maps: those have a rule of their own, above.
+static uint32_t g_submit_no = 1;                        // submissions so far; the time stamp of a use
+static uint32_t g_remade_n = 0;                         // since the last line in the log
+static uint64_t g_remade_ns = 0;
+
+static bool release_stale_on() {
+    static const bool on = nxrt::config_get_bool("nvn", "release_stale_targets", true);
+    return on;
+}
+
+static void note_new_target(const Texture& t, TexGpu& g) {
+    g.used_submit = g_submit_no;
+    if (g.failed || !t.mem || t.vpool || t.overflow) return;
+    g.storage = reinterpret_cast<uint64_t>(t.mem);
+    g.storage_size = t.storage_size;
+    g.may_release = release_stale_on() && g.type == VK_IMAGE_TYPE_2D && g.levels == 1 && g.layers == 1 && t.b.samples <= 1 && !g.sparse && !g.transcoded &&
+                    !t.is_display && (g.usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) && !large_shadow_map(t);
+}
+
+// The image of a released target as it was, without content. Null when there is no memory for it: tried again at the next use.
+static TexGpu* make_again(Texture* t, TexGpu* g) {
+    NXFT_MIN("tex.create", 30000);
+    const uint64_t t0 = ft::now_ns();
+    Shape s = shape_of(*t);
+    s.base = g->base;
+    std::string err;
+    if (device().create_image(make_desc(s, g->format, g->usage, g->flags), &g->img, &err) != VK_SUCCESS) {
+        static int logged = 0;
+        if (logged++ < 20) NXLOG_W(kTag, "texture %u: its image cannot be made again (%s)", t->id, err.c_str());
+        g->img = gfx::Image();
+        return nullptr;
+    }
+    g->released = false;
+    g->made_again = true;
+    g->patience = patience_after(g->patience, static_cast<double>(t0) * 1e-9 - g->released_at);
+    g_live_images.fetch_add(1);
+    pool_texture_remade(t);
+    ++g_remade_n;
+    g_remade_ns += ft::now_ns() - t0;
+    return g;
+}
+
 // The texture's image, created on first use. Null when the texture has no usable image (the failure is counted and logged once).
 TexGpu* tex_or_null(Texture* t, float want_scale = 1.0f) {
     if (!t || !active()) return nullptr;
-    if (t->gpu) return t->gpu->failed ? nullptr : t->gpu;
+    if (TexGpu* g = t->gpu) {
+        if (g->failed) return nullptr;
+        g->used_submit = g_submit_no;
+        return g->released ? make_again(t, g) : g;
+    }
     if (Ref<Texture> alias = texture_registry_find_alias(t)) {
         TexGpu* ag = alias->gpu;
         if (ag && !ag->failed) {
@@ -751,11 +811,13 @@ TexGpu* tex_or_null(Texture* t, float want_scale = 1.0f) {
             if (ag->uploaded || ag->gpu_written) t->cpu_dirty.store(false);
             static int logged = 0;
             if (logged++ < 20) NXLOG_I(kTag, "texture %u shares the image of texture %u (the same storage)", t->id, alias->id);
-            return ag;
+            ag->used_submit = g_submit_no;
+            return ag->released ? make_again(t, ag) : ag;
         }
     }
     NXFT_MIN("tex.create", 30000);
     TexGpu* g = create_texture_gpu(t, want_scale);
+    note_new_target(*t, *g);
     if (!g->failed && large_shadow_map(*t)) {
         g->used_at = counters().presents.load(std::memory_order_relaxed);
         g_large_shadow_maps.push_back(Ref<Texture>::share(t));
@@ -1710,7 +1772,7 @@ bool tex_rescale(Texture* t, Frame& f, float to, const char* why) {
     }
     gfx::Image ni;
     std::string err;
-    if (device().create_image(make_desc(s, g->format, g->usage, base_flags(s, g->format)), &ni, &err) != VK_SUCCESS) {
+    if (device().create_image(make_desc(s, g->format, g->usage, g->flags), &ni, &err) != VK_SUCCESS) {
         NXLOG_W(kTag, "texture %u: cannot remake it at %ux%u (%s): it keeps scale %.3f", t->id, s.base.width, s.base.height, err.c_str(), g->scale);
         if (to == 1.0f) g->scale_blocked = true;
         return false;
@@ -1771,6 +1833,105 @@ void tex_shrink_old_shadow_maps(Frame& f) {
         if (o.second) NXLOG_I(kTag, "shadow maps: those of %d x %d are no longer used, %llu MiB given back", width, width, static_cast<unsigned long long>(o.second >> 20));
 }
 
+bool tex_released(const Texture* t) { return t && t->gpu && t->gpu->released; }
+
+namespace {
+struct StalePick { TexGpu* g; uint32_t used; };
+std::vector<StalePick> g_stale;                         // chosen, not yet released
+
+template <class LongAgo>
+void find_stale_targets(const LongAgo& long_ago) {
+    static std::vector<StaleTarget> all;
+    static std::vector<TexGpu*> who;
+    all.clear();
+    who.clear();
+    std::lock_guard<std::mutex> lk(g_live_mu);
+    for (TexGpu* g : g_live_set) {
+        if (!g->storage || !g->drawn_submit) continue;  // never drawn into: it neither goes nor says that memory was drawn over
+        StaleTarget s;
+        s.start = g->storage;
+        s.bytes = static_cast<uint64_t>(static_cast<double>(g->storage_size) * g->scale * g->scale);
+        s.width = g->base.width;
+        s.height = g->base.height;
+        s.texel = g->fmt ? g->fmt->bytes : 0;
+        s.used = g->used_submit;
+        s.drawn = g->drawn_submit;
+        s.patience = g->patience;
+        s.may = g->may_release && g->gpu_written && !g->released && !g->late;
+        all.push_back(s);
+        who.push_back(g);
+    }
+    for (size_t i : pick_stale_targets(all, long_ago)) g_stale.push_back({who[i], who[i]->used_submit});
+}
+
+// Takes up to `most` of the chosen ones; one line in the log after the last.
+void release_found(size_t most) {
+    static uint32_t n = 0;
+    static uint64_t bytes = 0;
+    std::vector<VkImageView> views;
+    std::vector<gfx::Image> images;
+    {
+        std::lock_guard<std::mutex> lk(g_live_mu);
+        for (size_t k = 0; k < most && !g_stale.empty(); ++k) {
+            const StalePick p = g_stale.back();
+            g_stale.pop_back();
+            TexGpu* g = p.g;
+            if (!g_live_set.count(g) || g->used_submit != p.used || g->released || g->late || !g->img) continue;   // gone, or used since
+            VkMemoryRequirements mr = {};
+            vkGetImageMemoryRequirements(vkdev(), g->img.image, &mr);
+            bytes += mr.size;
+            ++n;
+            for (auto& kv : g->views) views.push_back(kv.second);
+            g->views.clear();
+            g->last_view = VK_NULL_HANDLE;
+            g->last_req_valid = false;
+            images.push_back(g->img);
+            g->img = gfx::Image();
+            g->layout = VK_IMAGE_LAYOUT_UNDEFINED;
+            g->uploaded = g->gpu_written = false;
+            g->released = true;
+            g->released_at = static_cast<double>(ft::now_ns()) * 1e-9;
+            g_live_images.fetch_sub(1);
+            pool_image_remade(g);
+        }
+    }
+    if (!images.empty())
+        defer_destroy([images, views]() mutable {
+            for (VkImageView v : views) { vkDestroyImageView(vkdev(), v, nullptr); vk_gauge_image_views().sub(1); }
+            for (gfx::Image& i : images) device().destroy_image(i);
+        });
+    if (g_stale.empty() && n) {
+        NXLOG_I(kTag, "render targets: %u no longer used, another one was drawn over their memory: %llu MiB given back (%u made again since the last time, %.1f ms)", n,
+                static_cast<unsigned long long>(bytes >> 20), g_remade_n, static_cast<double>(g_remade_ns) * 1e-6);
+        n = g_remade_n = 0;
+        bytes = g_remade_ns = 0;
+    }
+}
+}  // namespace
+
+uint32_t tex_submission() { return g_submit_no; }
+
+void tex_release_stale_targets_before(uint32_t submit) {
+    find_stale_targets([&](uint32_t) { return submit; });
+    release_found(g_stale.size());
+}
+
+void tex_release_stale_targets() {
+    ++g_submit_no;
+    if (!release_stale_on()) return;
+    if (!g_stale.empty()) {
+        release_found(8);                               // a few at each submission: 150 images at once would be a hitch
+        return;
+    }
+    static SubmitClock clock;
+    static double next = 0.0;
+    const double now = static_cast<double>(ft::now_ns()) * 1e-9;
+    if (now < next) return;
+    next = now + 1.0;
+    clock.note(now, g_submit_no);
+    if (clock.long_ago(0)) find_stale_targets([](uint32_t patience) { return clock.long_ago(patience); });
+}
+
 bool tex_promote_float(Texture* t, Frame& f, const char* why) {
     TexGpu* g = tex_or_null(t);
     if (!g || g->promoted || g->float_tried || g->format != VK_FORMAT_R8G8B8A8_UNORM || g->type != VK_IMAGE_TYPE_2D || g->levels != 1 || g->layers != 1 || g->sparse) return false;
@@ -1790,6 +1951,7 @@ bool tex_promote_float(Texture* t, Frame& f, const char* why) {
     NXLOG_I(kTag, "texture %u: %s %ux%u now float16 for the HDR scene (%s)", t->id, g->fmt ? g->fmt->name : "?", s.base.width, s.base.height, why);
     swap_image(t, g, f, s, ni, kFloat);
     g->format = kFloat;
+    g->flags = flags;
     g->promoted = true;
     g->mutable_fmt = srgb_partner(kFloat) != VK_FORMAT_UNDEFINED || bit_alias_class(kFloat);
     g->sampled_formats.clear();
@@ -1996,7 +2158,15 @@ bool gpu_untile_impl(Texture* t, TexGpu& g, Frame& f, const char** why) {
 void tex_ensure_current(Texture* t, Frame& f) {
     NXFT_MIN("tex.ensure", 30000);
     TexGpu* g = tex_or_null(t);
-    if (!g || g->depth) return;
+    if (!g) return;
+    if (g->depth) {   // never uploaded; one made again and read before it is drawn gets the far plane, not what the memory held before
+        if (!g->made_again || g->gpu_written || g->layout != VK_IMAGE_LAYOUT_UNDEFINED || !(g->usage & VK_IMAGE_USAGE_TRANSFER_DST_BIT)) return;
+        move_layout(f, *g, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+        const VkClearDepthStencilValue far_plane = {1.0f, 0};
+        const VkImageSubresourceRange range = {g->aspect, 0, g->levels, 0, g->layers};
+        vkCmdClearDepthStencilImage(f.cb, g->img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &far_plane, 1, &range);
+        return;
+    }
     if (t->b.samples > 1 || target_is_multisample(t->b.target)) return;   // multisampled images are only ever rendered
     if (t->overflow) {   // host-backed storage (nvn_core.h): no bytes in the game's memory; the image starts cleared, then only the GPU writes it
         ++g->h_ensure;
@@ -2235,6 +2405,7 @@ void tex_mark_gpu_written(Texture* t) {
     if (!g) return;
     ++g->h_gpu_writes;
     g->gpu_written = true;
+    g->drawn_submit = g_submit_no;
     g->used_at = counters().presents.load(std::memory_order_relaxed);
     t->cpu_dirty.store(false);                   // the GPU data is the newer one until the CPU writes again
 }

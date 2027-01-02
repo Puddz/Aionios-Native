@@ -1970,6 +1970,10 @@ VkDescriptorImageInfo pool_image(const TexturePool::Entry& e, VkImageViewType ty
     const bool flat = target == NVN_TEXTURE_TARGET_2D || target == NVN_TEXTURE_TARGET_2D_ARRAY || target == NVN_TEXTURE_TARGET_RECTANGLE ||
                       target == NVN_TEXTURE_TARGET_CUBEMAP || target == NVN_TEXTURE_TARGET_CUBEMAP_ARRAY;
     if (type == VK_IMAGE_VIEW_TYPE_CUBE ? !cube : !flat) return ii;
+    if (tex_released(t)) {                      // being registered is no use: it stays away until something draws into it or binds it
+        *not_ready = true;
+        return ii;
+    }
     if (!tex_gpu(t)) return ii;
     if (tex_layout(t) != tex_sampled_layout(t)) {
         *not_ready = true;
@@ -2350,6 +2354,17 @@ void pool_texture_remade(Texture* t) {
     }
 }
 
+void pool_image_remade(const TexGpu* g) {
+    for (auto& pp : g_pool_pairs) {
+        TexturePool* tp = pp->tp.get();
+        if (!tp) continue;
+        std::unique_lock<std::shared_mutex> lk(tp->lock);
+        const size_t n = std::min<size_t>(tp->entries.size(), kPoolTextureCount);
+        for (size_t id = 0; id < n; ++id)
+            if (const Texture* x = tp->entries[id].used ? tp->entries[id].tex.get() : nullptr; x && x->gpu == g) pool_note_change(*tp, static_cast<int>(id));
+    }
+}
+
 void pool_textures_to_prepare(TexturePool* tp, std::vector<Texture*>& out) {
     if (!tp) return;
     PoolRes& r = pool_res(tp);
@@ -2398,6 +2413,7 @@ void pool_textures_to_prepare(TexturePool* tp, std::vector<Texture*>& out) {
     }
     const size_t first = out.size();
     auto look = [&](Texture* t) {
+        if (tex_released(t)) return;
         if ((t->destroyed.load(std::memory_order_relaxed) && !t->gpu && !texture_registry_find_alias(t)) || !tex_gpu(t)) return;
         if (t->cpu_dirty.load(std::memory_order_relaxed) || tex_layout(t) != tex_sampled_layout(t)) out.push_back(t);
     };

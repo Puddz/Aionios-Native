@@ -53,6 +53,7 @@ def main() -> None:
         run(build("test_nav_line"))
         run(build("test_far_animation"))
         run(build("test_idle_copies"))
+        run(build("test_stale_targets"))
         run(build("test_dmabuf_policy"))
         run(build("test_battle_music"))
         run(build("test_save_date"))

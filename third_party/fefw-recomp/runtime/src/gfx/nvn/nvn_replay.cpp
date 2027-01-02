@@ -1544,6 +1544,7 @@ bool ensure_pass(bool depth_ro = false, bool writes = false, bool depth_general 
     bool have_depth = false;
     if (dt && tex_gpu(dt)) {
         const bool fresh = tex_layout(dt) == VK_IMAGE_LAYOUT_UNDEFINED;
+        if (fresh && depth_ro) tex_ensure_current(dt, *F);   // a released one that is read first: cleared
         const VkImageLayout dlayout = depth_pass_layout(depth_ro, depth_general);
         tex_transition(dt, *F, dlayout);
         if (!depth_ro) tex_mark_gpu_written(dt);
@@ -9620,6 +9621,7 @@ void replay_begin_submit(Frame& f) {
     tsr_cache_clear();
     tex_poll_cpu_writes();
     tex_shrink_old_shadow_maps(f);
+    tex_release_stale_targets();
     if (extras::LowLatency* ll = extras::lowlat()) ll->submit_begin();     // RENDERSUBMIT_START of the frame (S14)
     if (g_trace_frame == -2) {
         // [nvn] trace_frame = "6050" or "6050,9300": every listed presented frame is traced (the first one is the main one)

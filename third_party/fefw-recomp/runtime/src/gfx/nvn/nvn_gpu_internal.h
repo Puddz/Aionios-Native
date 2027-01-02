@@ -302,6 +302,11 @@ float tex_scale_wanted(Texture* t);
 // for good. No render pass open.
 bool tex_rescale(Texture* t, Frame& f, float to, const char* why);
 void tex_shrink_old_shadow_maps(Frame& f);              // start of a submission: large shadow maps of a size the game no longer uses
+// Start of a submission: render targets whose memory another one was drawn over, unused for a while, lose their image (nvn_stale_targets.h).
+void tex_release_stale_targets();
+void tex_release_stale_targets_before(uint32_t submit);  // now, all at once, those last used in this or an earlier submission (tests)
+uint32_t tex_submission();                               // the number uses are noted with
+bool tex_released(const Texture* t);                    // its image was given back; tex_gpu makes it again
 void tex_note_sampled(Texture* t);                      // a draw has t bound for sampling
 // Remakes an 8-bit RGBA UNORM render target as float16 (content blitted over), so it keeps HDR highlights above 1. No render pass open.
 bool tex_promote_float(Texture* t, Frame& f, const char* why);
@@ -322,6 +327,7 @@ void tex_content_lost(Texture* t);
 void pool_note_layout(Texture* t, VkImageLayout layout);
 // nvn_pipeline.cpp: t's image and views were remade (tex_rescale) or released: the pool arrays write the ids it sits at again.
 void pool_texture_remade(Texture* t);
+void pool_image_remade(const TexGpu* g);                // the same for every texture that has this image
 VkImageLayout tex_layout(Texture* t);
 // The texture has been (or is about to be) written by the GPU: no more uploads from memory until the CPU writes it.
 void tex_mark_gpu_written(Texture* t);
