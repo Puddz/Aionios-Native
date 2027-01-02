@@ -1105,6 +1105,7 @@ void _aligned_free(void* p) {
 
 
 // The rest of this file implements the API. The declarations have C linkage; definitions below are grouped by area.
+#include "cpu_topology.h"
 #include "win32_compat_core.inc"
 #include "win32_compat_sync.inc"
 #include "win32_compat_fs.inc"

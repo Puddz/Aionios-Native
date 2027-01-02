@@ -646,13 +646,30 @@ LPVOID GetCurrentFiber(void) { return t_fiber; }
 LPVOID GetFiberData(void) { return t_fiber ? t_fiber->param : nullptr; }
 
 // ---- process affinity / priority (pragmatic Linux equivalents) -------------------------------------------------
+namespace {
+// The processors (0..63) the process was started with. Linux has an affinity for each thread only, and a new thread inherits its creator's:
+// asked later, or from a thread the scheduler code has placed, the system call would name that thread's own few processors. Read once, while
+// the library is loaded. *ok: whether the call worked.
+uint64_t process_affinity(bool* ok = nullptr) {
+    static const std::pair<uint64_t, bool> at_start = [] {
+        cpu_set_t set;
+        CPU_ZERO(&set);
+        if (::sched_getaffinity(0, sizeof set, &set) != 0) return std::pair<uint64_t, bool>{0, false};
+        uint64_t mask = 0;
+        for (int i = 0; i < CPU_SETSIZE && i < 64; ++i)
+            if (CPU_ISSET(i, &set)) mask |= 1ull << i;
+        return std::pair<uint64_t, bool>{mask, true};
+    }();
+    if (ok) *ok = at_start.second;
+    return at_start.first;
+}
+[[maybe_unused]] const uint64_t g_read_while_loading = process_affinity();
+}  // namespace
+
 BOOL GetProcessAffinityMask(HANDLE, PDWORD_PTR proc, PDWORD_PTR sys) {
-    cpu_set_t set;
-    CPU_ZERO(&set);
-    if (::sched_getaffinity(0, sizeof set, &set) != 0) return FALSE;
-    uint64_t mask = 0;
-    for (int i = 0; i < CPU_SETSIZE && i < 64; ++i)
-        if (CPU_ISSET(i, &set)) mask |= 1ull << i;
+    bool ok = false;
+    const uint64_t mask = process_affinity(&ok);
+    if (!ok) return FALSE;
     if (proc) *proc = mask;
     if (sys) *sys = mask;
     return TRUE;
@@ -710,41 +727,35 @@ BOOL SetPriorityClass(HANDLE, DWORD cls) {
     else if (cls == ABOVE_NORMAL_PRIORITY_CLASS) nice = -5;
     else if (cls == HIGH_PRIORITY_CLASS) nice = -10;
     else if (cls == REALTIME_PRIORITY_CLASS) nice = -20;
-    ::setpriority(PRIO_PROCESS, 0, nice);
+    // Below 0 needs rights a player's account usually lacks (RLIMIT_NICE). Linux shares a processor by weight and has no bands to fall behind,
+    // so the game does without; the caller is told.
+    if (::setpriority(PRIO_PROCESS, 0, nice) != 0) { SetLastError(ERROR_ACCESS_DENIED); return FALSE; }
     return TRUE;
 }
 DWORD GetPriorityClass(HANDLE) { return NORMAL_PRIORITY_CLASS; }
 
 BOOL GetLogicalProcessorInformationEx(int relationship, PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX buf, PDWORD len) {
     if (!len) return FALSE;
-    cpu_set_t set;
-    CPU_ZERO(&set);
-    const bool have = ::sched_getaffinity(0, sizeof set, &set) == 0;
-    int cpus = 0;
-    uint64_t mask = 0;
-    if (have) {
-        for (int i = 0; i < CPU_SETSIZE && i < 64; ++i)
-            if (CPU_ISSET(i, &set)) { mask |= 1ull << i; ++cpus; }
-    }
-    if (cpus == 0) {
-        cpus = static_cast<int>(std::thread::hardware_concurrency());
-        if (cpus <= 0) cpus = 1;
-        if (cpus > 64) cpus = 64;
+    uint64_t mask = process_affinity();
+    if (!mask) {
+        int cpus = static_cast<int>(std::thread::hardware_concurrency());
+        cpus = std::clamp(cpus, 1, 64);
         mask = cpus == 64 ? ~0ull : ((1ull << cpus) - 1);
     }
     if (relationship == RelationProcessorCore) {
-        // One entry per logical CPU without SMT flags: the scheduler code builds its core table from these.
-        const DWORD need = static_cast<DWORD>(cpus * sizeof(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX));
+        static const std::vector<nxrt::linux_compat::CpuCore> cores = nxrt::linux_compat::read_cpu_cores(mask);
+        const DWORD need = static_cast<DWORD>(cores.size() * sizeof(SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX));
         if (!buf || *len < need) { *len = need; SetLastError(ERROR_INSUFFICIENT_BUFFER); return FALSE; }
         auto* p = reinterpret_cast<BYTE*>(buf);
-        for (int i = 0; i < cpus; ++i) {
+        for (const auto& c : cores) {
             auto* e = reinterpret_cast<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(p);
             std::memset(e, 0, sizeof *e);
             e->Relationship = RelationProcessorCore;
             e->Size = sizeof *e;
-            e->Processor.Flags = 0;
+            e->Processor.Flags = (c.mask & (c.mask - 1)) ? LTP_PC_SMT : 0;
+            e->Processor.EfficiencyClass = static_cast<BYTE>(c.eff);
             e->Processor.GroupCount = 1;
-            e->Processor.GroupMask[0].Mask = 1ull << i;
+            e->Processor.GroupMask[0].Mask = c.mask;
             p += sizeof *e;
         }
         *len = need;
@@ -758,8 +769,8 @@ BOOL GetLogicalProcessorInformationEx(int relationship, PSYSTEM_LOGICAL_PROCESSO
         buf->Size = need;
         buf->Group.MaximumGroupCount = 1;
         buf->Group.ActiveGroupCount = 1;
-        buf->Group.GroupInfo[0].MaximumProcessorCount = static_cast<BYTE>(cpus);
-        buf->Group.GroupInfo[0].ActiveProcessorCount = static_cast<BYTE>(cpus);
+        buf->Group.GroupInfo[0].MaximumProcessorCount = static_cast<BYTE>(std::popcount(mask));
+        buf->Group.GroupInfo[0].ActiveProcessorCount = static_cast<BYTE>(std::popcount(mask));
         buf->Group.GroupInfo[0].ActiveProcessorMask = mask;
         *len = need;
         return TRUE;

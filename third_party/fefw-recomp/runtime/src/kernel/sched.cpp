@@ -121,6 +121,21 @@ int lowest_bit(uint64_t m) {
     return 0;
 }
 
+// Whether a physical core is of the slower kind on a CPU with two kinds. A busy thread is never given such a core as its only one: AMD's
+// compact cores (Ryzen AI 300, Z2 Extreme) have two hardware threads like the fast ones, at about two thirds of their clock.
+bool slow_core(uint64_t core) {
+#ifdef _WIN32
+    (void)core;
+    return false;
+#else
+    DWORD_PTR proc = 0, sys = 0;
+    size_t n = 0;
+    if (!GetProcessAffinityMask(GetCurrentProcess(), &proc, &sys)) return false;
+    const uint64_t fast = perf_cores_mask(static_cast<uint64_t>(proc), &n);
+    return fast && !(core & fast);
+#endif
+}
+
 // Slot k = the n fastest cores not taken by a lower slot (a named mutex per slot, held while the process lives). Slots of 3 and of 6
 // cores have separate names, so a Switch 1 and a Switch 2 process side by side may overlap; two of one kind never do.
 uint64_t take_core_slot(const std::vector<uint64_t>& cores, size_t n, int* slot_out) {
@@ -195,7 +210,7 @@ void reserve_render_core(uint64_t proc) {
     uint64_t used = 0;
     for (int i = 0; i < g_info.cores; ++i) used |= g_info.host_masks[i];
     for (uint64_t c : cores_fastest_first(g_info.pool, true)) {
-        if ((c & used) || (c & 1) || std::popcount(static_cast<unsigned long long>(c)) < 2) continue;
+        if ((c & used) || (c & 1) || std::popcount(static_cast<unsigned long long>(c)) < 2 || slow_core(c)) continue;
         g_info.render_core = c;
         g_info.pool = (g_info.pool & ~c) | (cpu0_core_mask() & proc);
         NXLOG_I("sched", "render_place = spare: physical core %llx is kept for the render thread; guest threads leave it and take processor 0's core %llx instead",
@@ -212,7 +227,7 @@ void reserve_render_core(uint64_t proc) {
     for (int v = g_info.cores - 1; v > 0; --v) {
         if (v == solo) continue;
         for (uint64_t c : cores_fastest_first(g_info.pool, true)) {
-            if (!(c & g_info.host_masks[v]) || (c & 1) || std::popcount(static_cast<unsigned long long>(c)) < 2) continue;
+            if (!(c & g_info.host_masks[v]) || (c & 1) || std::popcount(static_cast<unsigned long long>(c)) < 2 || slow_core(c)) continue;
             g_info.host_masks[v] = std::bit_floor(free0);
             g_info.render_core = c;
             g_info.pool = (g_info.pool & ~c) | zero;
@@ -382,6 +397,9 @@ void sched_set_process_priority(bool interactive) {
     else NXLOG_W("sched", "[sched] priority_class = %s is not auto, high, above_normal or normal: left alone", v.c_str());
     if (!cls) return;
     if (SetPriorityClass(GetCurrentProcess(), cls)) NXLOG_I("sched", "process priority class: %s", cls == HIGH_PRIORITY_CLASS ? "high" : cls == ABOVE_NORMAL_PRIORITY_CLASS ? "above normal" : "normal");
+#ifndef _WIN32
+    else if (GetLastError() == ERROR_ACCESS_DENIED) NXLOG_I("sched", "process priority class: normal (this account may not raise it)");
+#endif
     else NXLOG_W("sched", "SetPriorityClass failed, error %lu", static_cast<unsigned long>(GetLastError()));
 }
 
@@ -415,7 +433,7 @@ uint64_t solo_core_of(const SchedInfo& si) {
     uint64_t phys = 0;
     for (uint64_t f : cores_fastest_first(si.pool, true))
         if (f & si.host_masks[solo]) phys = f & si.pool;
-    return std::popcount(static_cast<unsigned long long>(phys)) >= 2 ? phys : 0;
+    return std::popcount(static_cast<unsigned long long>(phys)) >= 2 && !slow_core(phys) ? phys : 0;
 }
 
 void sched_apply(KThread& t) {

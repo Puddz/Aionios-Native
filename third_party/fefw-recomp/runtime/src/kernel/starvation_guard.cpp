@@ -21,13 +21,25 @@
 // That core is their only affinity, which keeps them evenly fast, and it was a trap: whatever else took it (a driver's kernel thread) stopped
 // the game for as long, with the rest of the CPU idle (GitHub issue #10: freezes of 50 to 185 ms). The watch asks for the state of those few
 // threads every 4 ms; one that is ready at two polls without having run gets the rest of the pool until its core is free again.
+// Linux has a loop of its own for this (watch_loop): it goes by the time the kernel says the thread waited.
 #include <windows.h>
+
+#ifndef _WIN32
+#include <dirent.h>
+#include <fcntl.h>
+#include <sched.h>
+#include <time.h>
+#include <unistd.h>
+#endif
 
 #include <atomic>
 #include <chrono>
 #include <algorithm>
+#include <bit>
 #include <condition_variable>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <deque>
 #include <string>
 #include <cstdint>
@@ -336,6 +348,14 @@ struct Watched {
     ULONGLONG since = 0, calm_from = 0;
     std::vector<ProcessorRec> calm;   // the processors' times at calm_from
     CpuSnap before;                   // taken when it left, empty: this one is not logged
+#ifndef _WIN32
+    int fd = -1;                      // its /proc/self/task/<tid>/schedstat: ns it ran, ns it waited for a processor
+    uint64_t ran = 0, waited = 0;     // both at the last look
+    uint64_t counted = 0;             // of a wait that is still going on, what was counted already
+    bool stood = false;               // at the last look it was ready and had not run since the one before
+    int64_t score = 0;                // ns of waiting beyond a quarter of the time
+    uint64_t idle_from = 0;           // its core's idle time at calm_from
+#endif
 };
 
 struct Watch {
@@ -352,6 +372,171 @@ Watch& watch() {
     return *w;
 }
 
+#ifndef _WIN32
+// Linux has no ready state to ask for, and its scheduler hands a processor round in slices of a few ms instead of leaving it to the higher
+// priority: a thread whose core is taken goes on at half its speed or less. So the waiting itself is added up (the kernel's own count), and a
+// thread that waited for more than a quarter of the time, 4 ms in all, gets the other cores.
+// The loop also looks after something Windows does not have: a new thread inherits its creator's affinity. What the render thread or the
+// game's own render thread starts (shader builders, the texture workers, a driver's threads) would stay on the core kept for its creator
+// alone: two shader builders there took the speed at Ribbi Flats from 90 to 53 fps. Once a second such threads get the processors that
+// are not kept.
+bool read_schedstat(int fd, uint64_t* ran, uint64_t* waited) {
+    char b[96];
+    const ssize_t n = ::pread(fd, b, sizeof b - 1, 0);
+    if (n <= 0) return false;      // the thread ended
+    b[n] = 0;
+    unsigned long long x = 0, y = 0;
+    if (std::sscanf(b, "%llu %llu", &x, &y) != 2) return false;
+    *ran = x;
+    *waited = y;
+    return true;
+}
+
+// The time a thread has run, in ns, to the moment. The first number in schedstat is brought up to date only at the kernel's timer tick on many
+// kernels: at 100 ticks a second a thread that runs all the time would seem to stand still at most looks.
+uint64_t thread_ran(uint32_t tid, uint64_t otherwise) {
+    timespec ts{};
+    const clockid_t id = static_cast<clockid_t>((~static_cast<unsigned>(tid) << 3) | 6u);      // the kernel's number for a thread's own CPU clock
+    if (::clock_gettime(id, &ts) != 0) return otherwise;
+    return static_cast<uint64_t>(ts.tv_sec) * 1'000'000'000ull + static_cast<uint64_t>(ts.tv_nsec);
+}
+
+bool runnable(uint32_t tid) {
+    char b[256];
+    std::snprintf(b, sizeof b, "/proc/self/task/%u/stat", tid);
+    const int fd = ::open(b, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    const ssize_t n = ::read(fd, b, sizeof b - 1);
+    ::close(fd);
+    if (n <= 0) return false;
+    b[n] = 0;
+    const char* p = std::strrchr(b, ')');
+    return p && p[1] == ' ' && p[2] == 'R';
+}
+
+// Idle time of the processors in `mask` since the start, in clock ticks.
+uint64_t idle_ticks(uint64_t mask) {
+    uint64_t sum = 0;
+    FILE* f = std::fopen("/proc/stat", "re");
+    if (!f) return 0;
+    char line[512];
+    while (std::fgets(line, sizeof line, f) && !std::strncmp(line, "cpu", 3)) {
+        int cpu = -1;
+        unsigned long long user = 0, nice = 0, system = 0, idle = 0, io = 0;
+        if (std::sscanf(line, "cpu%d %llu %llu %llu %llu %llu", &cpu, &user, &nice, &system, &idle, &io) == 6 && cpu >= 0 && cpu < 64 && (mask >> cpu & 1)) sum += idle + io;
+    }
+    std::fclose(f);
+    return sum;
+}
+
+void free_inherited(const std::vector<Watched>& list) {
+    uint64_t kept = 0;
+    for (const Watched& t : list) kept |= t.own;
+    DWORD_PTR proc = 0, sys = 0;
+    if (!kept || !GetProcessAffinityMask(GetCurrentProcess(), &proc, &sys)) return;
+    const uint64_t rest = static_cast<uint64_t>(proc) & ~kept & ~sched_info().render_core;     // the render thread gets its core a little later
+    if (std::popcount(rest) < 2) return;
+    cpu_set_t to;
+    CPU_ZERO(&to);
+    for (int c = 0; c < 64; ++c)
+        if (rest >> c & 1) CPU_SET(c, &to);
+    DIR* d = ::opendir("/proc/self/task");
+    if (!d) return;
+    while (const dirent* e = ::readdir(d)) {
+        const int tid = std::atoi(e->d_name);
+        cpu_set_t is;
+        CPU_ZERO(&is);
+        if (tid <= 0 || ::sched_getaffinity(tid, sizeof is, &is) != 0) continue;
+        uint64_t m = 0;
+        for (int c = 0; c < 64; ++c)
+            if (CPU_ISSET(c, &is)) m |= 1ull << c;
+        if (!m || (m & ~kept)) continue;
+        bool its_own = false;
+        for (const Watched& t : list) its_own |= t.tid == static_cast<uint32_t>(tid);
+        if (!its_own) ::sched_setaffinity(tid, sizeof to, &to);
+    }
+    ::closedir(d);
+}
+
+void watch_loop(Watch* w, bool escape) {
+    log_set_thread_name("core-watch");
+    const long hz = std::max(1L, ::sysconf(_SC_CLK_TCK));
+    ULONGLONG last_line = 0, last_sweep = 0;
+    int lines = 0;
+    auto before = std::chrono::steady_clock::now();
+    std::unique_lock<std::mutex> lk(w->m);
+    for (;;) {
+        if (w->cv.wait_for(lk, std::chrono::milliseconds(escape ? kWatchPollMs : 250), [w] { return w->stop; })) return;
+        const ULONGLONG now = GetTickCount64();
+        const auto at = std::chrono::steady_clock::now();
+        const int64_t passed = std::chrono::duration_cast<std::chrono::nanoseconds>(at - before).count();
+        before = at;
+        for (size_t i = 0; i < w->list.size();) {
+            Watched& t = w->list[i];
+            uint64_t ran = 0, waited = 0;
+            if (t.fd < 0 || !read_schedstat(t.fd, &ran, &waited)) {
+                if (t.fd >= 0 || ::access(("/proc/self/task/" + std::to_string(t.tid)).c_str(), F_OK) != 0) {     // it ended
+                    CloseHandle(t.h);
+                    if (t.fd >= 0) ::close(t.fd);
+                    w->list.erase(w->list.begin() + static_cast<std::ptrdiff_t>(i));
+                    continue;
+                }
+                ++i;       // a kernel without these counters: no escapes
+                continue;
+            }
+            ++i;
+            if (!escape) continue;
+            ran = thread_ran(t.tid, ran);
+            uint64_t wait = waited - t.waited;
+            const uint64_t known = std::min(wait, t.counted);
+            wait -= known;
+            t.counted = wait || known ? 0 : t.counted;
+            const bool stood = !wait && ran == t.ran && t.ran && runnable(t.tid);
+            if (stood && t.stood) {      // still waiting: the kernel adds it up only when it runs again. At one look alone it may have slept until now
+                wait = static_cast<uint64_t>(passed);
+                t.counted += wait;
+            }
+            t.stood = stood;
+            const bool first = !t.ran;
+            t.ran = ran;
+            t.waited = waited;
+            if (!t.away) {
+                t.score = first ? 0 : std::max<int64_t>(0, t.score + static_cast<int64_t>(wait) - passed / 4);
+                if (t.score < 4'000'000) continue;
+                uint64_t others = 0;
+                for (const Watched& o : w->list) others |= o.own;
+                t.away_mask = (t.pool & ~others) ? (t.pool & ~others) : (t.pool & ~t.own);
+                if (!t.away_mask) continue;
+                SetThreadAffinityMask(t.h, static_cast<DWORD_PTR>(t.away_mask));
+                t.away = true;
+                t.score = 0;
+                t.since = t.calm_from = now;
+                t.idle_from = idle_ticks(t.own);
+                ++w->escapes;
+                continue;
+            }
+            if (now - t.calm_from < static_cast<ULONGLONG>(kAwayMinMs)) continue;
+            const uint64_t idle = idle_ticks(t.own);
+            const double idle_ms = static_cast<double>(idle - t.idle_from) * 1000.0 / static_cast<double>(hz);
+            const bool calm = idle_ms >= 0.6 * std::popcount(t.own) * static_cast<double>(now - t.calm_from);
+            t.idle_from = idle;
+            t.calm_from = now;
+            if (!calm) continue;
+            SetThreadAffinityMask(t.h, static_cast<DWORD_PTR>(t.own));
+            t.away = false;
+            if (now - last_line < (lines < 60 ? 1000u : 60000u)) continue;
+            last_line = now;
+            ++lines;
+            NXLOG_W("sched", "%s waited for its own core, which something else held: it ran on the other cores for %llu ms (%llu times so far)", t.name.c_str(),
+                    static_cast<unsigned long long>(now - t.since), static_cast<unsigned long long>(w->escapes.load()));
+        }
+        if (now - last_sweep >= 1000) {
+            last_sweep = now;
+            free_inherited(w->list);
+        }
+    }
+}
+#else
 void watch_loop(Watch* w) {
     log_set_thread_name("core-watch");
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
@@ -431,6 +616,7 @@ void watch_loop(Watch* w) {
         }
     }
 }
+#endif
 
 void watch_stop() {
     Watch& w = watch();
@@ -441,7 +627,12 @@ void watch_stop() {
     }
     w.cv.notify_all();
     w.th.join();
-    for (Watched& t : w.list) CloseHandle(t.h);
+    for (Watched& t : w.list) {
+        CloseHandle(t.h);
+#ifndef _WIN32
+        if (t.fd >= 0) ::close(t.fd);
+#endif
+    }
     w.list.clear();
 }
 
@@ -449,7 +640,11 @@ void watch_stop() {
 
 uint64_t core_watch_mask(uint32_t host_tid, uint64_t own, uint64_t pool, const std::string& name) {
     static const bool on = config_get_bool("sched", "core_escape", true);
+#ifdef _WIN32
     if (!on || !own || !(pool & ~own)) return own;
+#else
+    if (!own || !(pool & ~own)) return own;      // switched off, the loop still frees the threads that inherited the core
+#endif
     Watch& w = watch();
     std::lock_guard<std::mutex> lk(w.m);
     for (const Watched& t : w.list)
@@ -461,10 +656,17 @@ uint64_t core_watch_mask(uint32_t host_tid, uint64_t own, uint64_t pool, const s
     t.own = own;
     t.pool = pool;
     t.name = name;
+#ifndef _WIN32
+    t.fd = ::open(("/proc/self/task/" + std::to_string(host_tid) + "/schedstat").c_str(), O_RDONLY | O_CLOEXEC);
+#endif
     w.list.push_back(std::move(t));
     if (!w.th.joinable()) {
         w.stop = false;
+#ifdef _WIN32
         w.th = std::thread(watch_loop, &w);
+#else
+        w.th = std::thread(watch_loop, &w, on);
+#endif
     }
     uint64_t others = 0;                       // the watch itself stays off the cores it watches
     for (const Watched& o : w.list) others |= o.own;
@@ -488,6 +690,9 @@ void core_watch_drop(uint32_t host_tid) {
     for (size_t i = 0; i < w.list.size(); i++)
         if (w.list[i].tid == host_tid) {
             CloseHandle(w.list[i].h);
+#ifndef _WIN32
+            if (w.list[i].fd >= 0) ::close(w.list[i].fd);
+#endif
             w.list.erase(w.list.begin() + static_cast<std::ptrdiff_t>(i));
             return;
         }

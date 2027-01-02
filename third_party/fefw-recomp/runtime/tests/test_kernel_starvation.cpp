@@ -112,7 +112,6 @@ NXTEST(boosts_a_lowest_band_thread_that_other_programs_starve) {
 // The core watch: a thread whose only affinity is a physical core of its own goes on running while something else holds that core, and
 // is back on it afterwards.
 NXTEST(core_watch_moves_a_thread_off_a_core_that_is_taken) {
-#ifdef _WIN32
     begin();
     DWORD_PTR pool = 0, sys = 0;
     REQUIRE(GetProcessAffinityMask(GetCurrentProcess(), &pool, &sys));
@@ -169,7 +168,41 @@ NXTEST(core_watch_moves_a_thread_off_a_core_that_is_taken) {
     CHECK_MSG(escapes > 0, "the thread never left its core");
     CHECK_MSG(worst_ms < 200.0, "the thread stood still while its core was held");
     CHECK_MSG(ga.Mask == own, "the thread is not back on its own core");
-#else
-    nxtest::skip("the Windows core watch reads NtQueryInformationThread; not part of the Linux port");
-#endif
 }
+
+#ifndef _WIN32
+// A new thread has its creator's affinity on Linux. What a thread with a core of its own starts is not left on that core.
+NXTEST(threads_started_from_a_kept_core_leave_it) {
+    begin();
+    DWORD_PTR pool = 0, sys = 0;
+    REQUIRE(GetProcessAffinityMask(GetCurrentProcess(), &pool, &sys));
+    const uint64_t own = k::phys_core_of(63 - __builtin_clzll(pool)) & pool;
+    if (__builtin_popcountll(pool & ~own) < 2) {
+        nxtest::skip("needs two physical cores");
+        return;
+    }
+    uint64_t at_first = 0, later = 0, creator = 0;
+    std::thread([&] {
+        const DWORD tid = GetCurrentThreadId();
+        SetThreadAffinityMask(GetCurrentThread(), static_cast<DWORD_PTR>(k::core_watch_mask(tid, own, pool, "creator")));
+        std::thread([&] {
+            GROUP_AFFINITY ga{};
+            GetThreadGroupAffinity(GetCurrentThread(), &ga);
+            at_first = ga.Mask;
+            for (int i = 0; i < 30 && later != (pool & ~own); ++i) {
+                Sleep(100);
+                GetThreadGroupAffinity(GetCurrentThread(), &ga);
+                later = ga.Mask;
+            }
+        }).join();
+        GROUP_AFFINITY ga{};
+        GetThreadGroupAffinity(GetCurrentThread(), &ga);
+        creator = ga.Mask;
+        k::core_watch_drop(tid);
+    }).join();
+    k::starvation_guard_stop();
+    CHECK_EQ(at_first, own);
+    CHECK_EQ(later, static_cast<uint64_t>(pool & ~own));
+    CHECK_EQ(creator, own);
+}
+#endif
