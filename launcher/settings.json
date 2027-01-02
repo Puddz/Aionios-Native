@@ -1260,7 +1260,7 @@
       "id": "check_updates", "label": "Look for updates", "group": "Launcher", "in": "launcher", "key": "launcher/check_updates", "default": "1",
       "help": "Asks GitHub whether there is a newer version. Nothing is downloaded or changed until you press Update now, and nothing about you or your PC is sent.",
       "choices": [
-        { "value": "1", "label": "When the launcher opens" },
+        { "value": "1", "label": "When the launcher or the shortcut starts" },
         { "value": "0", "label": "Only when I press the button" }
       ]
     },
