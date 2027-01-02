@@ -65,7 +65,7 @@ especially your saves and screenshots.
 3. Press **Play**. Press **F1** in game to adjust the display, graphics and controls: presets and everyday settings come
    first, and changes are saved by themselves. **Restart the game** there applies the choices that need a new start.
 4. **Create desktop shortcut** in the launcher makes a shortcut that starts the game directly. Hold **Shift** while you open it to get the
-   launcher instead.
+   launcher instead. When a new version is out it opens the launcher once, so that you can update first or play on.
 
 **On Linux:** download `Aionios-Native-v<version>-Linux-x86_64.AppImage`, make it executable and prepare it once
 from your own `.nup` (the AppImage bundles the engine, runtime, Python tools, shader harness and `spirv-val`; Zig is

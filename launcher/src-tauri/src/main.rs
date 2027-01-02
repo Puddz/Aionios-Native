@@ -8,7 +8,7 @@
 //!   Aionios.exe --play                        start the game without the window (RecompLauncher's `start`)
 //!   Aionios.exe --play --vault                the same for the standalone Heroes' Vault
 //!   Aionios.exe --shaders                     translate the shaders the last run met for the first time
-//!   Aionios.exe --quick                       the desktop shortcut: the game, or the window when it is needed first
+//!   Aionios.exe --quick                       the desktop shortcut: the game, or the window when it is needed or a newer release is out
 //!   Aionios.exe --make-shortcut [--to <dir>]  make that shortcut on the desktop (or in <dir>)
 //!   Aionios.exe --check-update | --update     look for a newer release, or put it in place (no window)
 //!   any of them: --data <folder>              default: $RECOMPLAUNCHER_DATA, else <this folder>/recompdata
@@ -18,6 +18,7 @@
 
 mod ini;
 mod mods;
+mod news;
 mod saves;
 mod settings;
 mod shortcut;
@@ -238,6 +239,10 @@ struct AppState {
     job: Arc<Mutex<Option<Child>>>,
     /// What the start from the desktop shortcut has to say beside Play; shown once.
     notice: Mutex<String>,
+    /// The newer release the desktop shortcut opened the window for; handed to the page once.
+    news: Mutex<Option<serde_json::Value>>,
+    /// The look for updates the shortcut began.
+    look: Mutex<Option<news::Pending>>,
     /// This start follows an update the player asked for; said once.
     updated: Mutex<bool>,
 }
@@ -403,6 +408,7 @@ fn status(st: State<AppState>) -> serde_json::Value {
         "app": p.app, "data": p.data, "release_ok": p.python().is_file() && p.engine().is_file(),
         "version": env!("CARGO_PKG_VERSION"), "busy": st.job.lock().unwrap().is_some(),
         "notice": std::mem::take(&mut *st.notice.lock().unwrap()),
+        "news": std::mem::take(&mut *st.news.lock().unwrap()),
         "updated": std::mem::take(&mut *st.updated.lock().unwrap()),
         "recomplauncher": update::kept_by_recomplauncher(p),
         "device": {
@@ -480,7 +486,14 @@ fn get_fsr(app: AppHandle, st: State<AppState>) -> Result<(), String> {
 /// Is there a newer release? Asks GitHub; not one of the jobs, so it holds nothing up.
 #[tauri::command]
 async fn check_update(st: State<'_, AppState>) -> Result<serde_json::Value, String> {
-    update::check(&st.paths)
+    let begun = st.look.lock().unwrap().take();
+    news::check(&st.paths, begun)
+}
+
+/// The player saw the newer release and plays on: the desktop shortcut goes straight into the game until the next one.
+#[tauri::command]
+fn update_seen(st: State<AppState>, version: String) {
+    news::seen(&st.paths, &version)
 }
 
 /// Downloads and checks the newer release; the page calls apply_update when that ended well.
@@ -744,16 +757,17 @@ fn main() {
             Err(e) => { println!("error: {e}"); std::process::exit(1) }
         }
     }
-    let mut notice = String::new();
+    let mut opening = shortcut::Opening::default();
     if args.iter().any(|a| a == "--quick") {
         match shortcut::quick_start(&paths) {
-            Some(why) => notice = why,
+            Some(why) => opening = why,
             None => return,
         }
     }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(AppState { paths, job: Arc::new(Mutex::new(None)), notice: Mutex::new(notice),
+        .manage(AppState { paths, job: Arc::new(Mutex::new(None)), notice: Mutex::new(opening.notice),
+                           news: Mutex::new(opening.news), look: Mutex::new(opening.look),
                            updated: Mutex::new(args.iter().any(|a| a == update::AFTER)) })
         .invoke_handler(tauri::generate_handler![
             status,
@@ -763,6 +777,7 @@ fn main() {
             get_dlss,
             get_fsr,
             check_update,
+            update_seen,
             get_update,
             apply_update,
             open_release_page,

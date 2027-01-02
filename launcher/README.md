@@ -10,8 +10,12 @@
   - `Aionios.exe --play --data <folder>` starts the game.
   - `Aionios.exe --shaders --data <folder>` translates shaders the game reported missing.
 - **Desktop shortcut** (`src-tauri/src/shortcut.rs`): **Create desktop shortcut**, or `Aionios.exe --make-shortcut [--to <folder>]`, makes one
-  that runs `Aionios.exe --quick`. That starts the game without the window. The window opens instead when Shift is held, when the
-  game or a mod's code has to be built first, or when the game ends with an error.
+  that runs `Aionios.exe --quick`. That starts the game without the window. The window opens instead when Shift is held, when there
+  is a newer release, when the game or a mod's code has to be built first, or when the game ends with an error.
+- **A newer release and the shortcut** (`src-tauri/src/news.rs`): `--quick` asks GitHub beside its own start check and waits 1.5 seconds at
+  most. A later answer is kept for the next start, which then does not wait. It asks once an hour at most, also after a check that failed.
+  After **Play** or **Later** it starts the game directly until a version newer than that one is out. `recompdata\update-check.json` holds
+  this. Not with `check_updates` off, for a copy that RecompLauncher installed, or on Linux.
 - **Updates** (`src-tauri/src/update.rs`, `engine/self_update.py`): the engine asks GitHub for the latest release of the `repo` in
   `recomplauncher.json`, downloads its zip, checks size and SHA-256 and unpacks it into `.aionios-update\new`. The launcher then moves each
   file into place; the old ones wait in `.aionios-update\old` until all are in, and are put back when a file cannot be replaced or, at the

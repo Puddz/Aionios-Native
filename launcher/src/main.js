@@ -46,6 +46,7 @@ function setBusy(job) {
   ui.play.textContent = job === 'play' ? 'Playing…' : 'Play';
   ui.playVault.disabled = ui.play.disabled;
   $('update-now').disabled = busy;
+  $('update-later').disabled = job === 'update';
   $('update-stop').hidden = job !== 'update';
 }
 
@@ -77,6 +78,7 @@ async function refresh() {
 
 // ---- a newer version ---------------------------------------------------------------------------------------------
 let newer = null;        // the engine's answer when there is one
+let openedForIt = false; // the desktop shortcut opened this window because of it
 
 async function lookForUpdate(asked) {
   const b = $('check-updates');
@@ -102,8 +104,14 @@ function showUpdate() {
     ? 'RecompLauncher installed this copy: update it there.'
     : own
       ? `Update now downloads it (${Math.round(newer.size / 1e6)} MB), restarts this window and builds what changed. Your saves, settings and mods stay as they are.`
-      : 'It has to be downloaded from its page.');
+      : 'It has to be downloaded from its page.')
+    + (openedForIt ? ' Or press Play: the desktop shortcut then starts the game directly again until the next version.' : '');
   $('update-now').hidden = !own;
+}
+
+// Played on with the version that is here: the desktop shortcut does not stop for this one again.
+function updateSeen() {
+  if (newer && !$('update').hidden) invoke('update_seen', { version: newer.latest }).catch(() => {});
 }
 
 function updateProgress(line) {
@@ -119,6 +127,10 @@ function updateProgress(line) {
 let stopped = false;
 $('check-updates').addEventListener('click', () => lookForUpdate(true));
 $('update-page').addEventListener('click', () => invoke('open_release_page', { version: newer.latest }).catch((e) => toast(String(e), true)));
+$('update-later').addEventListener('click', () => {
+  updateSeen();
+  $('update').hidden = true;
+});
 $('update-stop').addEventListener('click', () => { stopped = true; invoke('cancel'); });
 $('update-now').addEventListener('click', async () => {
   lastError = '';
@@ -468,6 +480,7 @@ async function startPlay(vault) {
   try {
     ui.playState.textContent = '';
     await invoke('play', { vault });
+    updateSeen();
     setBusy('play');
   } catch (e) {
     toast(String(e), true);
@@ -563,6 +576,11 @@ refresh().then(async () => {
     toast(`Updated to v${status.version}.`);
     // An update the player asked for goes on by itself: the game was built before, only what changed is built now.
     if (eng.exe && !eng.built) await startPrepare(false);
+  }
+  if (status.news) {
+    newer = status.news;
+    openedForIt = true;
+    showUpdate();
   }
   const values = await invoke('get_settings');
   if ((values.check_updates ?? '1') === '1') await lookForUpdate(false);

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The desktop shortcut and the start behind it, `Aionios.exe --quick`: the game without the launcher, but the launcher
-//! when Shift is held, when something has to be built first, or when the game did not start.
+//! when Shift is held, when there is a newer release the player has not seen yet (news.rs), when something has to be built
+//! first, or when the game did not start.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
+use crate::news::{Look, Pending};
 use crate::Paths;
 
 const NAME: &str = "Aionios Native";
@@ -45,28 +47,41 @@ fn needs_launcher(engine: &serde_json::Value) -> Option<&'static str> {
     None
 }
 
-/// Starts the game from the shortcut and waits for it. None: played, nothing more to do. Some: open the launcher, with
-/// this line beside Play.
-pub fn quick_start(p: &Paths) -> Option<String> {
+/// Why the launcher opens, for its page.
+#[derive(Default)]
+pub struct Opening {
+    /// A line beside Play.
+    pub notice: String,
+    /// The newer release it opens for.
+    pub news: Option<serde_json::Value>,
+    /// The look for updates this start began: the page does not ask a second time.
+    pub look: Option<Pending>,
+}
+
+/// Starts the game from the shortcut and waits for it. None: played, nothing more to do. Some: open the launcher.
+pub fn quick_start(p: &Paths) -> Option<Opening> {
+    let say = |notice: String| Some(Opening { notice, ..Default::default() });
     if win::shift_held() || !p.python().is_file() || !p.engine().is_file() {
-        return Some(String::new());
+        return say(String::new());
     }
     let Some(_lock) = PlayLock::take(&p.data) else { return None };     // a second double-click while the game starts or runs
+    let mut look = Look::start(p); // beside the engine's own look at the build, which takes a moment too
     let mut c = p.engine_cmd("status", &[]);
     win::no_console(&mut c);
     let engine = c.output().ok().and_then(|o| serde_json::from_slice(&o.stdout).ok()).unwrap_or(serde_json::Value::Null);
     if let Some(why) = needs_launcher(&engine) {
-        return Some(why.into());
+        return Some(Opening { notice: why.into(), news: None, look: look.and_then(|l| l.pending) });
     }
-    if win::shift_held() {
-        return Some(String::new());
+    let news = look.as_mut().and_then(|l| l.news());
+    if news.is_some() || win::shift_held() {
+        return Some(Opening { notice: String::new(), news, look: look.and_then(|l| l.pending) });
     }
     let mut c = p.engine_cmd("play", &[]);
     win::no_console(&mut c);
     match c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status() {
         Ok(s) if s.success() => None,
-        Ok(s) => Some(format!("The game ended with code {}. The log is in the Logs folder.", s.code().unwrap_or(-1))),
-        Err(e) => Some(format!("The game could not be started: {e}")),
+        Ok(s) => say(format!("The game ended with code {}. The log is in the Logs folder.", s.code().unwrap_or(-1))),
+        Err(e) => say(format!("The game could not be started: {e}")),
     }
 }
 
