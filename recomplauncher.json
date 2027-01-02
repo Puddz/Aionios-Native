@@ -996,6 +996,30 @@
       "group": "Display"
     },
     {
+      "id": "far_animation",
+      "label": "Smooth distant characters",
+      "help": "Enemies and townspeople further away move as smoothly as those close to you. To save work the game gives them only 6 to 10 poses a second instead of 30, which makes them look choppy. Enemies in a battle are smooth either way. Only what you see changes. In testing it cost no measurable speed. Applies live in the F1 menu.",
+      "in": "main",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "xc3/far_animation": "false"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "xc3/far_animation": "true"
+          }
+        }
+      ],
+      "defaults": {
+        "xc3/far_animation": "false"
+      },
+      "group": "Display"
+    },
+    {
       "id": "scenery_distance",
       "label": "Scenery draw distance",
       "help": "Shows rocks, trees, cliffs and buildings from further away and changes them to their detailed models sooner, so less of the scenery appears in front of you when travelling fast. In testing 2x cost up to about 11 percent of the frame rate. 3x and 4x are slow and need a strong graphics card with memory to spare: in testing 4x cost up to about 15 percent and 300 MB. With higher values the inside of a distant cave can show darker than the haze around it. Applies live in the F1 menu.",

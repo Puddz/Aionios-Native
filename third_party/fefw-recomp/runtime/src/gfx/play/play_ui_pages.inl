@@ -71,7 +71,7 @@ constexpr Entry kEntries[] = {
     {kAdvanced, "up_mode"}, {kAdvanced, "up_sharp"},
 
     {kWorld, nullptr, "显示距离", "Draw distance"},
-    {kWorld, "grass"}, {kWorld, "grass_dense"}, {kWorld, "scenery_distance"}, {kWorld, "field_model_distance"}, {kWorld, "pickup"},
+    {kWorld, "grass"}, {kWorld, "grass_dense"}, {kWorld, "scenery_distance"}, {kWorld, "field_model_distance"}, {kWorld, "far_animation"}, {kWorld, "pickup"},
     {kWorld, nullptr, "阴影", "Shadows"},
     {kWorld, "shadow_quality"}, {kWorld, "shadow_distance"},
     {kWorld, nullptr, "镜头", "Camera"},

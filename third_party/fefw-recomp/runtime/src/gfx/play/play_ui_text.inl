@@ -20,6 +20,7 @@ constexpr HelpText kHelp[] = {
     {"grass", "草丛和小型植物在多远处仍会出现。数值越高越占用 CPU，6 倍和 8 倍适合性能很强的电脑。", "How far away tufts and small plants still grow. More costs processor time; 6x and 8x are for a fast PC."},
     {"grass_dense", "浓密的草地在多远处仍会出现（游戏原本为 50 米）。3 倍和 4 倍较慢，需要性能很强的电脑。", "How far away the thick carpet of grass still grows, 50 m in the game. 3x and 4x are slow and need a fast PC."},
     {"field_model_distance", "让伊扎纳平原的机甲等原野模型在更远处出现。数值越高越耗性能，3 倍和 4 倍适合性能很强的电脑。", "Shows field models such as the machines on Yzana Plains from further away. More can cost performance; 3x and 4x are for a fast PC."},
+    {"far_animation", "让远处的敌人和居民的动作与近处一样流畅，不再一顿一顿。只改变画面。", "Distant enemies and townspeople move as smoothly as near ones instead of in small jerks. Only what you see changes."},
     {"scenery_distance", "让岩石、树木、悬崖和建筑在更远处出现，并更早换成精细模型。3 倍和 4 倍较慢，需要性能很强的显卡。", "Shows rocks, trees, cliffs and buildings, and their detailed models, from further away. 3x and 4x are slow and need a strong graphics card."},
     {"shadow_distance", "让阳光投下的阴影在更远处仍保持清晰。测试中 2 倍最多降低约 3% 的帧率。", "Keeps the sun's shadows sharp further away. In testing 2x cost up to 3% of the frame rate."},
     {"shadow_quality", "阴影边缘的清晰程度。“极高”会多占用约 1 GB 显存，阴影距离越远占用越多。", "How clean the edges of shadows are. Ultra takes about 1 GB more video memory, and more with a longer shadow distance."},

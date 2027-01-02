@@ -89,6 +89,8 @@ bool xc3_chain_speed_stretch(float spent);          // the wait ends: true while
 void xc3_camera_install(uint64_t main_base);   // xc3_camera.cpp
 void xc3_face_install(uint64_t main_base);     // xc3_face.cpp
 void xc3_nav_line_install(uint64_t main_base); // xc3_nav_line.cpp
+void xc3_far_animation_install(uint64_t main_base);  // xc3_far_animation.cpp
+void xc3_far_animation_tick();
 void xc3_hud_install(uint64_t main_base);   // xc3_hud.cpp
 void xc3_hud_tick(Ctx* c, bool quarter);
 void xc3_hud_title_logo(const nxrt::hud::Root& r);
@@ -1865,6 +1867,7 @@ int main(int argc, char **argv) {
     xc3_camera_install(main_base); // [xc3] blend_fast_turns: a fast camera turn is not taken for a cut (xc3_camera.cpp)
     xc3_face_install(main_base);   // keep both facial poses available between animation ticks
     xc3_nav_line_install(main_base); // [xc3] steady_nav_line: the line to an objective is not blended with other points (xc3_nav_line.cpp)
+    xc3_far_animation_install(main_base); // [xc3] far_animation: distant characters move as smoothly as near ones (xc3_far_animation.cpp)
     xc3_release_delay_install(main_base); // [xc3] release_by_time: files given back by the clock, not by frames, above 60 fps (xc3_release_delay.cpp)
     xc3_ether_install(main_base);   // Ether Channels: never more orbs in the air than the game has room for (xc3_ether.cpp)
     xc3_music_install(main_base);   // [xc3] chain_attack_music, menu_music: play on instead of changing to that music; battle_music_*: other battle music (xc3_music.cpp)
@@ -1907,6 +1910,7 @@ int main(int argc, char **argv) {
             xc3_rewards_tick();
             xc3_cheats_tick(c);
             xc3_move_speed_tick();
+            xc3_far_animation_tick();
             hud_tick(c);
             xc3_chain_speed_tick();
         }

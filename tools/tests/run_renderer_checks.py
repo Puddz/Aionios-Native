@@ -51,6 +51,7 @@ def main() -> None:
         run(build("test_cheat_overlap"))
         run(build("test_exact_items"))
         run(build("test_nav_line"))
+        run(build("test_far_animation"))
         run(build("test_idle_copies"))
         run(build("test_dmabuf_policy"))
         run(build("test_battle_music"))

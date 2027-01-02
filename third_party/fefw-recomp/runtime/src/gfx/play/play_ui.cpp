@@ -1184,6 +1184,13 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
                         "让原野上的部分模型（如伊扎纳平原的机甲）在更远处出现。数值越高越耗性能，3 倍和 4 倍适合性能很强的电脑。不会改变所有敌人或地形的显示距离。修改后实时生效。",
                         "Shows field models such as the machines on Yzana Plains from farther away. Higher values can cost performance; 3x and 4x are meant for a fast PC. Does not affect all enemies or terrain. Applies live.",
                         "xc3", "field_model_distance", "1", kFar, kFarZh, kFarEn, 6, false);
+        static constexpr const char* kSmoothFar[] = {"false", "true"};
+        static constexpr const char* kSmoothFarZh[] = {"关", "开"};
+        static constexpr const char* kSmoothFarEn[] = {"Off", "On"};
+        card_ini_choice(p, "far_animation", "远处角色动作流畅", "Smooth distant characters",
+                        "让远处的敌人和居民的动作与近处一样流畅。为了节省性能，游戏每秒只给它们 6 至 10 个姿势（近处为 30 个），所以看起来一顿一顿的。战斗中的敌人本来就是流畅的。只改变画面。测试中没有测到帧率下降。修改后实时生效。",
+                        "Enemies and townspeople further away move as smoothly as those close to you. To save work the game gives them only 6 to 10 poses a second instead of 30, which makes them look choppy. Enemies in a battle are smooth either way. Only what you see changes. In testing it cost no measurable speed. Applies live.",
+                        "xc3", "far_animation", "false", kSmoothFar, kSmoothFarZh, kSmoothFarEn, 2, false);
         card_ini_choice(p, "scenery_distance", "场景显示距离", "Scenery draw distance",
                         "让岩石、树木、悬崖和建筑在更远处出现，并更早换成精细模型，高速移动时眼前突然出现的景物会更少。测试中 2 倍最多降低约 11% 的帧率。3 倍和 4 倍较慢，需要性能很强的显卡和更多显存：测试中 4 倍最多降低约 15%，并多占用约 300 MB。数值较高时，远处洞穴内部可能比周围的雾气显得更暗。修改后实时生效。",
                         "Shows rocks, trees, cliffs and buildings from further away and changes them to their detailed models sooner, so less of the scenery appears in front of you when travelling fast. In testing 2x cost up to about 11 percent of the frame rate. 3x and 4x are slow and need a strong graphics card with memory to spare: in testing 4x cost up to about 15 percent and 300 MB. With higher values the inside of a distant cave can show darker than the haze around it. Applies live.",

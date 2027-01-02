@@ -183,6 +183,7 @@ add_library(xc3_rt SHARED
     "${XC3_ROOT}/xc3/src/xc3_camera.cpp"
     "${XC3_ROOT}/xc3/src/xc3_face.cpp"
     "${XC3_ROOT}/xc3/src/xc3_nav_line.cpp"
+    "${XC3_ROOT}/xc3/src/xc3_far_animation.cpp"
     "${XC3_ROOT}/xc3/src/xc3_shortcuts.cpp"
     "${XC3_ROOT}/xc3/src/xc3_mark_checked.cpp"
     "${XC3_ROOT}/xc3/src/xc3_hud.cpp"
