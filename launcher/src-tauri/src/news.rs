@@ -146,7 +146,8 @@ impl Look {
             Some(Err(_)) => return None, // offline: nothing could be downloaded either
             None => (m.latest.clone(), m.size),
         };
-        is_news(&latest, &self.installed, &m.seen)
+        // without a size the release has no package yet: nothing to update to, and it must not count as seen
+        (size > 0 && is_news(&latest, &self.installed, &m.seen))
             .then(|| serde_json::json!({ "current": self.installed, "latest": latest, "newer": true, "size": size }))
     }
 }
@@ -214,6 +215,8 @@ mod tests {
         assert_eq!(start("", "", false, Some((50 * MS, found("0.1.6")))).0.as_deref(), Some("0.1.6"));
         assert_eq!(start("0.1.6", "", false, Some((50 * MS, found("0.1.5")))).0, None); // that one was taken back
         assert_eq!(start("0.1.6", "", false, Some((50 * MS, Err("offline".into())))).0, None);
+        let bare = Ok(serde_json::json!({ "latest": "0.1.6", "size": 0 })); // published without its package
+        assert_eq!(start("", "", false, Some((50 * MS, bare))).0, None);
     }
 
     #[test]

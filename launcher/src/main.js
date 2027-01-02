@@ -79,13 +79,14 @@ async function refresh() {
 // ---- a newer version ---------------------------------------------------------------------------------------------
 let newer = null;        // the engine's answer when there is one
 let openedForIt = false; // the desktop shortcut opened this window because of it
+let putOff = '';         // Later was pressed for this one in this window
 
 async function lookForUpdate(asked) {
   const b = $('check-updates');
   b.disabled = true;
   try {
     const found = await invoke('check_update');
-    newer = found.newer ? found : null;
+    newer = found.newer && (asked || found.latest !== putOff) ? found : null;
     if (asked && !newer) toast(`v${found.current} is the latest version.`);
   } catch (e) {
     if (asked) toast(String(e), true);     // at the start it stays quiet: the PC may be offline
@@ -129,6 +130,7 @@ $('check-updates').addEventListener('click', () => lookForUpdate(true));
 $('update-page').addEventListener('click', () => invoke('open_release_page', { version: newer.latest }).catch((e) => toast(String(e), true)));
 $('update-later').addEventListener('click', () => {
   updateSeen();
+  putOff = newer.latest;
   $('update').hidden = true;
 });
 $('update-stop').addEventListener('click', () => { stopped = true; invoke('cancel'); });
