@@ -8466,6 +8466,7 @@ void do_downsample(const P_Downsample& p) {
     if (!s || !d || !tex_gpu(s) || !tex_gpu(d)) return;
     end_pass();
     if (tex_is_depth(s)) { note_unsupported("Downsample of a depth texture"); return; }
+    tex_ensure_current(s, *F);
     tex_transition(s, *F, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     tex_transition(d, *F, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     tex_mark_gpu_written(d);

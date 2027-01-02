@@ -306,7 +306,7 @@ void tex_shrink_old_shadow_maps(Frame& f);              // start of a submission
 void tex_release_stale_targets();
 void tex_release_stale_targets_before(uint32_t submit);  // now, all at once, those last used in this or an earlier submission (tests)
 uint32_t tex_submission();                               // the number uses are noted with
-bool tex_released(const Texture* t);                    // its image was given back; tex_gpu makes it again
+bool tex_released(Texture* t);                          // its image was given back; tex_gpu makes it again
 void tex_note_sampled(Texture* t);                      // a draw has t bound for sampling
 // Remakes an 8-bit RGBA UNORM render target as float16 (content blitted over), so it keeps HDR highlights above 1. No render pass open.
 bool tex_promote_float(Texture* t, Frame& f, const char* why);

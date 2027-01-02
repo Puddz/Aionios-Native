@@ -3,8 +3,9 @@
 //
 // A game with a dynamic scene size makes one set of render targets for each size and places all sets over the same memory: on the console
 // drawing into one set destroys the others. Here each target has an image of its own, which would stay for good. A target is stale when
-// another one that starts at the same address was drawn into after its last use of any kind, and nothing has used it for a while. What the
-// game could still read from it is then what the other one left there, so nothing is lost.
+// another one that starts at the same address was drawn into after its last use of any kind, and nothing has used it for a while. On the
+// console it is then damaged, at least at its start: a smaller one leaves the rest whole, so a game could still want that rest. Xenoblade 3
+// reads only one pair so, the depth of the frame before, when it comes back to a size; that one starts cleared, as at its first use.
 #pragma once
 
 #include <algorithm>
@@ -51,7 +52,7 @@ private:
 struct StaleTarget {
     uint64_t start = 0;                          // of the storage in the game's memory; 0: none known
     uint64_t bytes = 0;                          // what the image takes
-    uint32_t width = 0, height = 0, texel = 0;   // texel: bytes
+    uint32_t width = 0, height = 0, texel = 0;   // as the game made it, not the image's scaled size; texel: bytes
     uint32_t used = 0, drawn = 0;                // submission of the last use of any kind, and of the last time it was drawn into (0: never)
     uint32_t patience = 0;
     bool may = false;                            // an image that can be made again as it was (one level, one layer, drawn by the card, ...)

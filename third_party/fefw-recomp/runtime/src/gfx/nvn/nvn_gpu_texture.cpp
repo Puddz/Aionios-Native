@@ -90,12 +90,14 @@ struct TexGpu {
     uint64_t used_at = 0;                              // large_shadow_map: presents when it was last rendered to or bound for sampling
     // [nvn] release_stale_targets (nvn_stale_targets.h): the storage it was made for and the submissions of its last uses
     uint64_t storage = 0, storage_size = 0;
+    uint32_t game_width = 0, game_height = 0;          // as the game made it, before any scale
     uint32_t used_submit = 0, drawn_submit = 0;
     uint32_t patience = 0;                             // it had to be made again soon after: it stays longer next time
     double released_at = 0.0;                          // seconds
     bool may_release = false;                          // a render target that can be made again as it was
     bool released = false;                             // its image was given back: tex_or_null makes it again at the next use
     bool made_again = false;                           // ... and did; what it held is gone
+    uint32_t failed_submit = 0;                        // the submission in which there was no memory to make it again
     VkImageCreateFlags flags = 0;                      // the image was created with
     int refs = 1;                                      // texture objects over the same storage share one image (render thread)
     struct SparseState* sparse = nullptr;               // a sparse-residency image (a big texture of a virtual pool), else null
@@ -766,12 +768,16 @@ static void note_new_target(const Texture& t, TexGpu& g) {
     if (g.failed || !t.mem || t.vpool || t.overflow) return;
     g.storage = reinterpret_cast<uint64_t>(t.mem);
     g.storage_size = t.storage_size;
+    g.game_width = static_cast<uint32_t>(t.b.width);
+    g.game_height = static_cast<uint32_t>(t.b.height);
     g.may_release = release_stale_on() && g.type == VK_IMAGE_TYPE_2D && g.levels == 1 && g.layers == 1 && t.b.samples <= 1 && !g.sparse && !g.transcoded &&
                     !t.is_display && (g.usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) && !large_shadow_map(t);
 }
 
-// The image of a released target as it was, without content. Null when there is no memory for it: tried again at the next use.
+// The image of a released target as it was, without content. Null when there is no memory for it: tried again in the next submission, not
+// sooner. One draw asks for its targets several times, and an image that turns up halfway would be bound in a layout nobody gave it.
 static TexGpu* make_again(Texture* t, TexGpu* g) {
+    if (g->failed_submit == g_submit_no) return nullptr;
     NXFT_MIN("tex.create", 30000);
     const uint64_t t0 = ft::now_ns();
     Shape s = shape_of(*t);
@@ -781,6 +787,7 @@ static TexGpu* make_again(Texture* t, TexGpu* g) {
         static int logged = 0;
         if (logged++ < 20) NXLOG_W(kTag, "texture %u: its image cannot be made again (%s)", t->id, err.c_str());
         g->img = gfx::Image();
+        g->failed_submit = g_submit_no;
         return nullptr;
     }
     g->released = false;
@@ -1833,7 +1840,12 @@ void tex_shrink_old_shadow_maps(Frame& f) {
         if (o.second) NXLOG_I(kTag, "shadow maps: those of %d x %d are no longer used, %llu MiB given back", width, width, static_cast<unsigned long long>(o.second >> 20));
 }
 
-bool tex_released(const Texture* t) { return t && t->gpu && t->gpu->released; }
+bool tex_released(Texture* t) {
+    if (!t) return false;
+    if (t->gpu) return t->gpu->released;
+    const Ref<Texture> alias = texture_registry_find_alias(t);   // tex_gpu would give it that one's image
+    return alias && alias->gpu && alias->gpu->released;
+}
 
 namespace {
 struct StalePick { TexGpu* g; uint32_t used; };
@@ -1851,8 +1863,8 @@ void find_stale_targets(const LongAgo& long_ago) {
         StaleTarget s;
         s.start = g->storage;
         s.bytes = static_cast<uint64_t>(static_cast<double>(g->storage_size) * g->scale * g->scale);
-        s.width = g->base.width;
-        s.height = g->base.height;
+        s.width = g->game_width;
+        s.height = g->game_height;
         s.texel = g->fmt ? g->fmt->bytes : 0;
         s.used = g->used_submit;
         s.drawn = g->drawn_submit;
