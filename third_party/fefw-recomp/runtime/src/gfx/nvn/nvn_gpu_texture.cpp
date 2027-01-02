@@ -36,6 +36,7 @@
 #include "nxrt/memory.h"
 #include "nxrt/write_watch.h"
 #include "vk_gauges.h"
+#include "vk_progress.h"
 #include "nvn_enums.h"
 #include "nvn_format.h"
 #include "nvn_gpu_internal.h"
@@ -1953,6 +1954,8 @@ bool gpu_untile_impl(Texture* t, TexGpu& g, Frame& f, const char** why) {
     vkUpdateDescriptorSets(vkdev(), 2, w, 0, nullptr);
     const UntilePush pc = {static_cast<uint32_t>(delta / 16), static_cast<uint32_t>(row_bytes / 16), static_cast<uint32_t>(total), gobs_x, ys,
                            L.desc.gob_switch2 ? 1u : 0u};
+    gfx::ProgressMarkers* const marks = device().progress();
+    if (marks) marks->begin(f.cb, gfx::ProgressMarkers::kRender, "untile a texture", f.serial);
     memory_barrier(f.cb);                          // earlier writes to the storage, and earlier reads of the scratch
     vkCmdBindPipeline(f.cb, VK_PIPELINE_BIND_POINT_COMPUTE, u.pipe);
     vkCmdBindDescriptorSets(f.cb, VK_PIPELINE_BIND_POINT_COMPUTE, u.layout, 0, 1, &e.set, 0, nullptr);
@@ -1965,6 +1968,7 @@ bool gpu_untile_impl(Texture* t, TexGpu& g, Frame& f, const char** why) {
     r.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     r.imageExtent = {g.base.width, g.base.height, 1};
     copy_regions_to_image(f, g, e.scratch.buffer, {r});
+    if (marks) marks->end(f.cb, gfx::ProgressMarkers::kRender);
     e.serial = f.serial;
     return true;
 }

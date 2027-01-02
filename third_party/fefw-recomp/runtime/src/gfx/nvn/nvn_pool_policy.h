@@ -24,7 +24,7 @@ inline bool pool_defer_prefetch(uint32_t vendor, VkPhysicalDeviceType type, uint
 inline uint32_t pool_host_type(const VkPhysicalDeviceMemoryProperties& props, uint32_t host, uint32_t buffer) {
     for (uint32_t i = 0; i < props.memoryTypeCount; ++i) {
         if (!(host & buffer & (1u << i))) continue;
-        // No protected resources or deviceCoherentMemory feature on this device.
+        // The pools use no protected resources, and not the types that go past the card's caches ([gfx] progress_markers turns deviceCoherentMemory on).
         const auto flags = props.memoryTypes[i].propertyFlags;
         if (!(flags & (VK_MEMORY_PROPERTY_PROTECTED_BIT | VK_MEMORY_PROPERTY_DEVICE_COHERENT_BIT_AMD))) return i;
     }

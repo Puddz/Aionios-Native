@@ -115,6 +115,22 @@ NXTEST(upscaler_filters_all_memory_queries_and_preserves_extension_chain) {
     CHECK(!m.upscale_proc("vkGetImageMemoryRequirements", reinterpret_cast<PFN_vkVoidFunction>(&two_types)));
 }
 
+NXTEST(frame_generation_is_not_offered_those_types_either) {
+    auto& m = FfxMemory::get();
+    m.set_up(amd_types(), true);
+    const PFN_vkGetImageMemoryRequirements driver = [](VkDevice, VkImage, VkMemoryRequirements* out) { out->memoryTypeBits = 0xff; };
+    auto query = reinterpret_cast<PFN_vkGetImageMemoryRequirements>(
+        m.framegen_proc("vkGetImageMemoryRequirements", reinterpret_cast<PFN_vkVoidFunction>(driver)));
+    REQUIRE(query);
+    VkMemoryRequirements req{};
+    query(nullptr, nullptr, &req);
+    CHECK(req.memoryTypeBits == 0x7b);
+    const auto alloc = reinterpret_cast<PFN_vkVoidFunction>(&allocate_test);
+    CHECK(m.framegen_proc("vkAllocateMemory", alloc) == m.proc("vkAllocateMemory", alloc));
+    CHECK(!m.framegen_proc("vkCreateImage", alloc));
+    m.set_up(two_types(), false);
+}
+
 NXTEST(upscaler_excludes_protected_memory_without_amd_coherent_types) {
     // Radeon 780M on RADV: the last two non-host-visible device-local choices are protected.
     auto& m = FfxMemory::get();

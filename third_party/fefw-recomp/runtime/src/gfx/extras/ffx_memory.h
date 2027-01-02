@@ -58,6 +58,9 @@ public:
     // The function to give the DLL for `name` instead of the driver's `real`, or null when it is none of ours.
     PFN_vkVoidFunction proc(const char* name, PFN_vkVoidFunction real);
     PFN_vkVoidFunction upscale_proc(const char* name, PFN_vkVoidFunction real);
+    // Frame generation: the same, and the memory types no upscaler gets are left out of what the driver offers it too. AMD's code takes the last
+    // type that fits, which would be the uncached one as soon as the device has deviceCoherentMemory on.
+    PFN_vkVoidFunction framegen_proc(const char* name, PFN_vkVoidFunction real);
 
     // The render thread creates one upscaler context at a time. Include calls from DLL workers,
     // but not frame generation, other Vulkan clients or a previous attempt with a different descriptor.
@@ -102,12 +105,13 @@ private:
         static void filter(VkMemoryRequirements2& out) { filter(out.memoryRequirements); }
         static void filter(VkMemoryRequirements& out) { get().filter_types(out); }
     };
+    PFN_vkVoidFunction filter_proc(std::string_view key, PFN_vkVoidFunction real);
     void filter_types(VkMemoryRequirements& out) {
         const uint32_t allowed = out.memoryTypeBits & ~excluded_;
         // Never manufacture a compatible type. The allocation guard handles an unusable choice.
         if (!allowed || allowed == out.memoryTypeBits) return;
         if (!reported_filter_.exchange(true))
-            NXLOG_I("fsr3", "filtered upscaler memory types: 0x%x -> 0x%x", out.memoryTypeBits, allowed);
+            NXLOG_I("fsr3", "filtered memory types for AMD's libraries: 0x%x -> 0x%x", out.memoryTypeBits, allowed);
         out.memoryTypeBits = allowed;
     }
     template<class Arg, class Out>
@@ -181,6 +185,16 @@ inline PFN_vkVoidFunction FfxMemory::upscale_proc(const char* name, PFN_vkVoidFu
     const std::string_view key(name);
     if (auto fn = proc(name, real))
         return key == "vkAllocateMemory" ? reinterpret_cast<PFN_vkVoidFunction>(&upscale_allocate) : fn;
+    return filter_proc(key, real);
+}
+
+inline PFN_vkVoidFunction FfxMemory::framegen_proc(const char* name, PFN_vkVoidFunction real) {
+    if (!name || !real) return nullptr;
+    const PFN_vkVoidFunction fn = proc(name, real);
+    return fn ? fn : filter_proc(name, real);
+}
+
+inline PFN_vkVoidFunction FfxMemory::filter_proc(std::string_view key, PFN_vkVoidFunction real) {
     if (!excluded_) return nullptr;
     if (key == "vkGetImageMemoryRequirements") return wrap(reinterpret_cast<PFN_vkGetImageMemoryRequirements>(real));
     if (key == "vkGetBufferMemoryRequirements") return wrap(reinterpret_cast<PFN_vkGetBufferMemoryRequirements>(real));

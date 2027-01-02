@@ -676,7 +676,7 @@ ffxReturnCode_t fg_dispatch(ffxDispatchDescFrameGeneration* params, void* ctx) {
 // without the old extensions those names give null: fall back to the core name.
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL device_proc(VkDevice d, const char* name) {
     if (PFN_vkVoidFunction fn = vkGetDeviceProcAddr(d, name)) {
-        const PFN_vkVoidFunction mine = FfxMemory::get().proc(name, fn);
+        const PFN_vkVoidFunction mine = FfxMemory::get().framegen_proc(name, fn);
         return mine ? mine : fn;
     }
     const size_t n = name ? std::strlen(name) : 0;

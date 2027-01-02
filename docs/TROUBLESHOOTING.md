@@ -73,7 +73,7 @@ counts look normal, and every pixel stays black. That combination is the signatu
 
 The lines after it say what is known. `how far the card got` names the last piece of work the card began and the last
 one it finished (a render pass, a compute job, a copy, the upscaler, the present), and for a pass its shaders; the
-oldest one it did not finish is the place to look. An NVIDIA card has the driver's own checkpoints for it, others are marked by
+oldest one it did not finish is where to start looking (the barriers after a pass count as part of it). An NVIDIA card has the driver's own checkpoints for it, others are marked by
 `[gfx] progress_markers`.
 
 If you find it, or if you are on a GPU nobody has tested, try these in order:

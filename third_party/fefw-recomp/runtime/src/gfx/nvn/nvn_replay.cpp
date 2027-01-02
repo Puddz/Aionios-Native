@@ -5386,6 +5386,7 @@ void earlyz_mask_rebuild() {
     const VkExtent3D e = tex_image_extent(list, 0);
     if (first_time_key("earlyz_mask extent"))
         NXLOG_I(kTag, "earlyz_mask: rebuild dispatch extent %ux%u", e.width, e.height);
+    mark_begin("early depth mask");
     vkCmdBindPipeline(F->cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_ezm.pipe);
     vkCmdBindDescriptorSets(F->cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_ezm.layout, 0, 1, &ds, 0, nullptr);
     const uint32_t ext[2] = {e.width, e.height};
@@ -5405,6 +5406,7 @@ void earlyz_mask_rebuild() {
         di.pMemoryBarriers = &mb;
         vkCmdPipelineBarrier2(F->cb, &di);
     }
+    mark_end();
     ++g_earlyz_mask_draws;
     static uint64_t logged = 0;
     if (g_earlyz_mask_draws - logged >= 2000) {

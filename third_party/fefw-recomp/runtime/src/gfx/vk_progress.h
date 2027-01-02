@@ -33,7 +33,7 @@ public:
     // A piece of work starts here / is over here. label is copied (up to 71 letters). Outside or inside a render pass.
     void begin(VkCommandBuffer cb, Lane lane, const char* label, uint64_t submission = 0);
     // may_go_on: a piece with the same label may follow in this command buffer and then counts as the same one. The card's note "finished" waits
-    // for the next begin (the game's picture is some 450 passes, every other one on the targets of the one before, and a note is not free).
+    // for the next begin, so what is recorded in between (barriers, layout changes) counts as part of the piece (the game's picture is some 450 passes, every other one on the targets of the one before, and a note is not free).
     void end(VkCommandBuffer cb, Lane lane, bool may_go_on = false);
     // A draw of the render lane's open piece of work. The texts (shader hashes, null: none) must stay valid for good.
     void note_draw(const char* vs, const char* fs);
@@ -62,6 +62,7 @@ private:
         std::unique_ptr<Entry[]> ring;
         uint64_t cap = 0;
         std::atomic<uint64_t> written{0};
+        VkCommandBuffer cb = VK_NULL_HANDLE;      // of the newest piece
         bool open = false, over = false;         // the recording thread's own; over: ended, the card's note still to be recorded
         uint64_t lost_started = 0, lost_finished = 0;
     };

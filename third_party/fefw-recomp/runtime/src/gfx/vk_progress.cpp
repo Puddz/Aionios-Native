@@ -110,7 +110,7 @@ void ProgressMarkers::begin(VkCommandBuffer cb, Lane lane, const char* label, ui
     LaneState& l = lanes_[lane];
     if (l.open && l.over) {
         Entry& o = l.ring[l.written.load(std::memory_order_relaxed) % l.cap];
-        if (label && o.submission == submission && !std::strcmp(o.label, label)) {
+        if (label && l.cb == cb && o.submission == submission && !std::strcmp(o.label, label)) {
             l.over = false;
             ++o.times;
             return;
@@ -131,6 +131,7 @@ void ProgressMarkers::begin(VkCommandBuffer cb, Lane lane, const char* label, ui
     e.n.store(n, std::memory_order_release);
     l.written.store(n, std::memory_order_release);
     l.open = true;
+    l.cb = cb;
     vkCmdWriteBufferMarkerAMD(cb, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, buffer_, kStride * lane, static_cast<uint32_t>(n));
 }
 
@@ -258,7 +259,7 @@ std::string ProgressMarkers::summary() const {
 }
 
 std::string ProgressMarkers::report() const {
-    std::string out = "\n--- how far the card got ([gfx] progress_markers; started: its commands were read, finished: it and all before it is done) ---\n";
+    std::string out = "\n--- how far the card got ([gfx] progress_markers; started: its commands were read, finished: it and all before it is done; the barriers after a pass count as part of it) ---\n";
     bool any = false;
     char b[160];
     for (uint32_t i = 0; i < kLanes; ++i) {
