@@ -151,6 +151,11 @@ cmake xc3\build\release\dll -DXC3_PGO=auto
 The instrumented DLL writes its counters every ten seconds, because a scripted run is ended, not closed.
 `-DXC3_PGO=off` and `-DXC3_LTO=OFF` build without either.
 
+On Linux the same switches build `libxc3_rt.so`. Its profile is a file of its own, `xc3/release/pgo/xc3_rt.linux.profdata`,
+made with LLVM 23 from a run in Colony 9 at 1920x1080 and one at 2560x1440. The release build uses Clang 18, which cannot
+read it, and passes `-DXC3_LTO=OFF -DXC3_PGO=off`. With a newer Clang and LLD, leave both out and add
+`"-DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld -Wl,--no-dependent-libraries"`.
+
 `tools/tests/render_bench.py` measures the result: it starts an install headless at 2560x1440 with DLSS Balanced and
 a 144 fps cap, loads the newest save and reports the `replay` time of the `hitch: per frame` log line, the render
 thread's CPU time per frame. In Everblight Plain (the save of a bug report, `xc3_setup.py load-report`) on a

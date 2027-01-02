@@ -275,7 +275,8 @@ def main(argv=None):
     for f in ("ard_index.py", "extract_embedded.py", "xbc1_codec.py", "build_cache.py", "pack.py"):
         shutil.copy2(REPO / "tools" / "shader" / "cache" / f, eng / "shader" / f)
     (eng / "src").mkdir()
-    for f in ("xc3_stub.cpp", "xc3_boot.res", "xc3_modules.h", "xc3_query.h", "xc3_vector.h", "xc3_occlusion.h", "xc3_grass_cells.h"):
+    for f in ("xc3_stub.cpp", "xc3_boot.res", "xc3_modules.h", "xc3_query.h", "xc3_vector.h", "xc3_occlusion.h",
+              "xc3_grass_cells.h", "xc3_buffer_write.h"):
         shutil.copy2(REPO / "xc3" / "src" / f, eng / "src" / f)
     (eng / "sites").mkdir()
     for p in sorted((REPO / "xc3" / "sites").glob("sites-*.txt")):

@@ -785,7 +785,7 @@ NXTEST(vamm_dmabuf_write_protection_tracks_writes) {
     namespace ww = nxrt::mem::ww;
     setup();
     const uint64_t addr = mem::kAliasBase + 0x80000;
-    const uint64_t size = 2 * kPg;
+    const uint64_t size = 4 * kPg;
     CHECK_EQ(svc(0x2C, addr, size).rc, 0u);
     FILE* tf = std::tmpfile();
     REQUIRE(tf != nullptr);
@@ -798,8 +798,8 @@ NXTEST(vamm_dmabuf_write_protection_tracks_writes) {
     ww::Region* r = ww::region_create(addr, size);
     REQUIRE(r != nullptr);
     CHECK(ww::region_is_vamm(r));
-    CHECK(ww::arm(r, 0, 2));
-    CHECK(ww::all_valid(r, 0, 2));
+    CHECK(ww::arm(r, 0, 4));
+    CHECK(ww::all_valid(r, 0, 4));
 
     *word_at(addr) = 0x1234u;   // first write faults and releases the page
     std::vector<uint64_t> out;
@@ -816,6 +816,128 @@ NXTEST(vamm_dmabuf_write_protection_tracks_writes) {
     ww::capture_poll(r, out);
     CHECK_EQ(out.size(), 1u);
     if (!out.empty()) CHECK_EQ(out[0], 0u);
+
+    // A small buffer update can straddle a page boundary. Only the two pages
+    // that receive stores should be released. The old frame stays valid.
+    const uint64_t before_hint = ww::faults();
+    ww::hint_vamm_store(addr + kPg - 4, 8);
+    CHECK(!ww::all_armed(r, 0, 1));
+    CHECK(!ww::all_armed(r, 1, 1));
+    CHECK(ww::all_armed(r, 2, 2));
+    CHECK(ww::all_valid(r, 0, 4));
+    *word_at(addr + kPg - 4) = 0x42;
+    *word_at(addr + kPg) = 0;
+    CHECK_EQ(ww::faults(), before_hint);
+    out.clear();
+    ww::capture_poll(r, out);
+    CHECK((out == std::vector<uint64_t>{0, 1}));
+    CHECK(ww::all_armed(r, 0, 4));
+
+    // A submit between the hint and the store must still see the later write.
+    ww::hint_vamm_store(addr, 4);
+    out.clear();
+    ww::capture_poll(r, out);
+    CHECK((out == std::vector<uint64_t>{0}));
+    *word_at(addr) = 0x1234u;
+    CHECK_EQ(ww::faults(), before_hint + 1);
+    out.clear();
+    ww::capture_poll(r, out);
+    CHECK((out == std::vector<uint64_t>{0}));
+
+    ww::hint_vamm_store(addr, 0);
+    ww::hint_vamm_store(addr, UINT64_MAX);
+    ww::hint_vamm_store(addr, 65537);
+    CHECK(ww::all_armed(r, 0, 4));
+
+    // Unmapping marks the old contents dirty. Neither a hole at the start nor one in the middle
+    // may be re-armed or returned to the GPU copy, even while the dma-buf retains the reservation.
+    *word_at(addr + kPg) = 1;
+    *word_at(addr + 3 * kPg) = 3;
+    CHECK_EQ(svc(0x2D, addr, kPg).rc, 0u);
+    CHECK_EQ(svc(0x2D, addr + 2 * kPg, kPg).rc, 0u);
+    out.clear();
+    ww::capture_poll(r, out);
+    CHECK((out == std::vector<uint64_t>{1, 3}));
+    CHECK(!ww::page_valid(r, 0));
+    CHECK(!ww::page_valid(r, 2));
+    CHECK(ww::all_armed(r, 1, 1));
+    CHECK(ww::all_armed(r, 3, 1));
+    ww::hint_vamm_store(addr, 4);
+    ww::hint_vamm_store(addr + 2 * kPg, 4);
+    CHECK_EQ(touch(addr, false), 0);
+    CHECK_EQ(touch(addr + 2 * kPg, false), 0);
+    CHECK_EQ(svc(0x2C, addr, kPg).rc, 0u);
+    CHECK_EQ(svc(0x2C, addr + 2 * kPg, kPg).rc, 0u);
+
+    ww::region_destroy(r);
+    ww::set_capture_owns_vamm(false);
+    CHECK(mem::host_dmabuf_unbind(addr, size));
+    CHECK_EQ(svc(0x2D, addr, size).rc, 0u);
+    std::fclose(tf);
+    teardown();
+}
+
+// [memory] busy_pages: a page written again before every poll stays writable after a dozen of them. Every poll still reports it, it is watched
+// again some time after the last write, and it is left alone when its copy was given up meanwhile (the next arm starts anew).
+NXTEST(vamm_dmabuf_page_written_all_the_time_stays_writable) {
+    namespace ww = nxrt::mem::ww;
+    using Pages = std::vector<uint64_t>;
+    setup();
+    const uint64_t addr = mem::kAliasBase + 0x80000, size = 4 * kPg;
+    CHECK_EQ(svc(0x2C, addr, size).rc, 0u);
+    FILE* tf = std::tmpfile();
+    REQUIRE(tf != nullptr);
+    const int fd = fileno(tf);
+    CHECK_EQ(ftruncate(fd, static_cast<off_t>(size)), 0);
+    CHECK(mem::host_dmabuf_bind(addr, size, fd));
+    ww::set_capture_owns_vamm(true);
+    ww::Region* r = ww::region_create(addr, size);
+    REQUIRE(r != nullptr);
+    CHECK(ww::arm(r, 0, 4));
+    const auto poll = [r] {
+        Pages out;
+        ww::capture_poll(r, out);
+        return out;
+    };
+
+    uint64_t n = 0;
+    do {
+        *word_at(addr + kPg) = ++n;
+        CHECK((poll() == Pages{1}));
+    } while (n < 40 && ww::all_armed(r, 1, 1));
+    CHECK(n > 4);
+    CHECK(n < 40);
+    CHECK(ww::page_valid(r, 1));
+    const uint64_t faults = ww::faults();
+    *word_at(addr + kPg) = 1000;            // no fault, but reported
+    CHECK_EQ(ww::faults(), faults);
+    CHECK((poll() == Pages{1}));
+    *word_at(addr) = 5;                     // the page beside it is watched as before
+    CHECK_EQ(ww::faults(), faults + 1);
+    CHECK((poll() == Pages{0, 1}));
+    CHECK(ww::all_armed(r, 0, 1));
+
+    int quiet = 0;                          // no writes any more
+    for (; quiet < 400 && !ww::all_armed(r, 1, 1); ++quiet) CHECK((poll() == Pages{1}));
+    CHECK(quiet > 100);
+    CHECK(quiet < 300);
+    CHECK(poll().empty());
+    *word_at(addr + kPg) = 1001;
+    CHECK_EQ(ww::faults(), faults + 2);
+    CHECK((poll() == Pages{1}));
+
+    for (uint64_t i = 0; i < 40 && ww::all_armed(r, 1, 1); ++i) {
+        *word_at(addr + kPg) = i;
+        CHECK((poll() == Pages{1}));
+    }
+    CHECK(!ww::all_armed(r, 1, 1));
+    ww::invalidate(r, 1, 1);                // as after a GPU write to the pool itself
+    CHECK(poll().empty());
+    CHECK(!ww::page_valid(r, 1));
+    CHECK(ww::arm(r, 1, 1));
+    CHECK(poll().empty());
+    *word_at(addr + kPg) = 7;
+    CHECK((poll() == Pages{1}));
 
     ww::region_destroy(r);
     ww::set_capture_owns_vamm(false);

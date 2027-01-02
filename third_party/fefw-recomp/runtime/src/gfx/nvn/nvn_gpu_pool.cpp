@@ -1173,19 +1173,42 @@ uint64_t device_vram_bytes_now() {
     return vram;
 }
 
+#ifdef __linux__
+// With capture, the CPU can build the next frame while the GPU is still reading this one. The faster path
+// depends on tracking the CPU's writes to the alias window separately from the GPU's dma-buf mapping.
+uint64_t shared_capture_free(VkPhysicalDevice pd) {
+    if (!device().features().memory_budget || !dmabuf_import_available(device()) ||
+        config_get_str("nvn", "mirror_capture", "0") != "auto" || mirror_mode() == MirrorMode::Off ||
+        !config_get_bool("nvn", "pool_view", true) || !config_get_bool("nvn", "pool_mirror_vamm", true) ||
+        !config_get_bool("nvn", "pool_mirror_shader_code", true) || !config_get_bool("memory", "vamm_write_watch", true))
+        return 0;
+    VkPhysicalDeviceMemoryBudgetPropertiesEXT budget{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT};
+    VkPhysicalDeviceMemoryProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_PROPERTIES_2, &budget};
+    vkGetPhysicalDeviceMemoryProperties2(pd, &props);
+    uint64_t available = 0;
+    for (uint32_t i = 0; i < props.memoryProperties.memoryHeapCount; ++i) {
+        if (!(props.memoryProperties.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)) continue;
+        if (budget.heapBudget[i] > budget.heapUsage[i])
+            available = std::max<uint64_t>(available, budget.heapBudget[i] - budget.heapUsage[i]);
+    }
+    return available;
+}
+#endif
 
 // The cap of the copies ([nvn] pool_mirror_mb, or from the card's video memory when it is not set; nvn_mirror_cap.h), logged once.
 uint64_t mirror_budget() {
-    uint64_t vram = 0;
+    const int64_t set_mb = config_has("nvn", "pool_mirror_mb") ? std::max<int64_t>(0, config_get_int("nvn", "pool_mirror_mb", 0)) : -1;
+    uint64_t vram = 0, shared_free = 0;
     bool shared = false;
     if (VkPhysicalDevice pd = device().physical()) {
-        VkPhysicalDeviceProperties pp{};
-        vkGetPhysicalDeviceProperties(pd, &pp);
-        shared = pp.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU || pp.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
+        const auto type = device().properties().deviceType;
+        shared = type == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU || type == VK_PHYSICAL_DEVICE_TYPE_CPU;
         vram = device_vram_bytes_now();
+#ifdef __linux__
+        if (set_mb < 0 && device().integrated_radv()) shared_free = shared_capture_free(pd);
+#endif
     }
-    const int64_t set_mb = config_has("nvn", "pool_mirror_mb") ? std::max<int64_t>(0, config_get_int("nvn", "pool_mirror_mb", 0)) : -1;
-    const MirrorCap c = mirror_cap(vram, set_mb, shared);
+    const MirrorCap c = mirror_cap(vram, set_mb, shared, shared_free);
     NXLOG_I(kTag, "pool copies: cap %llu MiB (%s; largest device-local heap %llu MiB)%s", static_cast<unsigned long long>(c.bytes >> 20), c.why,
             static_cast<unsigned long long>(vram >> 20), c.bytes ? "" : ": no device-local copies");
     return c.bytes;

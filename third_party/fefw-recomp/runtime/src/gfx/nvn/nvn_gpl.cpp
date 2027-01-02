@@ -1135,6 +1135,7 @@ std::string prepare_options() {
     if (split_depth_on()) s += " split_depth=true";
     if (quad_slopes_on()) s += " quad_slopes=true";   // named only where it is on: an NVIDIA card need not prepare again for it
     if (exact_halves_on()) s += " exact_halves=true"; // the same
+    if (push_uniforms_on()) s += " push_uniforms=true"; // the same (the pipelines' layout)
     return s;
 }
 

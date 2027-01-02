@@ -67,6 +67,7 @@ struct TexGpu {
     VkImageUsageFlags usage = 0;
     VkImageAspectFlags aspect = VK_IMAGE_ASPECT_COLOR_BIT;
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;   // tracked layout (the same for every level and layer)
+    VkImage late = VK_NULL_HANDLE;                      // tex_content_later: the image (GENERAL) that holds the content; layout is then kLate
     bool failed = false;                                // no image: the texture is not usable on the GPU (logged once)
     bool transcoded = false;                            // ASTC stored as BC7
     bool mutable_fmt = false;                           // sRGB and UNORM views of the image are allowed
@@ -900,7 +901,25 @@ float attachment_scale(const Texture& t) {
 }
 
 // ---- barriers and copies ----------------------------------------------------------------------------------------------------
+// The layout noted for a texture whose content is still to come (tex_content_later). No image is ever in it, so whoever wants to use the
+// texture finds it in the wrong layout and comes to move_layout, which brings the content first.
+constexpr VkImageLayout kLate = VK_IMAGE_LAYOUT_PREINITIALIZED;
+
+void bring_late_content(Frame& f, TexGpu& g) {
+    const VkImage from = std::exchange(g.late, VkImage(VK_NULL_HANDLE));
+    image_barrier(f.cb, g.img.image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, g.aspect, 0, 1, 0, 1);
+    memory_barrier(f.cb);
+    VkImageBlit b = {};
+    b.srcSubresource = b.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    b.srcOffsets[1] = b.dstOffsets[1] = {static_cast<int32_t>(g.base.width), static_cast<int32_t>(g.base.height), 1};
+    vkCmdBlitImage(f.cb, from, VK_IMAGE_LAYOUT_GENERAL, g.img.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b, VK_FILTER_NEAREST);
+    memory_barrier(f.cb);
+    g.layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+}
+
 void move_layout(Frame& f, TexGpu& g, VkImageLayout to) {
+    if (to == kLate) return;                            // a reader that puts back the layout it found: the content is there now
+    if (g.late) bring_late_content(f, g);
     if (g.layout == to) return;
     // A 3D image created with 2D_ARRAY_COMPATIBLE: without maintenance9 the layer range of a barrier means all depth slices.
     const uint32_t layer_count = g.type == VK_IMAGE_TYPE_3D ? VK_REMAINING_ARRAY_LAYERS : g.layers;
@@ -2178,6 +2197,28 @@ void tex_transition(Texture* t, Frame& f, VkImageLayout layout) {
         NXLOG_I(kTag, "t%u: transition from UNDEFINED after it was written (content discarded)", t->id);
     if (g && g->layout != layout) pool_note_layout(t, layout);
     if (g) move_layout(f, *g, layout);
+}
+
+void tex_content_later(Texture* t, VkImage from) {
+    TexGpu* g = tex_or_null(t);
+    if (!g) return;
+    g->late = from;
+    g->layout = kLate;
+    pool_note_layout(t, kLate);
+}
+
+bool tex_bring_content(Texture* t, Frame& f) {
+    TexGpu* g = tex_or_null(t);
+    if (!g || !g->late) return false;
+    move_layout(f, *g, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    return true;
+}
+
+void tex_content_lost(Texture* t) {
+    TexGpu* g = tex_or_null(t);
+    if (!g || !g->late) return;
+    g->late = VK_NULL_HANDLE;
+    g->layout = VK_IMAGE_LAYOUT_UNDEFINED;
 }
 
 VkImageLayout tex_layout(Texture* t) {

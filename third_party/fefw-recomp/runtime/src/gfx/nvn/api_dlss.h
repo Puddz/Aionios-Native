@@ -104,7 +104,12 @@ constexpr size_t kDlssStorageSize = 0x10000;
 std::vector<std::string> dlss_proc_names();
 
 // Render thread (api_dlss_replay.cpp): runs one recorded evaluation; dlss_replay_shutdown frees every network's GPU state (device idle).
-void dlss_replay(gpu::Frame& f, Obj* eval);
+// copy_to: the texture the game copies the output to right afterwards, of the same size and format. The built-in upscaler then writes its
+// picture there and returns true; the output gets it when something else uses it (gpu::tex_content_later).
+bool dlss_replay(gpu::Frame& f, Obj* eval, Texture* copy_to = nullptr);
+// The evaluation may wait for the game's next command (see copy_to): the built-in upscaler runs and its output has its final image.
+bool dlss_may_wait(Obj* eval);
+Texture* dlss_output(Obj* eval);
 void dlss_replay_shutdown();
 // The upscaler the last evaluation ran ("taau (built-in temporal)", "FSR 3", ...), nullptr before the first. Any thread (the F1 menu).
 const char* dlss_upscaler_in_use();

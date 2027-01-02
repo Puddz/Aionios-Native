@@ -61,6 +61,9 @@ void capture_poll(Region* r, std::vector<uint64_t>& out);
 // Immediately before a known contiguous overwrite. Only full, armed dma-buf pages are prepared.
 // The original writer still runs and faults normally on anything we leave protected.
 void prepare_vamm_write(uint64_t addr, uint64_t size);
+// Immediately before a small, contiguous store, including partial pages. The caller must
+// actually write the range. A hint on a page is recorded just like a write fault there.
+void hint_vamm_store(uint64_t addr, uint64_t size);
 #endif
 // The caller keeps all regions alive and gives each a separate result vector. Returns false without polling
 // when there is too little independent work or ranges overlap. On success replaces every result before returning.

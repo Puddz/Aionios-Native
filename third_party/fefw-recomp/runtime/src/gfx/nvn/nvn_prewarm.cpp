@@ -277,6 +277,13 @@ void load_file() {
             ++changed;
             std::memcpy(r.rest, state, kRestBytes);
         }
+        // [nvn] light_list_pass: a light's stencil draw takes the integer formats of the pass it now shares
+        if (light_list_pass_on() && key.logic_op_enable && key.color_count == 2 && !key.write_mask[0] && !key.write_mask[1] &&
+            key.color_format[0] == VK_FORMAT_R32G32_SFLOAT && key.color_format[1] == VK_FORMAT_R32_SFLOAT) {
+            key.color_format[0] = VK_FORMAT_R32G32_UINT;
+            key.color_format[1] = VK_FORMAT_R32_UINT;
+            std::memcpy(r.rest, state, kRestBytes);
+        }
         if (!g_digests.insert(digest_of(r)).second) continue;
         for (uint64_t h : r.h)
             if (h) g_by_any.emplace(h, g_recs.size());

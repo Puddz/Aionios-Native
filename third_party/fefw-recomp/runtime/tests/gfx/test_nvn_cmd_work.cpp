@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "nvn_cmd.h"
+#include "nvn_counter_scan.h"
 #include "nvn_impl.h"
 #include "test_framework.h"
 NXTEST_GROUP(gfx_nvn_cmd_work)
@@ -620,6 +621,76 @@ NXTEST(uniform_update_copies_its_data_and_clamps_size) {
         CHECK(all);
     }
     CHECK(w.at_end());
+}
+
+NXTEST(samples_predicate_only_looks_ahead_to_the_matching_report) {
+    const P_Counter samples{NVN_COUNTER_TYPE_SAMPLES_PASSED, 0, 0xA000};
+    CmdList l;
+    P_DrawArrays a{};
+    a.count = 3;
+    l.emit(Op::DrawArrays, a);
+    l.emit(Op::Barrier, P_Barrier{});
+    l.emit(Op::ReportCounter, samples);
+    RecordReader r(l);
+    REQUIRE(r.next());
+    CHECK(reports_draw_samples(r, 1280, 720));
+    CHECK(!reports_draw_samples(r, 0, 720));
+    CHECK(r.op() == Op::DrawArrays);
+    REQUIRE(r.next());
+    CHECK(r.op() == Op::Barrier);
+    CHECK(!reports_draw_samples(r, 1280, 720));
+
+    auto indexed = [&](uint32_t count, uint32_t instances, Op following, P_Counter report) {
+        CmdList list;
+        P_DrawElements e{};
+        e.count = count;
+        e.instance_count = instances;
+        list.emit(Op::DrawElements, e);
+        if (following == Op::DrawArrays) list.emit(Op::DrawArrays, a);
+        if (following == Op::ResetCounter) list.emit(Op::ResetCounter, samples);
+        if (following != Op::Nop) list.emit(Op::ReportCounter, report);
+        RecordReader draw(list);
+        return draw.next() && reports_draw_samples(draw, 1280, 720);
+    };
+    CHECK(indexed(36, 1, Op::ReportCounter, samples));
+    CHECK(!indexed(36, 1, Op::Nop, samples));
+    CHECK(!indexed(36, 1, Op::DrawArrays, samples));
+    CHECK(!indexed(36, 1, Op::ResetCounter, samples));
+    CHECK(!indexed(36, 1, Op::ReportCounter, P_Counter{NVN_COUNTER_TYPE_PRIMITIVES_GENERATED, 0, 0xB000}));
+    CHECK(!indexed(36, 256, Op::ReportCounter, samples));
+    CHECK(!indexed(UINT32_MAX, UINT32_MAX, Op::ReportCounter, samples));
+}
+
+NXTEST(counter_scan_counts_the_draws_up_to_the_report) {
+    const P_Counter samples{NVN_COUNTER_TYPE_SAMPLES_PASSED, 0, 0xA000}, primitives{NVN_COUNTER_TYPE_PRIMITIVES_GENERATED, 0, 0xB000};
+    auto scan = [&](std::initializer_list<Op> ops) {
+        CmdList list;
+        list.emit(Op::ResetCounter, samples);
+        for (Op op : ops) {
+            if (op == Op::DrawArrays) list.emit(op, P_DrawArrays{});
+            else if (op == Op::DrawElements) list.emit(op, P_DrawElements{});
+            else if (op == Op::DrawIndirect) list.emit(op, P_DrawIndirect{});
+            else if (op == Op::ReportCounter) list.emit(op, samples);
+            else if (op == Op::ResetCounter) list.emit(op, primitives);      // another counter: no end
+            else list.emit(Op::Barrier, P_Barrier{});
+        }
+        RecordReader reset(list);
+        gpu::CounterScan s{samples.type, false, false};
+        if (reset.next()) s.remaining(reset, 0, nullptr, {}, 0);
+        return s;
+    };
+    const auto one = scan({Op::ResetCounter, Op::DrawElements, Op::Barrier, Op::ReportCounter, Op::DrawArrays});
+    CHECK_EQ(one.draws, 1u);
+    CHECK(one.closed);
+    CHECK(!one.indirect);
+    CHECK_EQ(scan({Op::DrawArrays, Op::DrawElements, Op::ReportCounter}).draws, 2u);
+    CHECK_EQ(scan({Op::ReportCounter, Op::DrawArrays}).draws, 0u);
+    const auto open = scan({Op::DrawArrays});
+    CHECK_EQ(open.draws, 1u);
+    CHECK(!open.closed);
+    const auto indirect = scan({Op::DrawIndirect, Op::ReportCounter});
+    CHECK_EQ(indirect.draws, 1u);
+    CHECK(indirect.indirect);
 }
 
 NXTEST(counters_barrier_sync_and_events) {
