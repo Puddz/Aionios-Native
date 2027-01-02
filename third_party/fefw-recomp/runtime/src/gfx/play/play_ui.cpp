@@ -1160,25 +1160,31 @@ void tab_display(const LiveStatus& live, Page& p, float bottom_h) {
         static constexpr const char* kGrass[] = {"1", "1.5", "2", "3", "4"};
         static constexpr const char* kGrassZh[] = {"默认", "1.5 倍", "2 倍", "3 倍", "4 倍"};
         static constexpr const char* kGrassEn[] = {"Default", "1.5x", "2x", "3x", "4x"};
+        static constexpr const char* kGrassFar[] = {"1", "1.5", "2", "3", "4", "6", "8"};
+        static constexpr const char* kGrassFarZh[] = {"默认", "1.5 倍", "2 倍", "3 倍", "4 倍", "6 倍", "8 倍"};
+        static constexpr const char* kGrassFarEn[] = {"Default", "1.5x", "2x", "3x", "4x", "6x", "8x"};
         card_ini_choice(p, "grass", "草丛显示距离", "Grass draw distance",
-                        "让原野上较稀疏的草丛和小型植物在更远处就出现（游戏原本为 20 至 25 米）；浓密的草地由下面的选项控制。数值越高越占用 CPU。修改后实时生效。",
-                        "Plants the sparser tufts and small plants of the field further from the camera (the game's own reach is 20 to 25 m); the thick carpet of grass has its own setting below. Higher values cost some CPU time. Applies live.",
-                        "xc3", "grass_distance", "1", kGrass, kGrassZh, kGrassEn, 5, false);
+                        "让原野上较稀疏的草丛和小型植物在更远处就出现（游戏原本为 20 至 25 米）；浓密的草地由下面的选项控制。数值越高越占用 CPU；6 倍和 8 倍较慢，适合性能很强的电脑。修改后实时生效。",
+                        "Plants the sparser tufts and small plants of the field further from the camera (the game's own reach is 20 to 25 m); the thick carpet of grass has its own setting below. Higher values cost some CPU time; 6x and 8x are slow and meant for a fast PC. Applies live.",
+                        "xc3", "grass_distance", "1", kGrassFar, kGrassFarZh, kGrassFarEn, 7, false);
         static constexpr const char* kDense[] = {"1", "1.25", "1.5", "2"};
         static constexpr const char* kDenseZh[] = {"默认", "1.25 倍", "1.5 倍", "2 倍"};
         static constexpr const char* kDenseEn[] = {"Default", "1.25x", "1.5x", "2x"};
+        static constexpr const char* kFar[] = {"1", "1.25", "1.5", "2", "3", "4"};
+        static constexpr const char* kFarZh[] = {"默认", "1.25 倍", "1.5 倍", "2 倍", "3 倍", "4 倍"};
+        static constexpr const char* kFarEn[] = {"Default", "1.25x", "1.5x", "2x", "3x", "4x"};
         card_ini_choice(p, "grass_dense", "浓密草地显示距离", "Dense grass distance",
-                        "浓密的草地离镜头多远仍会出现（游戏原本为 50 米）。游戏每帧都会重算每一株草；自 v0.1.60 起这部分以原生代码运行：测试中 2 倍仍为 144 帧（之前约 90 帧）。修改后实时生效，远处的草会在几秒内补齐。",
-                        "How far from the camera the thick carpet of grass is planted (50 m in the game). The game redoes every plant each frame; since v0.1.60 that runs as native code: in testing 2x held 144 fps (about 90 before). Applies live; the far grass fills in over a few seconds.",
-                        "xc3", "grass_dense_distance", "1", kDense, kDenseZh, kDenseEn, 4, false);
+                        "浓密的草地离镜头多远仍会出现（游戏原本为 50 米）。游戏每帧都会重算每一株草。3 倍和 4 倍较慢，需要性能很强的处理器和显卡：在草地很多的地方，测试中 4 倍最多降低约 20% 的帧率。修改后实时生效，远处的草会在几秒内补齐。",
+                        "How far from the camera the thick carpet of grass is planted (50 m in the game). The game redoes every plant each frame. 3x and 4x are slow and need a strong processor and graphics card: in testing 4x cost up to about 20 percent of the frame rate where there is a lot of grass. Applies live; the far grass fills in over a few seconds.",
+                        "xc3", "grass_dense_distance", "1", kFar, kFarZh, kFarEn, 6, false);
         card_ini_choice(p, "field_model_distance", "原野模型显示距离", "Field model draw distance",
-                        "让原野上的部分模型（如伊扎纳平原的机甲）在更远处出现。数值越高越耗性能。不会改变所有敌人或地形的显示距离。修改后实时生效。",
-                        "Shows field models such as the machines on Yzana Plains from farther away. Higher values can cost performance. Does not affect all enemies or terrain. Applies live.",
-                        "xc3", "field_model_distance", "1", kDense, kDenseZh, kDenseEn, 4, false);
+                        "让原野上的部分模型（如伊扎纳平原的机甲）在更远处出现。数值越高越耗性能，3 倍和 4 倍适合性能很强的电脑。不会改变所有敌人或地形的显示距离。修改后实时生效。",
+                        "Shows field models such as the machines on Yzana Plains from farther away. Higher values can cost performance; 3x and 4x are meant for a fast PC. Does not affect all enemies or terrain. Applies live.",
+                        "xc3", "field_model_distance", "1", kFar, kFarZh, kFarEn, 6, false);
         card_ini_choice(p, "scenery_distance", "场景显示距离", "Scenery draw distance",
-                        "让岩石、树木、悬崖和建筑在更远处出现，并更早换成精细模型，高速移动时眼前突然出现的景物会更少。测试中 2 倍最多降低约 9% 的帧率。数值较高时，远处洞穴内部可能比周围的雾气显得更暗。修改后实时生效。",
-                        "Shows rocks, trees, cliffs and buildings from further away and changes them to their detailed models sooner, so less of the scenery appears in front of you when travelling fast. In testing 2x cost up to about 9 percent of the frame rate. With higher values the inside of a distant cave can show darker than the haze around it. Applies live.",
-                        "xc3", "scenery_distance", "1", kDense, kDenseZh, kDenseEn, 4, false);
+                        "让岩石、树木、悬崖和建筑在更远处出现，并更早换成精细模型，高速移动时眼前突然出现的景物会更少。测试中 2 倍最多降低约 11% 的帧率。3 倍和 4 倍较慢，需要性能很强的显卡和更多显存：测试中 4 倍最多降低约 15%，并多占用约 300 MB。数值较高时，远处洞穴内部可能比周围的雾气显得更暗。修改后实时生效。",
+                        "Shows rocks, trees, cliffs and buildings from further away and changes them to their detailed models sooner, so less of the scenery appears in front of you when travelling fast. In testing 2x cost up to about 11 percent of the frame rate. 3x and 4x are slow and need a strong graphics card with memory to spare: in testing 4x cost up to about 15 percent and 300 MB. With higher values the inside of a distant cave can show darker than the haze around it. Applies live.",
+                        "xc3", "scenery_distance", "1", kFar, kFarZh, kFarEn, 6, false);
         card_ini_choice(p, "shadow_distance", "阴影距离", "Shadow distance",
                         "让阳光投下的阴影在更远处仍保持清晰；游戏原本约 150 米外的阴影会变成模糊的一团。差别较细微，在阳光充足的开阔地面最明显。测试中 2 倍最多降低约 3% 的帧率。修改后实时生效。",
                         "Keeps the sun's shadows sharp further from the camera; in the game they turn into soft smudges past about 150 m. The difference is subtle and shows best on sunny open ground. In testing 2x cost up to about 3 percent of the frame rate. Applies live.",

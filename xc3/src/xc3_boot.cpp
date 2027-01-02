@@ -2023,17 +2023,18 @@ int main(int argc, char **argv) {
     }
 
     // Grass draw distance (xc3/sites/sites-main.txt): [xc3] grass_distance = a multiplier on how far from the camera
-    // the map's grass is planted, 1..4 (default 1: the game's own, handed on untouched). The game plants grass in square
+    // the map's grass is planted, 1..8 (default 1: the game's own, handed on untouched). The game plants grass in square
     // cells around the camera, one layer of the map per frame; 0x710101ed40 hands each layer's range in metres (s0)
     // to one of three routines, hooked at their entry. Measured on Yzana Plains with 4: the 20 m layer reached 85 m
     // (318 -> 2280 plants) and the three 25 m layers 105 m (40 -> 216 plants each), from a cell pool of 2.9 MB that
     // was under half used. Layers of kind 3 in mode 0 (the densest ground cover) are not changed: the game replaces
     // their range with a fixed 50 m after the hook; [xc3] grass_dense_distance, below, scales that one.
-    // The cell bitmap holds 65536 cells a layer, (2 * range / cell + 1) squared: 4 x 25 m over 20 m cells is 121. It is the
-    // first 8 KiB of the cell pool's allocation and the game never checks it, so a larger range clears and marks the first
-    // planted cells behind it, and the next walk over the layer's cells crashes (0x710101feec). The wide dense routine
+    // The cell bitmap has a bit for each cell of a layer, (2 * range / cell + 1) squared: 4 x 25 m over 20 m cells is 121. The
+    // game's is the first 8 KiB of the cell pool's allocation and it never checks it, so a larger range clears and marks the
+    // first planted cells behind it, and the next walk over the layer's cells crashes (0x710101feec). The wide dense routine
     // 0x7101023840 is the one that gets there: 10 m cells and one square for each of up to 5 detail levels, so 56 cells
-    // to each side is its most. The other two have one square and cells of 10 m or more: 127. The range stops there.
+    // to each side is its most in the game's own bitmap. The other two have one square and cells of 10 m or more: 127. The
+    // pool is made with a bitmap of 64 KiB (below), which holds 127 cells to each side for all three. The range stops there.
     //
     // The draw distances are read again four times a second, so a change in the F1 menu shows in the running game. The
     // hooks are always there; at 1 they hand the game's own value on untouched. The routines return at once while the
@@ -2050,6 +2051,7 @@ int main(int argc, char **argv) {
         }
         return cur.load(std::memory_order_relaxed);
     };
+    static std::atomic<bool> s_big_bitmap{false};           // the cell pool was made with the larger bitmap
     static std::atomic<float> s_dense{1.0f};
     static std::atomic<int64_t> s_dense_next{0};
     static const auto grass_replant = [](Ctx* c, float mul, float dense) {
@@ -2069,11 +2071,11 @@ int main(int argc, char **argv) {
         static std::atomic<int64_t> s_grass_next{0};
         for (const uint32_t off : {0x1022160u, 0x1022d00u, 0x1023840u})
             nxrt::hook_add_entry(g_main_base + off, [](Ctx* c, uint64_t addr, void*) -> int {
-                const float mul = live_mul("grass_distance", "grass distance", s_grass, s_grass_next, 4.0f);
-                grass_replant(c, mul, live_mul("grass_dense_distance", "dense grass distance", s_dense, s_dense_next, 2.0f));
+                const float mul = live_mul("grass_distance", "grass distance", s_grass, s_grass_next, 8.0f);
+                grass_replant(c, mul, live_mul("grass_dense_distance", "dense grass distance", s_dense, s_dense_next, 4.0f));
                 if (mul <= 1.0f) return 0;
                 const float own = c->v[0].f[0];
-                const float most = addr == g_main_base + 0x1023840u ? 565.0f : 1275.0f;   // what the cell bitmap holds
+                const float most = addr == g_main_base + 0x1023840u && !s_big_bitmap.load(std::memory_order_relaxed) ? 565.0f : 1275.0f;   // what the cell bitmap holds
                 if (own > 0.0f && own < 500.0f) c->v[0].f[0] = (std::max)(own, (std::min)(own * mul, most));
                 if (own > 0.0f && own < 500.0f && own * mul > most) {
                     static std::atomic<int> capped{0};
@@ -2087,58 +2089,75 @@ int main(int argc, char **argv) {
                 return 0;
             });
     }
-    // Dense grass distance: [xc3] grass_dense_distance, 1..2 (default 1). The thick carpet of grass is a layer of kind 3
+    // Dense grass distance: [xc3] grass_dense_distance, 1..4 (default 1). The thick carpet of grass is a layer of kind 3
     // in mode 0: 0x7101022d00 throws the range it was handed away and plants it within a fixed 50 m, in 5 m cells. At
     // 0x7101022dd8 the range is settled in s8 and the cell size in w12 for all three modes; this scales s8 when the
     // cells are 5 m. The cost grows with the square of the range, and most of it was not this routine but the instance
     // build that rewrites every planted plant's record each frame (0x7101029620): unlocked in Millick Meadows, 140 fps
-    // at 1 and about 90 at 2 with the game's code; since v0.1.60 that build is native (xc3_grass.cpp) and 2 holds 144.
-    // The setting still stops at 2 (the cell pool below, and the planting walk itself, grow with the square too).
+    // at 1 and about 90 at 2 with the game's code; since v0.1.60 that build is native (xc3_grass.cpp).
     //
-    // Every layer's cells come from one pool, made by 0x71010603a0 when grass is first planted and again when a save is loaded: a
-    // 2.75 MiB block at the start of a 3.0 MiB allocation, on a free list at +0x128. At the game's ranges it is three
-    // quarters full in Millick Meadows, so at 2 it ran dry and the cells ahead of the party were never planted while
-    // the ones behind kept theirs. When the pool is made, the allocation grows to four times the size, what the highest
-    // setting needs, whatever the setting is (8.25 MiB more), and the extra memory goes on the free list as a second
-    // block (blocks are linked by pointers, never by address, and the allocation is freed whole, so nothing else
-    // changes). Up to v0.1.127 it grew by the setting at that moment, so a higher value picked in the F1 menu did
-    // nothing until a save was loaded. The range is never scaled past what the pool holds.
+    // Three pieces of memory are as large as the game's own ranges need, and the game checks none of them while it draws:
+    //   the cell pool      2.75 MiB  every layer's planted cells. Empty: cells ahead of the party are never planted
+    //   the visible list   192 KiB   the cells in view, written anew each frame. Full: it writes over what lies behind it
+    //   the plant records  3 MiB     one a plant and a map object in view, each frame. Full: the same
+    // The first two, with the cell bitmap of the note above, are one allocation of 3.0 MiB made by 0x71010603a0 when grass is
+    // first planted and again when a save is loaded: bitmap, pool from +0x2000, list from +0x2c2000, two small tables. The pool
+    // has a free list at +0x128; three quarters of it are in use in Millick Meadows at the game's ranges. When it is made, the
+    // allocation grows to what the highest setting needs, whatever the setting is, so that the F1 menu's choice applies in the
+    // running game: the pool to 16 times the size (4 squared; the extra memory goes on the free list as a second block: blocks
+    // are linked by pointers, never by address, and the allocation is freed whole), and behind it a bitmap of 64 KiB and a list
+    // of a tenth of the pool, whose two pointers are put in place of the game's. A cell takes at least 96 bytes of
+    // the pool and at most 9 of the list, so the pool is empty before the list is full. Measured with the grass at 8 and the
+    // dense grass at 4: 20 MiB of the 44 on the Ribbi Flats plain, 188 KiB of list in Millick Meadows while turning.
+    // The records' buffer is made once with the renderer, from a size in the program's data (main + 0x1b05ba0, two frames'
+    // worth; read by 0x710106ada0 alone): 16 MiB instead of 6. Most measured: 2.2 MiB a frame. xc3_grass.cpp leaves a layer
+    // out when the rest of it would not hold the layer.
     static std::atomic<float> s_dense_room{1.0f};   // the multiplier the pool was made for
     {
-        static uint32_t s_extra = 0;
+        uint32_t& records = *reinterpret_cast<uint32_t*>(g_main_base + 0x1b05ba0);
+        if (records == 0x600000u) records = 0x1000000u;
+        else NXLOG_W("xc3", "the plant records' buffer is 0x%x bytes in this program, 0x600000 expected: left alone", records);
+    }
+    {
+        static constexpr uint32_t kPool = 0x2c0000u, kAll = 0x2f5a20u;                 // the game's pool and its whole allocation
+        static constexpr uint32_t kExtra = kPool * (4 * 4 - 1);                        // room for 4, the highest setting: the square of it
+        static constexpr uint32_t kBitmap = 0x10000u, kList = (kPool + kExtra) / 10 & ~0xfffu;
+        static bool s_grown = false;
         nxrt::hook_add_mid(g_main_base + 0x1060df8, [](Ctx* c, uint64_t, void*) -> int {   // w1 = the allocation's size
-            s_extra = 0;
-            if (static_cast<uint32_t>(c->x[1]) != 0x2f5a20u) {
+            s_grown = static_cast<uint32_t>(c->x[1]) == kAll;
+            if (s_grown) {
+                c->x[1] = kAll + kExtra + kBitmap + kList;
+            } else {
                 s_dense_room.store(1.0f);
-                return 0;
+                s_big_bitmap.store(false);
             }
-            s_extra = 0x2c0000u * 3;                        // room for 2, the highest setting: the square of it
-            c->x[1] = 0x2f5a20u + s_extra;
             return 0;
         });
         nxrt::hook_add_mid(g_main_base + 0x1060e8c, [](Ctx* c, uint64_t, void*) -> int {   // the pool's first block is set
-            if (!s_extra) return 0;
+            if (!s_grown) return 0;
             const uint64_t pool = c->x[19];
             uint64_t base, first;
             std::memcpy(&base, reinterpret_cast<const void*>(c->x[20] + 0xb8), 8);
             std::memcpy(&first, reinterpret_cast<const void*>(pool + 0x128), 8);
-            const uint64_t extra = base + 0x2f5a20u;
+            const uint64_t extra = base + kAll, bitmap = extra + kExtra, list = bitmap + kBitmap;
             std::memset(reinterpret_cast<void*>(extra), 0, 0x58);
-            std::memcpy(reinterpret_cast<void*>(extra + 0x1c), &s_extra, 4);
+            std::memcpy(reinterpret_cast<void*>(extra + 0x1c), &kExtra, 4);
             std::memcpy(reinterpret_cast<void*>(extra + 0x30), &first, 8);   // after the first block on the free list
             std::memcpy(reinterpret_cast<void*>(first + 0x28), &extra, 8);
             std::memcpy(reinterpret_cast<void*>(pool + 0x130), &extra, 8);   // the list's last block
-            const float room = std::sqrt(static_cast<float>(0x2c0000u + s_extra) / 0x2c0000u);
-            s_dense_room.store(room);
-            NXLOG_I("xc3", "dense grass distance: grass cell pool made %.2f MiB (the game's 2.75), room for x%.2f", (0x2c0000u + s_extra) / 1048576.0, room);
-            s_extra = 0;
+            std::memcpy(reinterpret_cast<void*>(c->x[20] + 0x90), &bitmap, 8);
+            std::memcpy(reinterpret_cast<void*>(c->x[20] + 0xa0), &list, 8);
+            s_big_bitmap.store(true);
+            s_dense_room.store(4.0f);
+            NXLOG_I("xc3", "grass: cell pool made %.2f MiB (the game's 2.75), visible list %u KiB (192)", (kPool + kExtra) / 1048576.0, kList >> 10);
+            s_grown = false;
             return 0;
         });
     }
     {
         nxrt::hook_add_mid(g_main_base + 0x1022dd8, [](Ctx* c, uint64_t, void*) -> int {
             if (static_cast<uint32_t>(c->x[12]) != 5) return 0;
-            float mul = live_mul("grass_dense_distance", "dense grass distance", s_dense, s_dense_next, 2.0f);
+            float mul = live_mul("grass_dense_distance", "dense grass distance", s_dense, s_dense_next, 4.0f);
             const float room = s_dense_room.load(std::memory_order_relaxed);
             if (mul > room) {
                 static std::atomic<bool> said{false};
@@ -2171,25 +2190,28 @@ int main(int argc, char **argv) {
             uint32_t origin;
             std::memcpy(&origin, reinterpret_cast<const void*>(c->x[19] + 0x18), sizeof origin);
             if (origin != 1) return 0;   // camera only, never party proximity
-            const float mul = live_mul("field_model_distance", "field model distance", s_model, s_model_next, 2.0f);
+            const float mul = live_mul("field_model_distance", "field model distance", s_model, s_model_next, 4.0f);
             if (mul > 1.0f && c->v[4].f[0] > 0.0f) c->v[4].f[0] *= mul * mul;
             return 0;
         });
     }
     // Scenery draw distance (xc3/sites/sites-main.txt): [xc3] scenery_distance = a multiplier on the distances at which
-    // the map's own objects (rocks, cliffs, trees, buildings) appear and change to a more detailed model, 1..2
+    // the map's own objects (rocks, cliffs, trees, buildings) appear and change to a more detailed model, 1..4
     // (default 1: nothing is changed). 0x71010e51c0 walks the map's visibility tree once per view: a node is skipped
     // when the camera is past its range (0x71010e58c0), an object picks the first of its models whose range reaches
     // the camera and fades out over the last eighth of the last one's (0x71010e5b60). Both compare squared distances,
     // so dividing the camera's squared distance by the square of the setting stretches every range alike. The walk's
     // own near range (s8, which decides between two draw lists) is divided too and so stays where the game has it.
     // The setting is read once per walk: the other three run for every node and object.
+    // The objects in view are linked lists and their copies for cross-fading have a counter the game checks, so no table of the
+    // game's sets the limit; the time they take to draw does. Objects in view on the Ribbi Flats plain at 1, 2, 3, 4, 8 and 16:
+    // 2640, 4310, 5120, 5540, 5950, 5970. Past 4 hardly anything is left to appear.
     {
         static std::atomic<float> s_scenery{1.0f};
         static std::atomic<int64_t> s_scenery_next{0};
         static std::atomic<float> s_scenery_k{1.0f};   // 1 / setting squared
         nxrt::hook_add_entry(g_main_base + 0x10e51c0, [](Ctx*, uint64_t, void*) -> int {
-            const float mul = live_mul("scenery_distance", "scenery distance", s_scenery, s_scenery_next, 2.0f);
+            const float mul = live_mul("scenery_distance", "scenery distance", s_scenery, s_scenery_next, 4.0f);
             s_scenery_k.store(1.0f / (mul * mul), std::memory_order_relaxed);
             return 0;
         });
@@ -2286,7 +2308,8 @@ int main(int argc, char **argv) {
     // (default 1: the game's own 30 m, handed on untouched). The item's update routine (0x7100bfd5a0) loads the range
     // (DropItem.bin +0x24) into s0 at 0x7100bfdb70 and compares it with the horizontal distance to the party: inside
     // it the model fades in, outside it fades out and only the mote is left. Measured in Everblight Plain with 3:
-    // the items between 35 and 87 m, motes at 1, showed their models. Items exist to about 100 m, so 4 covers all.
+    // the items between 35 and 87 m, motes at 1, showed their models. Items exist to about 100 m, so 4 covers all:
+    // of 7 or 8 items around the party on the Ribbi Flats plain 6 show at 4, 7 at 8, too far away to be seen as more than a dot.
     {
         static std::atomic<float> s_pickup{1.0f};
         static std::atomic<int64_t> s_pickup_next{0};

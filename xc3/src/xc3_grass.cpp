@@ -180,6 +180,14 @@ void build(Ctx* c) {
         x0 += 4;
         w12 = w12 + ((0u - w12) & 0x1f) + 0x40;
     }
+    // The game never checks that the frame's half of the buffer (u32 at B +4) is large enough. Past its end this layer is left out.
+    if (static_cast<uint64_t>(w19) + w12 + 0x80 > rd<uint32_t>(B + 4)) {
+        static std::atomic<bool> said{false};
+        if (!said.exchange(true))
+            NXLOG_W(kTag, "grass: layer %u wants %.1f MiB more in an instance buffer of %.1f MiB a frame: not drawn", rd<uint16_t>(T + 0x24), w12 / 1048576.0, rd<uint32_t>(B + 4) / 1048576.0);
+        wr<uint16_t>(T + 0x26, 0);
+        return;
+    }
     wr<uint32_t>(B + 8, w12 + rd<uint32_t>(B + 8) + 0x80);
 
     const uint64_t tab = rd<uint64_t>(self + 0x50) + static_cast<uint64_t>(rd<uint16_t>(T + 0x24)) * 0x18;

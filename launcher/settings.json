@@ -406,9 +406,23 @@
     },
     {
       "id": "grass_distance", "label": "Grass draw distance", "group": "Display", "in": "main", "key": "xc3/grass_distance", "default": "1",
-      "help": "Plants the grass and small plants of the field further from the camera, so less of it appears right in front of the party (the game's own reach is 20 to 25 m). This moves the sparser tufts and plants; the thick carpet of grass has its own setting below. Higher values cost some CPU time. Changed in the game's F1 menu, it applies straight away.",
+      "help": "Plants the grass and small plants of the field further from the camera, so less of it appears right in front of the party (the game's own reach is 20 to 25 m). This moves the sparser tufts and plants; the thick carpet of grass has its own setting below. Higher values cost some CPU time; 6x and 8x are slow and meant for a fast PC. Changed in the game's F1 menu, it applies straight away.",
       "choices": [
         { "value": "1", "label": "Default" },
+        { "value": "1.5", "label": "1.5x" },
+        { "value": "2", "label": "2x" },
+        { "value": "3", "label": "3x" },
+        { "value": "4", "label": "4x" },
+        { "value": "6", "label": "6x" },
+        { "value": "8", "label": "8x" }
+      ]
+    },
+    {
+      "id": "grass_dense_distance", "label": "Dense grass distance", "group": "Display", "in": "main", "key": "xc3/grass_dense_distance", "default": "1",
+      "help": "How far from the camera the thick carpet of grass is planted (50 m in the game). The game redoes every plant of it each frame. 3x and 4x are slow and need a strong processor and graphics card: in testing 4x cost up to about 20 percent of the frame rate where there is a lot of grass. Changed in the game's F1 menu, it applies straight away; the far grass fills in over a few seconds.",
+      "choices": [
+        { "value": "1", "label": "Default" },
+        { "value": "1.25", "label": "1.25x" },
         { "value": "1.5", "label": "1.5x" },
         { "value": "2", "label": "2x" },
         { "value": "3", "label": "3x" },
@@ -416,33 +430,27 @@
       ]
     },
     {
-      "id": "grass_dense_distance", "label": "Dense grass distance", "group": "Display", "in": "main", "key": "xc3/grass_dense_distance", "default": "1",
-      "help": "How far from the camera the thick carpet of grass is planted (50 m in the game). The game redoes every plant of it each frame; since v0.1.60 that work runs as native code, and in testing on a fast PC 2x held 144 fps in Millick Meadows (about 90 before). Changed in the game's F1 menu, it applies straight away; the far grass fills in over a few seconds.",
-      "choices": [
-        { "value": "1", "label": "Default" },
-        { "value": "1.25", "label": "1.25x" },
-        { "value": "1.5", "label": "1.5x" },
-        { "value": "2", "label": "2x" }
-      ]
-    },
-    {
       "id": "field_model_distance", "label": "Field model draw distance", "group": "Display", "in": "main", "key": "xc3/field_model_distance", "default": "1",
-      "help": "Shows distant field models such as the machines on Yzana Plains sooner and keeps them visible for longer. Higher values can cost performance. This does not change all enemies or terrain. Applies live in the F1 menu.",
+      "help": "Shows distant field models such as the machines on Yzana Plains sooner and keeps them visible for longer. Higher values can cost performance; 3x and 4x are meant for a fast PC. This does not change all enemies or terrain. Applies live in the F1 menu.",
       "choices": [
         { "value": "1", "label": "Default" },
         { "value": "1.25", "label": "1.25x" },
         { "value": "1.5", "label": "1.5x" },
-        { "value": "2", "label": "2x" }
+        { "value": "2", "label": "2x" },
+        { "value": "3", "label": "3x" },
+        { "value": "4", "label": "4x" }
       ]
     },
     {
       "id": "scenery_distance", "label": "Scenery draw distance", "group": "Display", "in": "main", "key": "xc3/scenery_distance", "default": "1",
-      "help": "Shows rocks, trees, cliffs and buildings from further away and changes them to their detailed models sooner, so less of the scenery appears in front of you when travelling fast. In testing 2x cost up to about 9 percent of the frame rate. With higher values the inside of a distant cave can show darker than the haze around it. Applies live in the F1 menu.",
+      "help": "Shows rocks, trees, cliffs and buildings from further away and changes them to their detailed models sooner, so less of the scenery appears in front of you when travelling fast. In testing 2x cost up to about 11 percent of the frame rate. 3x and 4x are slow and need a strong graphics card with memory to spare: in testing 4x cost up to about 15 percent and 300 MB. With higher values the inside of a distant cave can show darker than the haze around it. Applies live in the F1 menu.",
       "choices": [
         { "value": "1", "label": "Default" },
         { "value": "1.25", "label": "1.25x" },
         { "value": "1.5", "label": "1.5x" },
-        { "value": "2", "label": "2x" }
+        { "value": "2", "label": "2x" },
+        { "value": "3", "label": "3x" },
+        { "value": "4", "label": "4x" }
       ]
     },
     {
